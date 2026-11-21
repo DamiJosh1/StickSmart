@@ -1,0 +1,6 @@
+{
+  "name": "Stick Smart",
+  "description": "Merchant workspace for inventory, sales, incoming stock, stocktakes, and stock accuracy.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
