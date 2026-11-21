@@ -127,7 +127,7 @@ export const SIDEBAR_NAV_ITEMS: NavItemConfig[] = [
   },
   {
     id: 'assistant',
-    label: 'Stick Smart assistant',
+    label: 'StickSmart assistant',
     path: ROUTES.ASSISTANT,
     group: 'workspace',
     iconName: 'MessageSquareText',
@@ -182,7 +182,7 @@ export const ROUTE_TITLES: Record<string, string> = {
   [ROUTES.RECONCILIATION]: 'End-of-day reconciliation',
   [ROUTES.AI_SHELF_REVIEW]: 'AI shelf photo review',
   [ROUTES.AI_INVOICE_SCAN]: 'AI invoice scanning',
-  [ROUTES.ASSISTANT]: 'Stick Smart assistant',
+  [ROUTES.ASSISTANT]: 'StickSmart assistant',
   [ROUTES.REPORTS]: 'Reports',
   [ROUTES.SUPPLIERS]: 'Suppliers',
   [ROUTES.NOTIFICATIONS]: 'Notifications',

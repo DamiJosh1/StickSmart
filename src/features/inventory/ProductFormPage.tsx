@@ -317,7 +317,7 @@ export function ProductFormPage() {
                   />
                   <span>
                     I confirm 1 {convUnitName || 'pack'} = {convQty || '?'} {effectiveUnit || 'units'}{' '}
-                    for this product (Stick Smart never guesses pack sizes).
+                    for this product (StickSmart never guesses pack sizes).
                   </span>
                 </label>
                 {errors.convConfirmed && (

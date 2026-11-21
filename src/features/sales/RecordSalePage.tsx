@@ -1,10 +1,11 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { CheckCircle2, MessageSquarePlus, Plus, Search, Trash2 } from 'lucide-react';
+import { CheckCircle2, MessageSquarePlus, Minus, Plus, Trash2 } from 'lucide-react';
 import { PageHeader } from '../../components/PageHeader';
 import { Card } from '../../components/Card';
 import { Button } from '../../components/Button';
 import { IconButton } from '../../components/IconButton';
+import { SearchInput } from '../../components/SearchInput';
 import { Select } from '../../components/Select';
 import { Textarea } from '../../components/Textarea';
 import { Badge } from '../../components/Badge';
@@ -289,23 +290,13 @@ export function RecordSalePage() {
           <Card>
             <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-12">
               <div className="sm:col-span-7">
-                <label htmlFor="sale-prod-search" className="sr-only">
-                  Search product
-                </label>
-                <div className="relative flex items-center">
-                  <Search
-                    className="pointer-events-none absolute left-3 h-4 w-4 text-[var(--text-tertiary)]"
-                    aria-hidden="true"
-                  />
-                  <input
-                    id="sale-prod-search"
-                    type="search"
-                    placeholder="Search product name or alias"
-                    value={search}
-                    onChange={(e) => setSearch(e.target.value)}
-                    className="min-h-[44px] md:min-h-[40px] w-full rounded-[8px] border border-[var(--border)] bg-[var(--app-bg)] pr-3 pl-9 text-[13px]"
-                  />
-                </div>
+                <SearchInput
+                  id="sale-prod-search"
+                  label="Search product"
+                  placeholder="Search product name or alias"
+                  value={search}
+                  onChange={setSearch}
+                />
               </div>
               <div className="sm:col-span-5">
                 <label htmlFor="sale-cat-filter" className="sr-only">
@@ -434,33 +425,66 @@ export function RecordSalePage() {
                         </IconButton>
                       </div>
 
-                      <div className="mt-2.5 grid grid-cols-3 gap-2">
-                        <div>
+                      <div className="mt-2.5 grid grid-cols-1 gap-2.5 sm:grid-cols-12">
+                        <div className="sm:col-span-5">
                           <label
                             htmlFor={`qty-${line.id}`}
                             className="mb-1 block text-[11px] font-medium text-[var(--text-secondary)]"
                           >
                             Qty
                           </label>
-                          <input
-                            id={`qty-${line.id}`}
-                            type="number"
-                            min="1"
-                            value={line.quantity}
-                            onChange={(e) =>
-                              setLines((prev) =>
-                                prev.map((l) =>
-                                  l.id === line.id
-                                    ? { ...l, quantity: Math.max(1, Number(e.target.value) || 1) }
-                                    : l
+                          <div className="flex items-center overflow-hidden rounded-[8px] border border-[var(--border)] bg-[var(--surface)]">
+                            <button
+                              type="button"
+                              aria-label={`Decrease quantity for ${prod.name}`}
+                              disabled={line.quantity <= 1}
+                              onClick={() =>
+                                setLines((prev) =>
+                                  prev.map((l) =>
+                                    l.id === line.id
+                                      ? { ...l, quantity: Math.max(1, l.quantity - 1) }
+                                      : l
+                                  )
                                 )
-                              )
-                            }
-                            className="min-h-[38px] w-full rounded-[8px] border border-[var(--border)] bg-[var(--surface)] px-2.5 text-[13px] tabular-nums"
-                          />
+                              }
+                              className="flex h-[38px] w-9 shrink-0 items-center justify-center border-r border-[var(--border)] text-[var(--text-secondary)] hover:bg-[var(--surface-muted)] disabled:opacity-40 cursor-pointer"
+                            >
+                              <Minus className="h-3.5 w-3.5" aria-hidden="true" />
+                            </button>
+                            <input
+                              id={`qty-${line.id}`}
+                              type="number"
+                              min="1"
+                              value={line.quantity}
+                              onChange={(e) =>
+                                setLines((prev) =>
+                                  prev.map((l) =>
+                                    l.id === line.id
+                                      ? { ...l, quantity: Math.max(1, Number(e.target.value) || 1) }
+                                      : l
+                                  )
+                                )
+                              }
+                              className="h-[38px] w-full min-w-0 bg-transparent px-2 text-center text-[13px] font-medium tabular-nums focus:outline-none"
+                            />
+                            <button
+                              type="button"
+                              aria-label={`Increase quantity for ${prod.name}`}
+                              onClick={() =>
+                                setLines((prev) =>
+                                  prev.map((l) =>
+                                    l.id === line.id ? { ...l, quantity: l.quantity + 1 } : l
+                                  )
+                                )
+                              }
+                              className="flex h-[38px] w-9 shrink-0 items-center justify-center border-l border-[var(--border)] text-[var(--text-secondary)] hover:bg-[var(--surface-muted)] cursor-pointer"
+                            >
+                              <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                            </button>
+                          </div>
                         </div>
 
-                        <div>
+                        <div className="sm:col-span-3">
                           <label
                             htmlFor={`unit-${line.id}`}
                             className="mb-1 block text-[11px] font-medium text-[var(--text-secondary)]"
@@ -487,7 +511,7 @@ export function RecordSalePage() {
                           </select>
                         </div>
 
-                        <div>
+                        <div className="sm:col-span-4">
                           <label
                             htmlFor={`price-${line.id}`}
                             className="mb-1 block text-[11px] font-medium text-[var(--text-secondary)]"

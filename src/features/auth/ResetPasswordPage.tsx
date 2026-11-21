@@ -49,7 +49,7 @@ export function ResetPasswordPage() {
   return (
     <AuthLayout
       heading="Choose a new password"
-      helperCopy="Set a new password of at least 6 characters for your Stick Smart account."
+      helperCopy="Set a new password of at least 6 characters for your StickSmart account."
     >
       <form onSubmit={handleSubmit} noValidate className="flex flex-col gap-4">
         {error && (

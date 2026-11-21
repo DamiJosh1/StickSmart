@@ -13,13 +13,13 @@ export interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElemen
 
 const variantClasses: Record<ButtonVariant, string> = {
   primary:
-    'bg-[var(--accent)] text-white border border-transparent hover:bg-[var(--accent-hover)] disabled:opacity-55',
+    'bg-[var(--accent)] text-white border border-transparent hover:bg-[var(--accent-hover)] active:bg-[#0D574F] disabled:opacity-50',
   secondary:
-    'bg-[var(--surface)] text-[var(--text-primary)] border border-[var(--border)] hover:border-[var(--border-strong)] hover:bg-[var(--surface-muted)] disabled:opacity-55',
+    'bg-[var(--surface)] text-[var(--text-primary)] border border-[var(--border)] hover:border-[var(--border-strong)] hover:bg-[var(--surface-muted)] active:bg-[#E7ECEA] disabled:opacity-50',
   tertiary:
-    'bg-transparent text-[var(--text-secondary)] border border-transparent hover:bg-[var(--surface-muted)] hover:text-[var(--text-primary)] disabled:opacity-55',
+    'bg-transparent text-[var(--text-secondary)] border border-transparent hover:bg-[var(--surface-muted)] hover:text-[var(--text-primary)] active:bg-[#E7ECEA] disabled:opacity-50',
   destructive:
-    'bg-[var(--danger)] text-white border border-transparent hover:opacity-90 disabled:opacity-55',
+    'bg-[var(--danger)] text-white border border-transparent hover:bg-[#AE3732] active:bg-[#962E29] disabled:opacity-50',
 };
 
 const sizeClasses: Record<ButtonSize, string> = {
@@ -42,7 +42,8 @@ export function Button({
     <button
       type={type}
       disabled={disabled || loading}
-      className={`inline-flex items-center justify-center gap-2 rounded-[8px] font-medium transition-colors cursor-pointer disabled:cursor-not-allowed whitespace-nowrap ${variantClasses[variant]} ${sizeClasses[size]} ${className}`}
+      aria-busy={loading || undefined}
+      className={`inline-flex items-center justify-center gap-2 rounded-[8px] font-medium transition-colors duration-150 cursor-pointer disabled:cursor-not-allowed whitespace-nowrap select-none ${variantClasses[variant]} ${sizeClasses[size]} ${className}`}
       {...props}
     >
       {loading ? <Loader2 className="h-[18px] w-[18px] animate-spin" aria-hidden="true" /> : leftIcon}

@@ -60,7 +60,7 @@ export function DataTable<T>({
   return (
     <>
       {/* Desktop / Tablet Table */}
-      <div className="hidden md:block overflow-x-auto rounded-[10px] border border-[var(--border)] bg-[var(--surface)] shadow-[var(--shadow-card)]">
+      <div className="hidden md:block overflow-x-auto rounded-[10px] border border-[var(--border)] bg-[var(--surface)]">
         <table className="w-full border-collapse text-left">
           <thead>
             <tr className="border-b border-[var(--border)] bg-[var(--surface-muted)]">
@@ -132,7 +132,7 @@ export function DataTable<T>({
           <div
             key={rowKey(row)}
             onClick={onRowClick ? () => onRowClick(row) : undefined}
-            className={`rounded-[10px] border border-[var(--border)] bg-[var(--surface)] p-4 shadow-[var(--shadow-card)] ${
+            className={`rounded-[10px] border border-[var(--border)] bg-[var(--surface)] p-4 ${
               onRowClick ? 'cursor-pointer active:bg-[var(--surface-muted)]' : ''
             }`}
           >

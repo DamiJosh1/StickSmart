@@ -248,13 +248,158 @@ export function InvoiceScanPage() {
                   <div className="mb-4 flex items-center gap-2 rounded-[8px] border border-[var(--warning)]/40 bg-[var(--warning-bg)] px-3.5 py-2.5 text-[13px] text-[var(--warning)]">
                     <AlertCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
                     <span>
-                      {unresolvedLines.length} unmatched item(s) must be mapped to a Stick Smart
+                      {unresolvedLines.length} unmatched item(s) must be mapped to a StickSmart
                       product, marked to create a new product, or removed before proceeding.
                     </span>
                   </div>
                 )}
 
-                <div className="flex flex-col gap-3">
+                {/* Desktop editable table */}
+                <div className="hidden md:block overflow-x-auto rounded-[8px] border border-[var(--border)]">
+                  <table className="w-full border-collapse text-left text-[13px]">
+                    <thead>
+                      <tr className="border-b border-[var(--border)] bg-[var(--surface-muted)] text-[12px] text-[var(--text-secondary)]">
+                        <th className="px-3 py-2.5 font-medium">Extracted item &amp; match</th>
+                        <th className="px-3 py-2.5 font-medium w-24">Qty</th>
+                        <th className="px-3 py-2.5 font-medium w-28">Unit</th>
+                        <th className="px-3 py-2.5 font-medium w-32">Price ({activeMerchant.currency})</th>
+                        <th className="px-3 py-2.5 font-medium text-right w-14">Del</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[var(--border-subtle)]">
+                      {proposal.items.map((item) => {
+                        const isUnmatched = !item.matchedProductId && !createNewIds[item.id];
+                        return (
+                          <tr
+                            key={item.id}
+                            className={isUnmatched ? 'bg-[var(--warning-bg)]/25' : 'bg-[var(--surface)]'}
+                          >
+                            <td className="px-3 py-3 align-top">
+                              <div className="mb-1.5 flex flex-wrap items-center gap-1.5">
+                                <Badge
+                                  variant={
+                                    isUnmatched
+                                      ? 'warning'
+                                      : item.confidence === 'High'
+                                      ? 'success'
+                                      : 'info'
+                                  }
+                                >
+                                  {isUnmatched
+                                    ? 'Unmatched'
+                                    : createNewIds[item.id]
+                                    ? 'New product'
+                                    : `${item.confidence} match`}
+                                </Badge>
+                                {item.uncertaintyNote && (
+                                  <span className="text-[11px] text-[var(--text-secondary)]">
+                                    {item.uncertaintyNote}
+                                  </span>
+                                )}
+                              </div>
+                              <input
+                                aria-label="Extracted description"
+                                value={item.extractedLabel}
+                                onChange={(e) =>
+                                  updateLine(item.id, (curr) => ({
+                                    ...curr,
+                                    extractedLabel: e.target.value,
+                                  }))
+                                }
+                                className="mb-2 min-h-[36px] w-full rounded-[6px] border border-[var(--border)] bg-[var(--app-bg)] px-2.5 text-[13px] font-medium text-[var(--text-primary)]"
+                              />
+                              <select
+                                aria-label="Matched StickSmart product"
+                                value={
+                                  createNewIds[item.id] ? '__create__' : item.matchedProductId ?? ''
+                                }
+                                onChange={(e) => {
+                                  if (e.target.value === '__create__') {
+                                    setCreateNewIds((prev) => ({ ...prev, [item.id]: true }));
+                                    updateLine(item.id, (curr) => ({
+                                      ...curr,
+                                      matchedProductId: null,
+                                    }));
+                                    return;
+                                  }
+                                  setCreateNewIds((prev) => ({ ...prev, [item.id]: false }));
+                                  updateLine(item.id, (curr) => ({
+                                    ...curr,
+                                    matchedProductId: e.target.value || null,
+                                    confidence: e.target.value ? 'High' : 'Uncertain',
+                                  }));
+                                }}
+                                className="min-h-[36px] w-full rounded-[6px] border border-[var(--border)] bg-[var(--surface)] px-2.5 text-[12px]"
+                              >
+                                <option value="">Select StickSmart product to match...</option>
+                                {merchantProducts.map((p) => (
+                                  <option key={p.id} value={p.id}>
+                                    {p.name} ({p.baseUnit})
+                                  </option>
+                                ))}
+                                <option value="__create__">
+                                  + Create new product “{item.extractedLabel}” on receipt
+                                </option>
+                              </select>
+                            </td>
+                            <td className="px-3 py-3 align-top">
+                              <input
+                                aria-label="Quantity"
+                                type="number"
+                                min="1"
+                                value={item.suggestedQuantity ?? ''}
+                                onChange={(e) =>
+                                  updateLine(item.id, (curr) => ({
+                                    ...curr,
+                                    suggestedQuantity: e.target.value ? Number(e.target.value) : 1,
+                                  }))
+                                }
+                                className="min-h-[36px] w-full rounded-[6px] border border-[var(--border)] bg-[var(--surface)] px-2 text-[13px] tabular-nums"
+                              />
+                            </td>
+                            <td className="px-3 py-3 align-top">
+                              <input
+                                aria-label="Unit"
+                                value={item.unit}
+                                onChange={(e) =>
+                                  updateLine(item.id, (curr) => ({ ...curr, unit: e.target.value }))
+                                }
+                                className="min-h-[36px] w-full rounded-[6px] border border-[var(--border)] bg-[var(--surface)] px-2 text-[13px]"
+                              />
+                            </td>
+                            <td className="px-3 py-3 align-top">
+                              <input
+                                aria-label="Price"
+                                type="number"
+                                min="0"
+                                value={item.unitPrice ?? ''}
+                                onChange={(e) =>
+                                  updateLine(item.id, (curr) => ({
+                                    ...curr,
+                                    unitPrice: e.target.value ? Number(e.target.value) : undefined,
+                                  }))
+                                }
+                                className="min-h-[36px] w-full rounded-[6px] border border-[var(--border)] bg-[var(--surface)] px-2 text-[13px] tabular-nums"
+                              />
+                            </td>
+                            <td className="px-3 py-3 align-top text-right">
+                              <IconButton
+                                label="Remove invoice line"
+                                variant="subtle"
+                                onClick={() => removeLine(item.id)}
+                              >
+                                <Trash2 className="h-4 w-4 text-[var(--danger)]" />
+                              </IconButton>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+
+                {/* Mobile stacked editable cards */}
+                <div className="flex flex-col gap-3 md:hidden">
                   {proposal.items.map((item) => {
                     const isUnmatched = !item.matchedProductId && !createNewIds[item.id];
                     return (
@@ -356,7 +501,7 @@ export function InvoiceScanPage() {
                               htmlFor={`inv-match-${item.id}`}
                               className="mb-1 block text-[12px] font-medium text-[var(--text-secondary)]"
                             >
-                              Matched Stick Smart product
+                              Matched StickSmart product
                             </label>
                             <select
                               id={`inv-match-${item.id}`}

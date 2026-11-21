@@ -15,7 +15,7 @@ export function PermissionDenied({
 
   return (
     <div className="mx-auto max-w-lg py-12">
-      <div className="rounded-[10px] border border-[var(--border)] bg-[var(--surface)] p-6 text-center shadow-[var(--shadow-card)]">
+      <div className="rounded-[10px] border border-[var(--border)] bg-[var(--surface)] p-6 text-center">
         <div className="mx-auto mb-3 flex h-10 w-10 items-center justify-center rounded-[8px] bg-[var(--warning-bg)] text-[var(--warning)]">
           <ShieldAlert className="h-[18px] w-[18px]" aria-hidden="true" />
         </div>

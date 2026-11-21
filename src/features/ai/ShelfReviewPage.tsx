@@ -301,7 +301,7 @@ export function ShelfReviewPage() {
                           htmlFor={`sr-prod-${item.id}`}
                           className="mb-1 block text-[12px] font-medium text-[var(--text-secondary)]"
                         >
-                          Matched Stick Smart product
+                          Matched StickSmart product
                         </label>
                         <select
                           id={`sr-prod-${item.id}`}

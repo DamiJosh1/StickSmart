@@ -11,6 +11,7 @@ import {
   Wifi,
   WifiOff,
 } from 'lucide-react';
+import { BrandWordmark } from '../components/BrandWordmark';
 import { IconButton } from '../components/IconButton';
 import { ConnectionStatusIndicator } from '../components/StatusIndicator';
 import { useAppStore } from '../hooks/useAppStore';
@@ -86,7 +87,7 @@ export function Topbar({ onOpenDrawer }: TopbarProps) {
       ? 'Purchase receipt'
       : location.pathname.startsWith('/suppliers/')
       ? 'Supplier details'
-      : 'Stick Smart');
+      : 'StickSmart');
 
   const handleToggleOffline = async () => {
     if (connectionStatus === 'Offline') {
@@ -122,13 +123,19 @@ export function Topbar({ onOpenDrawer }: TopbarProps) {
 
   return (
     <header className="sticky top-0 z-20 flex h-16 shrink-0 items-center justify-between gap-4 border-b border-[var(--border)] bg-[var(--surface)] px-4 md:px-6 min-[1200px]:px-8">
-      {/* Left: mobile/tablet drawer button + context */}
-      <div className="flex min-w-0 items-center gap-3">
+      {/* Left: mobile/tablet drawer button + compact lockup + context */}
+      <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
         <div className="min-[1200px]:hidden">
           <IconButton label="Open navigation menu" onClick={onOpenDrawer}>
             <Menu className="h-[18px] w-[18px]" aria-hidden="true" />
           </IconButton>
         </div>
+        <div className="min-[1200px]:hidden shrink-0">
+          <BrandWordmark size="sm" />
+        </div>
+        <span className="min-[1200px]:hidden text-[var(--border-strong)]" aria-hidden="true">
+          |
+        </span>
         <div className="flex min-w-0 items-center gap-2 text-[13px] leading-[18px]">
           <span className="truncate font-medium text-[var(--text-primary)]">{matchedTitle}</span>
           <span className="hidden text-[var(--text-tertiary)] sm:inline">/</span>
@@ -158,7 +165,7 @@ export function Topbar({ onOpenDrawer }: TopbarProps) {
           </button>
 
           {syncOpen && (
-            <div className="absolute right-0 mt-2 w-72 rounded-[10px] border border-[var(--border)] bg-[var(--surface)] p-4 shadow-[var(--shadow-elevated)]">
+            <div className="animate-dialog-in absolute right-0 mt-2 w-72 rounded-[10px] border border-[var(--border)] bg-[var(--surface)] p-4 shadow-[var(--shadow-elevated)]">
               <div className="flex items-center justify-between">
                 <span className="text-[13px] font-semibold text-[var(--text-primary)]">
                   Connection & sync
@@ -251,7 +258,7 @@ export function Topbar({ onOpenDrawer }: TopbarProps) {
           </div>
 
           {notifOpen && (
-            <div className="absolute right-0 mt-2 w-80 max-w-[calc(100vw-2rem)] rounded-[10px] border border-[var(--border)] bg-[var(--surface)] shadow-[var(--shadow-elevated)]">
+            <div className="animate-dialog-in absolute right-0 mt-2 w-80 max-w-[calc(100vw-2rem)] rounded-[10px] border border-[var(--border)] bg-[var(--surface)] shadow-[var(--shadow-elevated)]">
               <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-4 py-3">
                 <span className="text-[13px] font-semibold text-[var(--text-primary)]">
                   Notifications
@@ -320,7 +327,7 @@ export function Topbar({ onOpenDrawer }: TopbarProps) {
           </button>
 
           {accountOpen && (
-            <div className="absolute right-0 mt-2 w-56 rounded-[10px] border border-[var(--border)] bg-[var(--surface)] py-1.5 shadow-[var(--shadow-elevated)]">
+            <div className="animate-dialog-in absolute right-0 mt-2 w-56 rounded-[10px] border border-[var(--border)] bg-[var(--surface)] py-1.5 shadow-[var(--shadow-elevated)]">
               <div className="border-b border-[var(--border-subtle)] px-4 py-2.5">
                 <p className="truncate text-[13px] font-medium text-[var(--text-primary)]">
                   {user?.name}

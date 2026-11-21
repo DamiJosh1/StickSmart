@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { useLocation } from 'react-router-dom';
 import { AlertTriangle, RefreshCw, WifiOff } from 'lucide-react';
 import { Sidebar } from './Sidebar';
 import { Topbar } from './Topbar';
@@ -7,11 +8,29 @@ import { settingsService } from '../services/settingsService';
 import { Button } from '../components/Button';
 import { useToast } from '../app/ToastContext';
 
+const SIDEBAR_STORAGE_KEY = 'sticksmart_sidebar_collapsed';
+
 export function AppShell({ children }: { children: React.ReactNode }) {
+  const location = useLocation();
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem(SIDEBAR_STORAGE_KEY) === 'true';
+    } catch {
+      return false;
+    }
+  });
   const [retrying, setRetrying] = useState(false);
   const { connectionStatus, sales, purchases, activeMerchant } = useAppStore();
   const { showToast } = useToast();
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(SIDEBAR_STORAGE_KEY, String(sidebarCollapsed));
+    } catch {
+      // ignore storage errors
+    }
+  }, [sidebarCollapsed]);
 
   const failedSales = sales.filter(
     (s) => s.merchantId === activeMerchant.id && s.syncState === 'Sync failed'
@@ -45,9 +64,18 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="min-h-screen bg-[var(--app-bg)] text-[var(--text-primary)]">
-      <Sidebar drawerOpen={drawerOpen} onCloseDrawer={() => setDrawerOpen(false)} />
+      <Sidebar
+        drawerOpen={drawerOpen}
+        onCloseDrawer={() => setDrawerOpen(false)}
+        collapsed={sidebarCollapsed}
+        onToggleCollapse={() => setSidebarCollapsed((v) => !v)}
+      />
 
-      <div className="flex min-h-screen flex-col min-[1200px]:pl-[248px]">
+      <div
+        className={`flex min-h-screen flex-col transition-[padding] duration-200 ease-out ${
+          sidebarCollapsed ? 'min-[1200px]:pl-[72px]' : 'min-[1200px]:pl-[248px]'
+        }`}
+      >
         <Topbar onOpenDrawer={() => setDrawerOpen(true)} />
 
         {connectionStatus === 'Offline' && (
@@ -89,8 +117,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
         )}
 
-        <main className="mx-auto w-full max-w-[1440px] flex-1 px-4 py-4 md:px-6 md:py-6 min-[1200px]:px-8 min-[1200px]:py-7">
-          {children}
+        <main className="mx-auto w-full max-w-[1440px] flex-1 px-4 py-4 pb-[calc(1rem+env(safe-area-inset-bottom))] md:px-6 md:py-6 min-[1200px]:px-8 min-[1200px]:py-7">
+          <div key={location.pathname} className="animate-route-enter">
+            {children}
+          </div>
         </main>
       </div>
     </div>

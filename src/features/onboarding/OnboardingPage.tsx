@@ -402,7 +402,7 @@ export function OnboardingPage() {
                   Review your setup
                 </h1>
                 <p className="mt-1 text-[13px] text-[var(--text-secondary)]">
-                  Confirm these details to enter your Stick Smart dashboard.
+                  Confirm these details to enter your StickSmart dashboard.
                 </p>
               </div>
 

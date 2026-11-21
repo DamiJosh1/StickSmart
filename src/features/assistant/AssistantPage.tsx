@@ -73,7 +73,7 @@ export function AssistantPage() {
   return (
     <div>
       <PageHeader
-        title="Stick Smart assistant"
+        title="StickSmart assistant"
         subtitle="Query your business records in plain language. Inventory changes always require your confirmation."
       />
 
@@ -124,7 +124,7 @@ export function AssistantPage() {
                   }`}
                 >
                   <div className="mb-1 flex items-center justify-between gap-2 text-[11px] font-medium text-[var(--text-tertiary)]">
-                    <span>{msg.sender === 'user' ? 'You' : 'Stick Smart assistant'}</span>
+                    <span>{msg.sender === 'user' ? 'You' : 'StickSmart assistant'}</span>
                     <span>{formatDateTime(msg.timestamp)}</span>
                   </div>
                   <p className="whitespace-pre-line text-[14px] leading-[21px] text-[var(--text-primary)]">

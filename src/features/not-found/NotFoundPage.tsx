@@ -20,7 +20,7 @@ export function NotFoundPage() {
           Page not found
         </h1>
         <p className="mt-1.5 text-[13px] leading-[19px] text-[var(--text-secondary)]">
-          The page you requested does not exist in Stick Smart. Check the address or return to your
+          The page you requested does not exist in StickSmart. Check the address or return to your
           workspace.
         </p>
         <div className="mt-5 flex justify-center">

@@ -1,24 +1,55 @@
 import React, { useMemo, useState } from 'react';
-import { AlertCircle } from 'lucide-react';
+import { AlertCircle, Download, Printer } from 'lucide-react';
 import { PageHeader } from '../../components/PageHeader';
 import { Card } from '../../components/Card';
 import { Badge } from '../../components/Badge';
+import { Button } from '../../components/Button';
 import { DataTable, type DataTableColumn } from '../../components/DataTable';
 import {
   StockConfidenceIndicator,
   StockQuantityIndicator,
 } from '../../components/StatusIndicator';
 import { useAppStore } from '../../hooks/useAppStore';
+import { useToast } from '../../app/ToastContext';
 import { formatCurrency, formatDate, formatRelativeDate } from '../../utils/formatters';
 import type { Product, Purchase } from '../../types';
 
 type ReportCategory = 'sales' | 'products' | 'stock' | 'purchasing';
 type ReportRange = 'today' | '7d' | '30d' | 'all';
 
+function downloadCsv(filename: string, headers: string[], rows: (string | number)[][]) {
+  const escape = (val: string | number) => {
+    const str = String(val);
+    return /[",\n]/.test(str) ? `"${str.replace(/"/g, '""')}"` : str;
+  };
+  const csv = [headers.map(escape).join(','), ...rows.map((r) => r.map(escape).join(','))].join('\n');
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
+}
+
 export function ReportsPage() {
   const { activeMerchant, products, sales, purchases } = useAppStore();
+  const { showToast } = useToast();
   const [category, setCategory] = useState<ReportCategory>('sales');
   const [range, setRange] = useState<ReportRange>('30d');
+
+  const dataAsOf = useMemo(
+    () =>
+      new Date().toLocaleString('en-NG', {
+        day: 'numeric',
+        month: 'short',
+        hour: '2-digit',
+        minute: '2-digit',
+      }),
+    []
+  );
 
   const merchantProducts = useMemo(
     () => products.filter((p) => p.merchantId === activeMerchant.id),
@@ -114,6 +145,53 @@ export function ReportsPage() {
     [merchantProducts]
   );
 
+  const handleExportCsv = () => {
+    const slug = activeMerchant.name.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+    if (category === 'sales') {
+      downloadCsv(
+        `${slug}-sales-report-${range}.csv`,
+        ['Payment method', 'Transactions', `Gross recorded sales (${activeMerchant.currency})`],
+        paymentBreakdown.map((r) => [r.method, r.count, r.total])
+      );
+    } else if (category === 'products') {
+      downloadCsv(
+        `${slug}-product-performance-${range}.csv`,
+        ['Product', 'Recorded qty sold', 'Unit', `Recorded sales value (${activeMerchant.currency})`],
+        productPerfRows.map((r) => [r.name, r.qty, r.unit, r.value])
+      );
+    } else if (category === 'stock') {
+      downloadCsv(
+        `${slug}-stock-alerts.csv`,
+        ['Product', 'Expected qty', 'Unit', 'Confidence', 'Quantity state', 'Last verified'],
+        stockAlertRows.map((r) => [
+          r.name,
+          r.expectedQuantity ?? 'Unknown',
+          r.baseUnit,
+          r.status.confidence,
+          r.status.quantityState,
+          r.status.lastVerifiedAt ?? 'Never',
+        ])
+      );
+    } else {
+      downloadCsv(
+        `${slug}-purchasing-${range}.csv`,
+        ['Receipt ref', 'Supplier', 'Date', 'Status', `Recorded cost (${activeMerchant.currency})`],
+        filteredPurchases.map((p) => [
+          p.reference,
+          p.supplierName || 'Open market / unspecified',
+          p.purchaseDate,
+          p.status,
+          p.totalCost ?? '',
+        ])
+      );
+    }
+    showToast({
+      variant: 'success',
+      title: 'CSV report exported',
+      description: `Downloaded ${category} report for ${periodLabel.toLowerCase()}.`,
+    });
+  };
+
   const stockColumns: DataTableColumn<Product>[] = [
     {
       key: 'name',
@@ -190,9 +268,9 @@ export function ReportsPage() {
     <div>
       <PageHeader
         title="Reports"
-        subtitle={`Transparent summaries based strictly on recorded data • ${periodLabel}`}
+        subtitle={`Transparent summaries based strictly on recorded data • ${periodLabel} • Data as of ${dataAsOf}`}
         actions={
-          <div>
+          <div className="flex flex-wrap items-center gap-2">
             <label htmlFor="report-range" className="sr-only">
               Report date range
             </label>
@@ -200,13 +278,29 @@ export function ReportsPage() {
               id="report-range"
               value={range}
               onChange={(e) => setRange(e.target.value as ReportRange)}
-              className="min-h-[40px] rounded-[8px] border border-[var(--border)] bg-[var(--surface)] px-3 text-[13px] font-medium"
+              className="min-h-[40px] rounded-[8px] border border-[var(--border)] bg-[var(--surface)] px-3 text-[13px] font-medium cursor-pointer"
             >
               <option value="today">Today</option>
               <option value="7d">Last 7 days</option>
               <option value="30d">Last 30 days</option>
               <option value="all">All recorded</option>
             </select>
+            <Button
+              variant="secondary"
+              size="sm"
+              leftIcon={<Download className="h-4 w-4" />}
+              onClick={handleExportCsv}
+            >
+              Export CSV
+            </Button>
+            <Button
+              variant="secondary"
+              size="sm"
+              leftIcon={<Printer className="h-4 w-4" />}
+              onClick={() => window.print()}
+            >
+              Print
+            </Button>
           </div>
         }
       />
@@ -223,7 +317,7 @@ export function ReportsPage() {
             key={tab.id}
             type="button"
             onClick={() => setCategory(tab.id)}
-            className={`min-h-[40px] rounded-[8px] border px-4 py-2 text-[13px] font-medium cursor-pointer ${
+            className={`min-h-[40px] rounded-[8px] border px-4 py-2 text-[13px] font-medium transition-colors cursor-pointer ${
               category === tab.id
                 ? 'border-[var(--accent)] bg-[var(--accent-pale)] text-[var(--accent)]'
                 : 'border-[var(--border)] bg-[var(--surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
@@ -244,7 +338,7 @@ export function ReportsPage() {
               `${unverifiedStockCount} product(s) currently have Estimated or Unknown stock counts. `}
             {unpricedSalesCount > 0 &&
               `${unpricedSalesCount} recorded sale(s) had optional unit prices omitted. `}
-            Gross sales figures represent recorded sales revenue only, not profit.
+            Figures reflect recorded sales only, not profit.
           </div>
         </div>
       )}
@@ -263,7 +357,7 @@ export function ReportsPage() {
             </Card>
             <Card padding="sm">
               <p className="text-[12px] font-medium text-[var(--text-secondary)]">
-                Gross recorded sales
+                Recorded sales (gross)
               </p>
               <p className="mt-1.5 text-[24px] font-semibold tabular-nums">
                 {filteredSales.length > 0
@@ -271,7 +365,7 @@ export function ReportsPage() {
                   : '—'}
               </p>
               <p className="mt-1 text-[12px] text-[var(--text-secondary)]">
-                Gross sales value (not profit)
+                Recorded sales value (not profit)
               </p>
             </Card>
           </div>
@@ -311,21 +405,21 @@ export function ReportsPage() {
                   ))}
                 </div>
 
-                <div className="overflow-x-auto border-t border-[var(--border-subtle)] pt-4">
+                <div className="max-h-80 overflow-auto border-t border-[var(--border-subtle)] pt-2">
                   <table className="w-full text-left text-[13px]">
-                    <thead>
+                    <thead className="sticky top-0 bg-[var(--surface-muted)]">
                       <tr className="text-[12px] text-[var(--text-secondary)]">
-                        <th className="py-2 font-medium">Payment method</th>
-                        <th className="py-2 text-right font-medium">Transactions</th>
-                        <th className="py-2 text-right font-medium">Gross recorded sales</th>
+                        <th className="px-3 py-2 font-medium">Payment method</th>
+                        <th className="px-3 py-2 text-right font-medium">Transactions</th>
+                        <th className="px-3 py-2 text-right font-medium">Recorded sales</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[var(--border-subtle)]">
                       {paymentBreakdown.map((row) => (
                         <tr key={row.method}>
-                          <td className="py-2.5 font-medium">{row.method}</td>
-                          <td className="py-2.5 text-right tabular-nums">{row.count}</td>
-                          <td className="py-2.5 text-right tabular-nums">
+                          <td className="px-3 py-2.5 font-medium">{row.method}</td>
+                          <td className="px-3 py-2.5 text-right tabular-nums">{row.count}</td>
+                          <td className="px-3 py-2.5 text-right tabular-nums">
                             {formatCurrency(row.total, activeMerchant.currency)}
                           </td>
                         </tr>
@@ -350,23 +444,23 @@ export function ReportsPage() {
               No product sales recorded in this period.
             </p>
           ) : (
-            <div className="overflow-x-auto">
+            <div className="max-h-[420px] overflow-auto rounded-[8px] border border-[var(--border)]">
               <table className="w-full text-left text-[13px]">
-                <thead>
+                <thead className="sticky top-0 bg-[var(--surface-muted)]">
                   <tr className="border-b border-[var(--border)] text-[12px] text-[var(--text-secondary)]">
-                    <th className="py-2.5 font-medium">Product</th>
-                    <th className="py-2.5 text-right font-medium">Recorded qty sold</th>
-                    <th className="py-2.5 text-right font-medium">Recorded sales value</th>
+                    <th className="px-3 py-2.5 font-medium">Product</th>
+                    <th className="px-3 py-2.5 text-right font-medium">Recorded qty sold</th>
+                    <th className="px-3 py-2.5 text-right font-medium">Recorded sales value</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[var(--border-subtle)]">
                   {productPerfRows.map((row) => (
                     <tr key={row.productId}>
-                      <td className="py-3 font-medium text-[var(--text-primary)]">{row.name}</td>
-                      <td className="py-3 text-right tabular-nums">
+                      <td className="px-3 py-3 font-medium text-[var(--text-primary)]">{row.name}</td>
+                      <td className="px-3 py-3 text-right tabular-nums">
                         {row.qty} {row.unit}
                       </td>
-                      <td className="py-3 text-right tabular-nums">
+                      <td className="px-3 py-3 text-right tabular-nums">
                         {formatCurrency(row.value, activeMerchant.currency)}
                       </td>
                     </tr>

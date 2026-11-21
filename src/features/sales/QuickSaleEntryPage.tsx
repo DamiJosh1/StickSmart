@@ -139,6 +139,10 @@ export function QuickSaleEntryPage() {
 
         {draftLines && (
           <div className="mt-6 border-t border-[var(--border-subtle)] pt-5">
+            <div className="mb-3 rounded-[8px] border border-[var(--border)] bg-[var(--surface-muted)] px-3.5 py-2.5 text-[12px] text-[var(--text-secondary)]">
+              <span className="font-semibold text-[var(--text-primary)]">Original phrase: </span>
+              “{phrase}”
+            </div>
             <div className="mb-4 flex items-center gap-2 rounded-[8px] border border-[var(--info)]/30 bg-[var(--info-bg)] px-3.5 py-2.5 text-[13px] text-[var(--info)]">
               <AlertCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
               <span>{notice}</span>
@@ -179,7 +183,7 @@ export function QuickSaleEntryPage() {
                         >
                           {line.ambiguousMatches.length > 0
                             ? 'Choose exact product'
-                            : 'Stick Smart product'}
+                            : 'StickSmart product'}
                         </label>
                         <select
                           id={`ql-prod-${line.id}`}

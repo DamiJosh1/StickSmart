@@ -1,8 +1,9 @@
 import React, { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Package, Plus, Search } from 'lucide-react';
+import { Package, Plus } from 'lucide-react';
 import { PageHeader } from '../../components/PageHeader';
 import { Button } from '../../components/Button';
+import { SearchInput } from '../../components/SearchInput';
 import { DataTable, type DataTableColumn } from '../../components/DataTable';
 import {
   StockConfidenceIndicator,
@@ -206,23 +207,13 @@ export function InventoryListPage() {
       {/* Toolbar */}
       <div className="mb-4 grid grid-cols-1 gap-3 rounded-[10px] border border-[var(--border)] bg-[var(--surface)] p-4 md:grid-cols-12">
         <div className="md:col-span-5">
-          <label htmlFor="inv-search" className="sr-only">
-            Search products by name, alias, or SKU
-          </label>
-          <div className="relative flex items-center">
-            <Search
-              className="pointer-events-none absolute left-3 h-4 w-4 text-[var(--text-tertiary)]"
-              aria-hidden="true"
-            />
-            <input
-              id="inv-search"
-              type="search"
-              placeholder="Search by name, alias, or SKU"
-              value={inventoryFilterState.search}
-              onChange={(e) => updateFilter({ search: e.target.value })}
-              className="min-h-[44px] md:min-h-[40px] w-full rounded-[8px] border border-[var(--border)] bg-[var(--app-bg)] pr-3 pl-9 text-[13px] text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)]"
-            />
-          </div>
+          <SearchInput
+            id="inv-search"
+            label="Search products by name, alias, or SKU"
+            placeholder="Search by name, alias, or SKU"
+            value={inventoryFilterState.search}
+            onChange={(val) => updateFilter({ search: val })}
+          />
         </div>
 
         <div className="md:col-span-3">

@@ -209,7 +209,7 @@ export const assistantService = {
           unit: 'packs',
           unitPrice: 820,
           confidence: 'Uncertain',
-          uncertaintyNote: 'No matching product found in Stick Smart catalogue.',
+          uncertaintyNote: 'No matching product found in StickSmart catalogue.',
           decision: 'Pending',
         },
       ],
@@ -273,7 +273,7 @@ export const assistantService = {
       return {
         id: `msg_${Date.now()}`,
         sender: 'assistant',
-        text: `Based on current Stick Smart inventory records:\n${lowList}${unknownNote}`,
+        text: `Based on current StickSmart inventory records:\n${lowList}${unknownNote}`,
         timestamp: nowIso,
         citations: [
           `${lowItems.length} low/out-of-stock item(s)`,

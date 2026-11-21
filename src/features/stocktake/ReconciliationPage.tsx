@@ -114,7 +114,7 @@ export function ReconciliationPage() {
                 min="0"
                 value={countedCashTotal}
                 onChange={(e) => setCountedCashTotal(e.target.value)}
-                helperText="Recorded for reference only. Stick Smart never converts a cash total into guessed product sales."
+                helperText="Recorded for reference only. StickSmart never converts a cash total into guessed product sales."
               />
             </div>
           </div>

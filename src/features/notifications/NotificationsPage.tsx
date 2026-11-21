@@ -8,6 +8,7 @@ import { Badge } from '../../components/Badge';
 import { useAppStore } from '../../hooks/useAppStore';
 import { notificationService } from '../../services/notificationService';
 import { formatRelativeDate } from '../../utils/formatters';
+import type { AppNotification } from '../../types';
 
 export function NotificationsPage() {
   const navigate = useNavigate();
@@ -28,11 +29,74 @@ export function NotificationsPage() {
     });
   }, [notifications, activeMerchant.id, prefs, filter]);
 
+  // Group into active/attention items vs earlier read activity
+  const attentionGroup = useMemo(
+    () => merchantNotifs.filter((n) => !n.read || n.priority === 'high'),
+    [merchantNotifs]
+  );
+  const earlierGroup = useMemo(
+    () => merchantNotifs.filter((n) => n.read && n.priority !== 'high'),
+    [merchantNotifs]
+  );
+
+  const renderItem = (item: AppNotification) => {
+    const isRealError = item.type === 'sync_issue' || item.type === 'failed_action';
+    return (
+      <li
+        key={item.id}
+        className={`flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center sm:justify-between ${
+          !item.read ? 'bg-[var(--app-bg)]' : ''
+        }`}
+      >
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-[14px] font-semibold text-[var(--text-primary)]">
+              {item.title}
+            </span>
+            {isRealError && <Badge variant="danger">Error</Badge>}
+            {!isRealError && item.priority === 'high' && (
+              <Badge variant="warning">Attention needed</Badge>
+            )}
+            {!item.read && <Badge variant="teal">Unread</Badge>}
+          </div>
+          <p className="mt-1 text-[13px] text-[var(--text-secondary)]">{item.context}</p>
+          <p className="mt-1 text-[11px] text-[var(--text-tertiary)]">
+            {formatRelativeDate(item.timestamp)}
+          </p>
+        </div>
+
+        <div className="flex shrink-0 items-center gap-2">
+          {!item.read && (
+            <Button
+              variant="tertiary"
+              size="sm"
+              onClick={() => notificationService.markAsRead(item.id)}
+            >
+              Mark read
+            </Button>
+          )}
+          {item.actionLabel && item.actionRoute && (
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => {
+                notificationService.markAsRead(item.id);
+                navigate(item.actionRoute!);
+              }}
+            >
+              {item.actionLabel}
+            </Button>
+          )}
+        </div>
+      </li>
+    );
+  };
+
   return (
     <div className="mx-auto max-w-3xl">
       <PageHeader
         title="Notifications"
-        subtitle="Batched attention items and operational alerts."
+        subtitle="Batched attention items and operational alerts grouped by status."
         actions={
           <Button
             variant="secondary"
@@ -70,64 +134,43 @@ export function NotificationsPage() {
         </button>
       </div>
 
-      <Card padding="none">
-        {merchantNotifs.length === 0 ? (
-          <p className="px-5 py-10 text-center text-[13px] text-[var(--text-secondary)]">
+      {merchantNotifs.length === 0 ? (
+        <Card>
+          <p className="py-6 text-center text-[13px] text-[var(--text-secondary)]">
             {filter === 'unread'
               ? 'No unread notifications.'
               : 'No notifications matching your notification preferences.'}
           </p>
-        ) : (
-          <ul className="divide-y divide-[var(--border-subtle)]">
-            {merchantNotifs.map((item) => (
-              <li
-                key={item.id}
-                className={`flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center sm:justify-between ${
-                  !item.read ? 'bg-[var(--app-bg)]' : ''
-                }`}
-              >
-                <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-[14px] font-semibold text-[var(--text-primary)]">
-                      {item.title}
-                    </span>
-                    {item.priority === 'high' && <Badge variant="danger">Action needed</Badge>}
-                    {!item.read && <Badge variant="teal">Unread</Badge>}
-                  </div>
-                  <p className="mt-1 text-[13px] text-[var(--text-secondary)]">{item.context}</p>
-                  <p className="mt-1 text-[11px] text-[var(--text-tertiary)]">
-                    {formatRelativeDate(item.timestamp)}
-                  </p>
-                </div>
+        </Card>
+      ) : (
+        <div className="flex flex-col gap-5">
+          {attentionGroup.length > 0 && (
+            <Card padding="none">
+              <div className="border-b border-[var(--border-subtle)] px-5 py-3">
+                <h2 className="text-[13px] font-semibold text-[var(--text-primary)]">
+                  Needs attention ({attentionGroup.length})
+                </h2>
+              </div>
+              <ul className="divide-y divide-[var(--border-subtle)]">
+                {attentionGroup.map(renderItem)}
+              </ul>
+            </Card>
+          )}
 
-                <div className="flex shrink-0 items-center gap-2">
-                  {!item.read && (
-                    <Button
-                      variant="tertiary"
-                      size="sm"
-                      onClick={() => notificationService.markAsRead(item.id)}
-                    >
-                      Mark read
-                    </Button>
-                  )}
-                  {item.actionLabel && item.actionRoute && (
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      onClick={() => {
-                        notificationService.markAsRead(item.id);
-                        navigate(item.actionRoute!);
-                      }}
-                    >
-                      {item.actionLabel}
-                    </Button>
-                  )}
-                </div>
-              </li>
-            ))}
-          </ul>
-        )}
-      </Card>
+          {earlierGroup.length > 0 && (
+            <Card padding="none">
+              <div className="border-b border-[var(--border-subtle)] px-5 py-3">
+                <h2 className="text-[13px] font-semibold text-[var(--text-secondary)]">
+                  Earlier activity ({earlierGroup.length})
+                </h2>
+              </div>
+              <ul className="divide-y divide-[var(--border-subtle)]">
+                {earlierGroup.map(renderItem)}
+              </ul>
+            </Card>
+          )}
+        </div>
+      )}
     </div>
   );
 }

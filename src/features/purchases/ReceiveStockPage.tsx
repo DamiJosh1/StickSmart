@@ -323,7 +323,7 @@ export function ReceiveStockPage() {
                         {!line.isCreatingNew ? (
                           <div className="flex flex-col gap-1.5">
                             <Select
-                              label="Stick Smart product"
+                              label="StickSmart product"
                               value={line.productId ?? ''}
                               onChange={(e) => {
                                 if (e.target.value === '__create__') {
