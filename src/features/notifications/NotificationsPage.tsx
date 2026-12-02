@@ -6,20 +6,21 @@ import { Card } from '../../components/Card';
 import { Button } from '../../components/Button';
 import { Badge } from '../../components/Badge';
 import { useAppStore } from '../../hooks/useAppStore';
-import { notificationService } from '../../services/notificationService';
+import { getComputedNotifications, notificationService } from '../../services/notificationService';
 import { formatRelativeDate } from '../../utils/formatters';
 import type { AppNotification } from '../../types';
 
 export function NotificationsPage() {
   const navigate = useNavigate();
-  const { activeMerchant, notifications } = useAppStore();
+  const store = useAppStore();
+  const { activeMerchant } = store;
   const [filter, setFilter] = useState<'all' | 'unread'>('all');
 
   const prefs = activeMerchant.preferences.notifications;
 
   const merchantNotifs = useMemo(() => {
-    return notifications.filter((n) => {
-      if (n.merchantId !== activeMerchant.id) return false;
+    const computed = getComputedNotifications(store, activeMerchant.id);
+    return computed.filter((n) => {
       if (n.type === 'low_stock' && !prefs.lowStockAlerts) return false;
       if (n.type === 'verification_due' && !prefs.verificationDueReminders) return false;
       if ((n.type === 'sync_issue' || n.type === 'failed_action') && !prefs.syncIssueAlerts)
@@ -27,7 +28,7 @@ export function NotificationsPage() {
       if (filter === 'unread' && n.read) return false;
       return true;
     });
-  }, [notifications, activeMerchant.id, prefs, filter]);
+  }, [store, activeMerchant.id, prefs, filter]);
 
   // Group into active/attention items vs earlier read activity
   const attentionGroup = useMemo(

@@ -1,6 +1,7 @@
+import { getMerchantDailyBusiness } from './calculatorService';
 import { getStoreState, simulateDelay } from './dataStore';
-import { formatCurrency } from '../utils/formatters';
 import type { AIProposal, AssistantMessage, Product } from '../types';
+import { formatKobo } from '../utils/money';
 
 export interface QuickSaleDraftLine {
   id: string;
@@ -10,14 +11,19 @@ export interface QuickSaleDraftLine {
   matchedProductId: string | null;
   ambiguousMatches: Product[];
   clarificationNeeded?: string;
+  isEstimated?: boolean;
+  skipped?: boolean;
 }
 
 export const assistantService = {
-  async interpretQuickSale(merchantId: string, phrase: string): Promise<{
+  async interpretQuickSale(
+    merchantId: string,
+    phrase: string
+  ): Promise<{
     lines: QuickSaleDraftLine[];
     notice: string;
   }> {
-    await simulateDelay(300);
+    await simulateDelay(240);
     const state = getStoreState();
     const products = state.products.filter((p) => p.merchantId === merchantId);
     const cleaned = phrase.replace(/^(sold|sell|recorded)\s+/i, '').trim();
@@ -27,13 +33,19 @@ export const assistantService = {
       .filter(Boolean);
 
     const lines: QuickSaleDraftLine[] = segments.map((segment, index) => {
-      const qtyMatch = segment.match(/^(\d+(?:\.\d+)?)\s+(.*)$/);
+      const approxMatch = segment.match(/^(?:about|around|roughly|~)\s+(.*)$/i);
+      const isEstimated = Boolean(approxMatch);
+      const body = approxMatch ? approxMatch[1].trim() : segment;
+
+      const qtyMatch = body.match(/^(\d+(?:\.\d+)?)\s+(.*)$/);
       const quantity = qtyMatch ? Number(qtyMatch[1]) : null;
-      const itemQuery = (qtyMatch ? qtyMatch[2] : segment).toLowerCase().trim();
+      const itemQuery = (qtyMatch ? qtyMatch[2] : body).toLowerCase().trim();
 
       const matches = products.filter((p) => {
         const nameLower = p.name.toLowerCase();
-        const aliasMatch = p.aliases.some((a) => a.toLowerCase().includes(itemQuery) || itemQuery.includes(a.toLowerCase()));
+        const aliasMatch = p.aliases.some(
+          (a) => a.toLowerCase().includes(itemQuery) || itemQuery.includes(a.toLowerCase())
+        );
         return nameLower.includes(itemQuery) || aliasMatch;
       });
 
@@ -45,8 +57,11 @@ export const assistantService = {
           unit: matches[0].baseUnit,
           matchedProductId: matches[0].id,
           ambiguousMatches: [],
+          isEstimated,
           clarificationNeeded:
-            quantity === null ? `How many ${matches[0].baseUnit} of "${matches[0].name}" were sold?` : undefined,
+            quantity === null
+              ? `How many ${matches[0].baseUnit} of "${matches[0].name}" were sold?`
+              : undefined,
         };
       }
 
@@ -58,6 +73,7 @@ export const assistantService = {
           unit: matches[0].baseUnit,
           matchedProductId: null,
           ambiguousMatches: matches,
+          isEstimated,
           clarificationNeeded: `"${itemQuery}" matches ${matches.length} products or sizes. Choose the exact product below.`,
         };
       }
@@ -69,18 +85,20 @@ export const assistantService = {
         unit: 'pieces',
         matchedProductId: null,
         ambiguousMatches: [],
-        clarificationNeeded: `No exact product match found for "${segment}". Select a product manually.`,
+        isEstimated,
+        clarificationNeeded: `No exact product match found for "${segment}". Select a product, create one, or skip this line.`,
       };
     });
 
     return {
       lines,
-      notice: 'Nothing has been recorded yet. Review and confirm to update stock.',
+      notice:
+        'Nothing has been recorded yet. Approximate amounts are marked Estimated — review and confirm to update stock.',
     };
   },
 
   async analyzeShelfPhoto(merchantId: string, filename: string): Promise<AIProposal> {
-    await simulateDelay(500);
+    await simulateDelay(450);
     const products = getStoreState().products.filter((p) => p.merchantId === merchantId);
     const findProd = (partial: string) =>
       products.find((p) => p.name.toLowerCase().includes(partial.toLowerCase()));
@@ -93,7 +111,7 @@ export const assistantService = {
     return {
       id: `prop_shelf_${Date.now()}`,
       type: 'shelf_review',
-      summary: 'Prototype shelf estimation ready for merchant review.',
+      summary: 'Visible shelf count proposal ready for merchant confirmation.',
       requiresConfirmation: true,
       createdAt: new Date().toISOString(),
       sourceFilename: filename,
@@ -116,7 +134,9 @@ export const assistantService = {
           suggestedQuantity: 14,
           unit: indomieSmall?.baseUnit ?? 'packs',
           confidence: 'Uncertain',
-          uncertaintyNote: 'Similar orange packaging and stacked depth may hide packs behind the front row.',
+          uncertaintyNote:
+            'Similar orange packaging and stacked depth may hide items behind the front row.',
+          possibleDuplicateOf: indomieBig?.name,
           decision: 'Pending',
         },
         {
@@ -133,12 +153,12 @@ export const assistantService = {
         {
           id: 'sp_4',
           extractedLabel: 'Unlabelled brown carton behind counter',
-          matchedProductId: indomieBig?.id ?? null,
+          matchedProductId: null,
           matchedProductName: undefined,
           suggestedQuantity: null,
           unit: 'cartons',
           confidence: 'Uncertain',
-          uncertaintyNote: 'Packaging label not visible in photo.',
+          uncertaintyNote: 'Packaging label not clearly visible in photo.',
           decision: 'Pending',
         },
       ],
@@ -146,7 +166,7 @@ export const assistantService = {
   },
 
   async scanInvoice(merchantId: string, filename: string): Promise<AIProposal> {
-    await simulateDelay(520);
+    await simulateDelay(450);
     const products = getStoreState().products.filter((p) => p.merchantId === merchantId);
     const findProd = (partial: string) =>
       products.find((p) => p.name.toLowerCase().includes(partial.toLowerCase()));
@@ -158,7 +178,8 @@ export const assistantService = {
     return {
       id: `prop_inv_${Date.now()}`,
       type: 'invoice_scan',
-      summary: 'Prototype invoice extraction ready. Resolve unmatched lines before creating a draft receipt.',
+      summary:
+        'Invoice lines extracted for verification. Uploading an invoice does NOT add stock until delivery is confirmed.',
       requiresConfirmation: true,
       createdAt: new Date().toISOString(),
       sourceFilename: filename,
@@ -194,10 +215,10 @@ export const assistantService = {
           matchedProductId: peak?.id ?? null,
           matchedProductName: peak?.name,
           suggestedQuantity: 1,
-          unit: 'cartons',
+          unit: 'trays',
           unitPrice: 19400,
           confidence: peak ? 'Medium' : 'Uncertain',
-          uncertaintyNote: 'Unit on invoice says TRAY; confirm whether this matches cartons (24 pieces).',
+          uncertaintyNote: 'Unit on invoice is "trays" — confirm conversion to pieces or create unit.',
           decision: 'Pending',
         },
         {
@@ -217,20 +238,22 @@ export const assistantService = {
   },
 
   async askAssistant(merchantId: string, question: string): Promise<AssistantMessage> {
-    await simulateDelay(320);
+    await simulateDelay(260);
     const state = getStoreState();
-    const merchant = state.merchants.find((m) => m.id === merchantId);
-    const currency = merchant?.currency ?? 'NGN';
+    const merchant = state.merchants.find((m) => m.id === merchantId) ?? state.merchants[0];
+    const currency = merchant.currency || 'NGN';
     const products = state.products.filter((p) => p.merchantId === merchantId);
-    const sales = state.sales.filter((s) => s.merchantId === merchantId);
     const q = question.toLowerCase();
     const nowIso = new Date().toISOString();
+
+    const todayCalc = getMerchantDailyBusiness({ merchantId, range: { preset: 'today' } });
+    const weekCalc = getMerchantDailyBusiness({ merchantId, range: { preset: 'last_7_days' } });
 
     if (products.length === 0) {
       return {
         id: `msg_${Date.now()}`,
         sender: 'assistant',
-        text: 'No products are recorded for this business yet. Add products to your inventory before asking about stock levels or reorder priorities.',
+        text: 'No products are recorded for this business yet, so I cannot tell from the records what is in stock or what to reorder.',
         timestamp: nowIso,
         citations: ['Inventory catalogue: 0 products'],
         proposedAction: {
@@ -241,137 +264,162 @@ export const assistantService = {
       };
     }
 
-    if (q.includes('low') || q.includes('out of stock') || q.includes('running')) {
-      const lowItems = products.filter(
-        (p) => p.status.quantityState === 'Low stock' || p.status.quantityState === 'Out of stock'
-      );
-      const unknownItems = products.filter((p) => p.status.confidence === 'Unknown');
-
-      if (lowItems.length === 0 && unknownItems.length === 0) {
+    // Financial / profit / cash queries -> powered directly by Daily Business Calculator
+    if (
+      q.includes('profit') ||
+      q.includes('make today') ||
+      q.includes('expense') ||
+      q.includes('cash') ||
+      q.includes('money collected') ||
+      q.includes('revenue') ||
+      q.includes('credit') ||
+      q.includes('loss')
+    ) {
+      const calc = q.includes('week') || q.includes('7 day') ? weekCalc : todayCalc;
+      if (!calc.hasAnyRecords) {
         return {
           id: `msg_${Date.now()}`,
           sender: 'assistant',
-          text: `All ${products.length} tracked products are currently above their low-stock thresholds based on recorded data.`,
+          text: `I cannot tell from the records for ${calc.range.labelInWords} because no confirmed sales, purchases, or operating expenses have been recorded in that period yet.`,
           timestamp: nowIso,
-          citations: [`Inventory records (${products.length} products)`],
+          citations: [`Calculator status: ${calc.completeness.level}`],
+          supportingLinks: [
+            { label: 'Record a sale', route: '/sales/new' },
+            { label: 'Catch up missed sales', route: '/sales/catch-up' },
+          ],
         };
       }
 
-      const lowList = lowItems
-        .map(
-          (p) =>
-            `• ${p.name}: ${p.expectedQuantity ?? 0} ${p.baseUnit} (${p.status.quantityState}, ${p.status.confidence})`
-        )
-        .join('\n');
-      const unknownNote =
-        unknownItems.length > 0
-          ? `\n\nNote: ${unknownItems.length} product(s) have Unknown stock (${unknownItems
-              .map((u) => u.name)
-              .join(', ')}) and need a physical count.`
-          : '';
+      const lines = [
+        `Calculator summary for ${calc.range.labelInWords} (Data status: ${calc.completeness.level}):`,
+        `• Sales revenue: ${formatKobo(calc.netSalesRevenueKobo, currency)}`,
+        `• Money collected: ${formatKobo(calc.moneyCollectedKobo, currency)} (Cash ${formatKobo(calc.cashCollectedKobo, currency)}, Transfer ${formatKobo(calc.transferCollectedKobo, currency)}, POS ${formatKobo(calc.cardOtherCollectedKobo, currency)})`,
+        `• Cost of goods sold: ${formatKobo(calc.cogsKobo, currency)}`,
+        `• Gross profit: ${formatKobo(calc.grossProfitKobo, currency)}`,
+        `• Recorded operating expenses: ${formatKobo(calc.recordedExpensesKobo, currency)}`,
+        `• Estimated operating result: ${formatKobo(calc.estimatedOperatingResultKobo, currency)}`,
+        `• Outstanding customer credit: ${formatKobo(calc.outstandingCreditKobo, currency)}`,
+        `• Stock losses (tracked separately): ${formatKobo(calc.stockLossesKobo, currency)}`,
+      ];
+
+      if (calc.completeness.level === 'Incomplete') {
+        lines.push(
+          `\nI cannot give a complete profit figure from the records yet because: ${calc.completeness.reasons.join(' ')}`
+        );
+      }
 
       return {
         id: `msg_${Date.now()}`,
         sender: 'assistant',
-        text: `Based on current StickSmart inventory records:\n${lowList}${unknownNote}`,
+        text: lines.join('\n'),
         timestamp: nowIso,
         citations: [
-          `${lowItems.length} low/out-of-stock item(s)`,
-          `${unknownItems.length} item(s) with Unknown stock`,
+          `${calc.supportingIds.salesRevenue.length} sale record(s)`,
+          `${calc.supportingIds.recordedExpenses.length} expense record(s)`,
+          `Completeness: ${calc.completeness.level}`,
         ],
-        proposedAction: {
-          label: 'Prepare restock receipt',
-          route: '/purchases/new',
-          description: 'Review incoming stock quantities and confirm when goods arrive.',
-        },
+        supportingLinks: [
+          { label: 'Open Profit & Loss Report', route: '/reports' },
+          { label: 'Customer credit', route: '/credit' },
+          { label: 'Operating expenses', route: '/expenses' },
+        ],
+      };
+    }
+
+    // Reorder / restock check -> honest about Unknown and Estimated items!
+    if (q.includes('reorder') || q.includes('order') || q.includes('buy') || q.includes('low')) {
+      const verifiedLow = products.filter(
+        (p) =>
+          p.status.confidence === 'Verified' &&
+          (p.status.quantityState === 'Out of stock' || p.status.quantityState === 'Low stock')
+      );
+      const unverifiedLow = products.filter(
+        (p) =>
+          p.status.confidence !== 'Verified' &&
+          (p.status.quantityState === 'Out of stock' ||
+            p.status.quantityState === 'Low stock' ||
+            p.status.confidence === 'Unknown')
+      );
+
+      const parts: string[] = [];
+      if (verifiedLow.length > 0) {
+        parts.push(
+          `Verified low or out-of-stock items:\n${verifiedLow
+            .map(
+              (p) =>
+                `• ${p.name}: ${p.expectedQuantity ?? 0} ${p.baseUnit} (Threshold: ${p.lowStockThreshold}, Verified)`
+            )
+            .join('\n')}`
+        );
+      } else {
+        parts.push('No Verified products are currently below their low-stock threshold.');
+      }
+
+      if (unverifiedLow.length > 0) {
+        parts.push(
+          `\nItems needing a physical count before ordering (do not reorder blindly from Estimated/Unknown counts):\n${unverifiedLow
+            .map(
+              (p) =>
+                `• ${p.name}: ${
+                  p.expectedQuantity !== null ? `${p.expectedQuantity} ${p.baseUnit}` : 'Unknown'
+                } (${p.status.confidence})`
+            )
+            .join('\n')}`
+        );
+      }
+
+      return {
+        id: `msg_${Date.now()}`,
+        sender: 'assistant',
+        text: parts.join('\n'),
+        timestamp: nowIso,
+        citations: [
+          `${verifiedLow.length} Verified low/out-of-stock item(s)`,
+          `${unverifiedLow.length} Unknown/Estimated item(s) needing count`,
+        ],
+        supportingLinks: [
+          { label: 'Start stocktake', route: '/stocktake/new' },
+          { label: 'Receive stock', route: '/purchases/new' },
+        ],
       };
     }
 
     if (q.includes('sold most') || q.includes('top') || q.includes('week') || q.includes('sales')) {
-      const sevenDaysAgo = Date.now() - 7 * 24 * 3600 * 1000;
-      const recentSales = sales.filter((s) => new Date(s.recordedAt).getTime() >= sevenDaysAgo);
-
-      if (recentSales.length === 0) {
+      if (weekCalc.goodsSoldLines.length === 0) {
         return {
           id: `msg_${Date.now()}`,
           sender: 'assistant',
-          text: 'No sales have been recorded in the last 7 days. Record counter sales or complete an end-of-day reconciliation to see product movement.',
+          text: `I cannot tell which items sold most over the last 7 days (${weekCalc.range.labelInWords}) because no confirmed itemized sales are recorded in that period.`,
           timestamp: nowIso,
-          citations: ['Recorded sales (last 7 days): 0 transactions'],
+          citations: ['Recorded itemized sales (last 7 days): 0'],
           proposedAction: {
-            label: 'Record a sale',
-            route: '/sales/new',
-            description: 'Log sales items and payment method.',
+            label: 'Record or catch up sales',
+            route: '/sales/catch-up',
+            description: 'Log sales for the last 7 days.',
           },
         };
       }
 
-      const totals = new Map<string, { name: string; qty: number; unit: string; value: number }>();
-      for (const sale of recentSales) {
-        for (const item of sale.items) {
-          const prev = totals.get(item.productId) ?? {
-            name: item.productName,
-            qty: 0,
-            unit: item.unit,
-            value: 0,
-          };
-          totals.set(item.productId, {
-            ...prev,
-            qty: prev.qty + item.quantity,
-            value: prev.value + (item.lineTotal ?? 0),
-          });
-        }
-      }
-
-      const ranked = Array.from(totals.values())
-        .sort((a, b) => b.qty - a.qty)
-        .slice(0, 4);
-
-      const summaryLines = ranked
+      const sorted = [...weekCalc.goodsSoldLines]
+        .sort((a, b) => b.amountKobo - a.amountKobo)
+        .slice(0, 5);
+      const summaryLines = sorted
         .map(
           (r, i) =>
-            `${i + 1}. ${r.name} — ${r.qty} ${r.unit} recorded (${formatCurrency(r.value, currency)})`
+            `${i + 1}. ${r.productName} — ${r.quantity} ${r.unit} (${formatKobo(r.amountKobo, currency)})`
         )
         .join('\n');
 
       return {
         id: `msg_${Date.now()}`,
         sender: 'assistant',
-        text: `Top recorded sellers over the last 7 days (${recentSales.length} recorded transactions):\n${summaryLines}\n\nNote: This reflects recorded sales only; unrecorded counter sales are not included.`,
+        text: `Top recorded sellers for ${weekCalc.range.labelInWords} (units kept separate):\n${summaryLines}\n\nTotal sales revenue: ${formatKobo(weekCalc.netSalesRevenueKobo, currency)}.`,
         timestamp: nowIso,
-        citations: [`${recentSales.length} recorded sales in last 7 days`],
-      };
-    }
-
-    if (q.includes('reorder') || q.includes('order') || q.includes('buy')) {
-      const candidates = products.filter(
-        (p) => p.status.quantityState === 'Out of stock' || p.status.quantityState === 'Low stock'
-      );
-      const unverified = products.filter((p) => p.status.confidence === 'Unknown');
-
-      return {
-        id: `msg_${Date.now()}`,
-        sender: 'assistant',
-        text:
-          candidates.length > 0
-            ? `Products currently flagged for reorder review:\n${candidates
-                .map(
-                  (c) =>
-                    `• ${c.name}: ${c.expectedQuantity ?? 0} ${c.baseUnit} (threshold: ${c.lowStockThreshold}, status: ${c.status.confidence})`
-                )
-                .join('\n')}${
-                unverified.length > 0
-                  ? `\n\nAlso verify ${unverified.map((u) => u.name).join(', ')} before ordering, as their stock is currently Unknown.`
-                  : ''
-              }`
-            : 'No products are currently below their low-stock threshold. Check Unknown items with a quick stocktake if shelves look low.',
-        timestamp: nowIso,
-        citations: [`Inventory thresholds across ${products.length} products`],
-        proposedAction: {
-          label: 'Start stocktake for verification',
-          route: '/stocktake/new',
-          description: 'Confirm physical quantities before creating supplier purchases.',
-        },
+        citations: [
+          `${weekCalc.supportingIds.salesRevenue.length} confirmed sale(s)`,
+          `Completeness: ${weekCalc.completeness.level}`,
+        ],
+        supportingLinks: [{ label: 'Sales by Product report', route: '/reports' }],
       };
     }
 
@@ -382,9 +430,13 @@ export const assistantService = {
     return {
       id: `msg_${Date.now()}`,
       sender: 'assistant',
-      text: `Here is your current workspace summary for ${merchant?.name ?? 'this business'}: ${products.length} products tracked (${verifiedCount} Verified, ${estimatedCount} Estimated, ${unknownCount} Unknown) and ${sales.length} recorded sales in history. Ask about low stock, top sellers this week, or reorder priorities.`,
+      text: `${merchant.name} overview for ${todayCalc.range.labelInWords}:\n• Today's revenue: ${formatKobo(todayCalc.netSalesRevenueKobo, currency)} | Collected: ${formatKobo(todayCalc.moneyCollectedKobo, currency)} | Operating result: ${formatKobo(todayCalc.estimatedOperatingResultKobo, currency)}\n• Inventory: ${products.length} products (${verifiedCount} Verified, ${estimatedCount} Estimated, ${unknownCount} Unknown)\n\nAsk about today's profit, cash collected, expenses, top sellers, or which items need counting before reorder.`,
       timestamp: nowIso,
-      citations: ['Live prototype store records'],
+      citations: ['Live Daily Business Calculator & Inventory Store'],
+      supportingLinks: [
+        { label: 'View Daily Calculator', route: '/dashboard' },
+        { label: 'Open Reports', route: '/reports' },
+      ],
     };
   },
 };

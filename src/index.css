@@ -107,3 +107,35 @@
     scroll-behavior: auto !important;
   }
 }
+
+@media print {
+  @page {
+    size: A4;
+    margin: 14mm;
+  }
+
+  body {
+    background: #ffffff !important;
+    color: #17212f !important;
+  }
+
+  aside,
+  header,
+  nav,
+  .print-hide,
+  button.no-print {
+    display: none !important;
+  }
+
+  main {
+    padding: 0 !important;
+    margin: 0 !important;
+    max-width: 100% !important;
+  }
+
+  .min-\[1200px\]\:pl-\[248px\],
+  .min-\[1200px\]\:pl-\[72px\] {
+    padding-left: 0 !important;
+  }
+}
+

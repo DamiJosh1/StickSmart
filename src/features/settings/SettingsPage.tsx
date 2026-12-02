@@ -1,8 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { Archive, Pencil, Plus, Store, Trash2 } from 'lucide-react';
 import { PageHeader } from '../../components/PageHeader';
+import { Badge } from '../../components/Badge';
 import { Card } from '../../components/Card';
+import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { Input } from '../../components/Input';
+import { Modal } from '../../components/Modal';
 import { Select } from '../../components/Select';
 import { Button } from '../../components/Button';
 import { PermissionDenied } from '../../components/PermissionDenied';
@@ -12,6 +16,7 @@ import { authService } from '../../services/authService';
 import { ROUTES } from '../../routes/routes';
 import { useToast } from '../../app/ToastContext';
 import type { PaymentMethod } from '../../types';
+import type { StoreDoc } from '../../shared';
 
 const ALL_PAYMENT_METHODS: PaymentMethod[] = [
   'Cash',
@@ -24,56 +29,85 @@ const ALL_PAYMENT_METHODS: PaymentMethod[] = [
 export function SettingsPage() {
   const navigate = useNavigate();
   const { showToast } = useToast();
-  const { user, activeMerchant } = useAppStore();
+  const { user, activeMerchant, merchantStores, can, isDemoMode } = useAppStore();
 
   // Section 1: Business profile
-  const [bizName, setBizName] = useState(activeMerchant.name);
-  const [bizType, setBizType] = useState(activeMerchant.businessType);
-  const [location, setLocation] = useState(activeMerchant.location);
-  const [currency, setCurrency] = useState(activeMerchant.currency);
-  const [timezone, setTimezone] = useState(activeMerchant.timezone);
+  const [bizName, setBizName] = useState(activeMerchant?.name ?? '');
+  const [bizType, setBizType] = useState(activeMerchant?.businessType ?? '');
+  const [location, setLocation] = useState(activeMerchant?.location ?? '');
+  const [currency, setCurrency] = useState(activeMerchant?.currency ?? 'NGN');
+  const [timezone, setTimezone] = useState(activeMerchant?.timezone ?? 'Africa/Lagos');
   const [bizSaving, setBizSaving] = useState(false);
+
+  // Branch Stores CRUD state
+  const [storeModalOpen, setStoreModalOpen] = useState(false);
+  const [editingStore, setEditingStore] = useState<StoreDoc | null>(null);
+  const [storeName, setStoreName] = useState('');
+  const [storeAddress, setStoreAddress] = useState('');
+  const [storePhone, setStorePhone] = useState('');
+  const [storeSaving, setStoreSaving] = useState(false);
+  const [archiveTarget, setArchiveTarget] = useState<StoreDoc | null>(null);
+  const [archivingStore, setArchivingStore] = useState(false);
 
   // Section 2: Inventory preferences
   const [lowThreshold, setLowThreshold] = useState(
-    String(activeMerchant.preferences.lowStockDefaultThreshold)
+    String(activeMerchant?.preferences.lowStockDefaultThreshold ?? 10)
   );
   const [preferredUnits, setPreferredUnits] = useState(
-    activeMerchant.preferences.preferredUnits.join(', ')
+    activeMerchant?.preferences.preferredUnits.join(', ') ?? ''
   );
   const [allowNegativeStock, setAllowNegativeStock] = useState(
-    activeMerchant.preferences.allowNegativeStock
+    activeMerchant?.preferences.allowNegativeStock ?? false
   );
   const [invSaving, setInvSaving] = useState(false);
 
-  // Section 3: Sales preferences
+  // Section 3: Sales & calculation preferences
   const [paymentMethods, setPaymentMethods] = useState<PaymentMethod[]>(
-    activeMerchant.preferences.defaultPaymentMethods
+    activeMerchant?.preferences.defaultPaymentMethods ?? ALL_PAYMENT_METHODS
   );
   const [requirePrices, setRequirePrices] = useState(
-    activeMerchant.preferences.requireUnitPricesOnSales
+    activeMerchant?.preferences.requireUnitPricesOnSales ?? false
+  );
+  const [weekStartsOn, setWeekStartsOn] = useState<'Monday' | 'Sunday'>(
+    activeMerchant?.preferences.weekStartsOn ?? 'Monday'
+  );
+  const [stockLossReducesOp, setStockLossReducesOp] = useState<boolean>(
+    Boolean(activeMerchant?.preferences.stockLossReducesOperatingResult)
+  );
+  const [monthlyRentNaira, setMonthlyRentNaira] = useState<string>(
+    activeMerchant?.preferences.monthlyRentAllocationNaira != null
+      ? String(activeMerchant.preferences.monthlyRentAllocationNaira)
+      : ''
   );
   const [salesSaving, setSalesSaving] = useState(false);
 
   // Section 4: Notifications
   const [lowStockAlerts, setLowStockAlerts] = useState(
-    activeMerchant.preferences.notifications.lowStockAlerts
+    activeMerchant?.preferences.notifications.lowStockAlerts ?? true
   );
   const [verificationReminders, setVerificationReminders] = useState(
-    activeMerchant.preferences.notifications.verificationDueReminders
+    activeMerchant?.preferences.notifications.verificationDueReminders ?? true
   );
   const [syncAlerts, setSyncAlerts] = useState(
-    activeMerchant.preferences.notifications.syncIssueAlerts
+    activeMerchant?.preferences.notifications.syncIssueAlerts ?? true
   );
   const [notifSaving, setNotifSaving] = useState(false);
 
-  // Section 5: Account & Security
+  // Section 5: Account, Password & Lifecycle
   const [accName, setAccName] = useState(user?.name ?? '');
-  const [accEmail, setAccEmail] = useState(user?.email ?? '');
+  const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [accSaving, setAccSaving] = useState(false);
+  const [deactivateOpen, setDeactivateOpen] = useState(false);
+  const [deactivating, setDeactivating] = useState(false);
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [deleteConfirmText, setDeleteConfirmText] = useState('');
+  const [deletePassword, setDeletePassword] = useState('');
+  const [deleteError, setDeleteError] = useState('');
+  const [deletingAccount, setDeletingAccount] = useState(false);
 
   useEffect(() => {
+    if (!activeMerchant) return;
     setBizName(activeMerchant.name);
     setBizType(activeMerchant.businessType);
     setLocation(activeMerchant.location);
@@ -84,19 +118,99 @@ export function SettingsPage() {
     setAllowNegativeStock(activeMerchant.preferences.allowNegativeStock);
     setPaymentMethods(activeMerchant.preferences.defaultPaymentMethods);
     setRequirePrices(activeMerchant.preferences.requireUnitPricesOnSales);
+    setWeekStartsOn(activeMerchant.preferences.weekStartsOn ?? 'Monday');
+    setStockLossReducesOp(Boolean(activeMerchant.preferences.stockLossReducesOperatingResult));
+    setMonthlyRentNaira(
+      activeMerchant.preferences.monthlyRentAllocationNaira != null
+        ? String(activeMerchant.preferences.monthlyRentAllocationNaira)
+        : ''
+    );
     setLowStockAlerts(activeMerchant.preferences.notifications.lowStockAlerts);
     setVerificationReminders(activeMerchant.preferences.notifications.verificationDueReminders);
     setSyncAlerts(activeMerchant.preferences.notifications.syncIssueAlerts);
   }, [activeMerchant]);
 
-  if (user?.role !== 'Owner') {
+  if (!activeMerchant) return null;
+
+  if (!can('business.manage')) {
     return (
       <PermissionDenied
         title="Business settings restricted"
-        description="Only business Owners can modify shop settings and preferences."
+        description="Only business Owners and Administrators can modify shop settings and stores."
       />
     );
   }
+
+  const activeStoresCount = merchantStores.filter((s) => s.status === 'active').length;
+
+  const openCreateStoreModal = () => {
+    setEditingStore(null);
+    setStoreName('');
+    setStoreAddress('');
+    setStorePhone('');
+    setStoreModalOpen(true);
+  };
+
+  const openEditStoreModal = (st: StoreDoc) => {
+    setEditingStore(st);
+    setStoreName(st.name);
+    setStoreAddress(st.address ?? '');
+    setStorePhone(st.phone ?? '');
+    setStoreModalOpen(true);
+  };
+
+  const handleSaveStore = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!storeName.trim()) return;
+    setStoreSaving(true);
+    try {
+      if (editingStore) {
+        await settingsService.updateStore({
+          merchantId: activeMerchant.id,
+          storeId: editingStore.storeId,
+          name: storeName.trim(),
+          address: storeAddress.trim() || undefined,
+          phone: storePhone.trim() || undefined,
+        });
+        showToast({ variant: 'success', title: 'Store updated' });
+      } else {
+        await settingsService.createStore({
+          merchantId: activeMerchant.id,
+          name: storeName.trim(),
+          address: storeAddress.trim() || undefined,
+          phone: storePhone.trim() || undefined,
+        });
+        showToast({ variant: 'success', title: 'Store added' });
+      }
+      setStoreModalOpen(false);
+    } catch (err) {
+      showToast({
+        variant: 'error',
+        title: 'Store save failed',
+        description: err instanceof Error ? err.message : undefined,
+      });
+    } finally {
+      setStoreSaving(false);
+    }
+  };
+
+  const handleConfirmArchiveStore = async () => {
+    if (!archiveTarget) return;
+    setArchivingStore(true);
+    try {
+      await settingsService.archiveStore(activeMerchant.id, archiveTarget.storeId);
+      showToast({ variant: 'success', title: 'Store archived' });
+      setArchiveTarget(null);
+    } catch (err) {
+      showToast({
+        variant: 'error',
+        title: 'Cannot archive store',
+        description: err instanceof Error ? err.message : undefined,
+      });
+    } finally {
+      setArchivingStore(false);
+    }
+  };
 
   const saveBusinessProfile = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -156,13 +270,20 @@ export function SettingsPage() {
     }
     setSalesSaving(true);
     try {
+      const parsedRent = Number(monthlyRentNaira);
       await settingsService.updatePreferences(activeMerchant.id, {
         defaultPaymentMethods: paymentMethods,
         requireUnitPricesOnSales: requirePrices,
+        weekStartsOn,
+        stockLossReducesOperatingResult: stockLossReducesOp,
+        monthlyRentAllocationNaira:
+          monthlyRentNaira.trim() && Number.isFinite(parsedRent) && parsedRent >= 0
+            ? parsedRent
+            : undefined,
       });
       showToast({
         variant: 'success',
-        title: 'Sales preferences saved',
+        title: 'Sales & calculation preferences saved',
       });
     } finally {
       setSalesSaving(false);
@@ -193,10 +314,11 @@ export function SettingsPage() {
     e.preventDefault();
     setAccSaving(true);
     try {
-      await settingsService.updateAccountName(accName, accEmail);
+      await settingsService.updateAccountName(accName, user?.email ?? '');
       if (newPassword.trim()) {
-        await authService.resetPassword(newPassword);
+        await authService.resetPassword(newPassword, currentPassword || undefined);
         setNewPassword('');
+        setCurrentPassword('');
       }
       showToast({
         variant: 'success',
@@ -213,11 +335,41 @@ export function SettingsPage() {
     }
   };
 
+  const handleDeactivateAccount = async () => {
+    setDeactivating(true);
+    try {
+      await settingsService.deactivateAccount();
+      navigate(ROUTES.LOGIN, { replace: true });
+    } catch (err) {
+      showToast({
+        variant: 'error',
+        title: 'Deactivation failed',
+        description: err instanceof Error ? err.message : undefined,
+      });
+    } finally {
+      setDeactivating(false);
+    }
+  };
+
+  const handleDeleteAccount = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setDeleteError('');
+    setDeletingAccount(true);
+    try {
+      await settingsService.requestAccountDeletion(deleteConfirmText, deletePassword || undefined);
+      navigate(ROUTES.LOGIN, { replace: true });
+    } catch (err) {
+      setDeleteError(err instanceof Error ? err.message : 'Unable to delete account.');
+    } finally {
+      setDeletingAccount(false);
+    }
+  };
+
   return (
     <div className="mx-auto max-w-4xl">
       <PageHeader
         title="Settings"
-        subtitle="Manage business profile, operational defaults, and your account independently."
+        subtitle="Manage business profile, branch stores, operational defaults, and account lifecycle."
       />
 
       <div className="flex flex-col gap-6">
@@ -248,9 +400,11 @@ export function SettingsPage() {
                 onChange={(e) => setLocation(e.target.value)}
               />
               <Select
-                label="Currency"
+                label="Currency (locked after creation)"
                 value={currency}
+                disabled
                 onChange={(e) => setCurrency(e.target.value)}
+                helperText="Base ledger currency is permanent to preserve minor-unit consistency."
                 options={[
                   { value: 'NGN', label: 'NGN (₦)' },
                   { value: 'GHS', label: 'GHS' },
@@ -275,6 +429,90 @@ export function SettingsPage() {
               </Button>
             </div>
           </form>
+        </Card>
+
+        {/* 1B. Stores & Branches */}
+        <Card>
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="text-[16px] font-semibold text-[var(--text-primary)]">
+                Stores &amp; branches
+              </h2>
+              <p className="mt-0.5 text-[12px] text-[var(--text-secondary)]">
+                Every workspace maintains at least one active primary store.
+              </p>
+            </div>
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              leftIcon={<Plus className="h-4 w-4" />}
+              onClick={openCreateStoreModal}
+            >
+              Add branch store
+            </Button>
+          </div>
+
+          {merchantStores.length === 0 ? (
+            <p className="text-[13px] text-[var(--text-secondary)]">No stores configured yet.</p>
+          ) : (
+            <ul className="divide-y divide-[var(--border-subtle)] rounded-[8px] border border-[var(--border)]">
+              {merchantStores.map((st) => {
+                const archiveBlocked = st.isPrimary || activeStoresCount <= 1 || st.status === 'archived';
+                return (
+                  <li
+                    key={st.storeId}
+                    className="flex flex-wrap items-center justify-between gap-3 px-4 py-3"
+                  >
+                    <div className="flex items-start gap-3">
+                      <Store className="mt-0.5 h-4 w-4 text-[var(--accent)]" />
+                      <div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-[13px] font-semibold text-[var(--text-primary)]">
+                            {st.name}
+                          </span>
+                          {st.isPrimary && <Badge variant="neutral">Primary</Badge>}
+                          <Badge variant={st.status === 'active' ? 'success' : 'warning'}>
+                            {st.status === 'active' ? 'Active' : 'Archived'}
+                          </Badge>
+                        </div>
+                        {(st.address || st.phone) && (
+                          <p className="mt-0.5 text-[12px] text-[var(--text-secondary)]">
+                            {[st.address, st.phone].filter(Boolean).join(' • ')}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-1.5">
+                      {st.status === 'active' && (
+                        <Button
+                          type="button"
+                          variant="tertiary"
+                          size="sm"
+                          leftIcon={<Pencil className="h-3.5 w-3.5" />}
+                          onClick={() => openEditStoreModal(st)}
+                        >
+                          Edit
+                        </Button>
+                      )}
+                      {!archiveBlocked && (
+                        <Button
+                          type="button"
+                          variant="tertiary"
+                          size="sm"
+                          leftIcon={<Archive className="h-3.5 w-3.5 text-[var(--danger)]" />}
+                          onClick={() => setArchiveTarget(st)}
+                        >
+                          Archive
+                        </Button>
+                      )}
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
         </Card>
 
         {/* 2. Inventory preferences */}
@@ -368,9 +606,44 @@ export function SettingsPage() {
               <span>Require unit prices on every sale line item</span>
             </label>
 
+            <div className="mt-4 grid grid-cols-1 gap-4 border-t border-[var(--border-subtle)] pt-4 md:grid-cols-2">
+              <Select
+                label="Business week starts on"
+                value={weekStartsOn}
+                onChange={(e) => setWeekStartsOn(e.target.value as 'Monday' | 'Sunday')}
+                options={[
+                  { value: 'Monday', label: 'Monday (standard)' },
+                  { value: 'Sunday', label: 'Sunday' },
+                ]}
+              />
+              <Input
+                label={`Optional monthly rent reference (${currency})`}
+                type="number"
+                min="0"
+                step="100"
+                placeholder="e.g. 50000"
+                value={monthlyRentNaira}
+                onChange={(e) => setMonthlyRentNaira(e.target.value)}
+                helperText="Used as a reference suggestion when logging monthly rent expenses."
+              />
+            </div>
+
+            <label className="mt-4 flex items-center gap-2.5 text-[13px] text-[var(--text-primary)] cursor-pointer">
+              <input
+                type="checkbox"
+                checked={stockLossReducesOp}
+                onChange={(e) => setStockLossReducesOp(e.target.checked)}
+                className="h-4 w-4 accent-[var(--accent)]"
+              />
+              <span>
+                Include confirmed stock losses inside Estimated operating result (when unchecked,
+                stock losses are shown separately)
+              </span>
+            </label>
+
             <div className="mt-5 flex justify-end">
               <Button type="submit" variant="primary" loading={salesSaving}>
-                Save sales preferences
+                Save sales & calculation preferences
               </Button>
             </div>
           </form>
@@ -424,10 +697,10 @@ export function SettingsPage() {
         <Card>
           <form onSubmit={saveAccount}>
             <h2 className="text-[16px] font-semibold text-[var(--text-primary)]">
-              Account and Security
+              Account &amp; Security
             </h2>
             <p className="mt-0.5 mb-4 text-[12px] text-[var(--text-secondary)]">
-              Personal profile and sign-in security.
+              Personal profile, password updates, and account lifecycle controls.
             </p>
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
               <Input
@@ -436,15 +709,15 @@ export function SettingsPage() {
                 onChange={(e) => setAccName(e.target.value)}
                 required
               />
+              <Input label="Email address" type="email" value={user?.email ?? ''} disabled />
               <Input
-                label="Email address"
-                type="email"
-                value={accEmail}
-                onChange={(e) => setAccEmail(e.target.value)}
-                required
+                label="Current password (required for password change)"
+                type="password"
+                value={currentPassword}
+                onChange={(e) => setCurrentPassword(e.target.value)}
               />
               <Input
-                label="New password (leave blank to keep current)"
+                label="New password (min 8 chars, leave blank to keep)"
                 type="password"
                 value={newPassword}
                 onChange={(e) => setNewPassword(e.target.value)}
@@ -452,15 +725,40 @@ export function SettingsPage() {
             </div>
 
             <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border-subtle)] pt-4">
-              <Button
-                variant="secondary"
-                onClick={async () => {
-                  await authService.logout();
-                  navigate(ROUTES.LOGIN);
-                }}
-              >
-                Sign out
-              </Button>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  type="button"
+                  variant="secondary"
+                  onClick={async () => {
+                    await authService.logout();
+                    navigate(ROUTES.LOGIN);
+                  }}
+                >
+                  Sign out
+                </Button>
+                {!isDemoMode && (
+                  <>
+                    <Button
+                      type="button"
+                      variant="tertiary"
+                      onClick={() => setDeactivateOpen(true)}
+                    >
+                      Deactivate account
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="tertiary"
+                      leftIcon={<Trash2 className="h-4 w-4 text-[var(--danger)]" />}
+                      onClick={() => {
+                        setDeleteError('');
+                        setDeleteOpen(true);
+                      }}
+                    >
+                      Delete account
+                    </Button>
+                  </>
+                )}
+              </div>
               <Button type="submit" variant="primary" loading={accSaving}>
                 Save account details
               </Button>
@@ -468,6 +766,103 @@ export function SettingsPage() {
           </form>
         </Card>
       </div>
+
+      {/* Add / Edit Branch Store Modal */}
+      <Modal
+        open={storeModalOpen}
+        onClose={() => setStoreModalOpen(false)}
+        title={editingStore ? `Edit ${editingStore.name}` : 'Add branch store'}
+        description="Branch stores appear in staff permissions and top-bar store filters."
+        maxWidthClass="max-w-md"
+      >
+        <form onSubmit={handleSaveStore} className="flex flex-col gap-4">
+          <Input
+            label="Store name"
+            value={storeName}
+            onChange={(e) => setStoreName(e.target.value)}
+            required
+          />
+          <Input
+            label="Store address (optional)"
+            value={storeAddress}
+            onChange={(e) => setStoreAddress(e.target.value)}
+          />
+          <Input
+            label="Store phone (optional)"
+            value={storePhone}
+            onChange={(e) => setStorePhone(e.target.value)}
+          />
+          <div className="flex justify-end gap-2 pt-2">
+            <Button type="button" variant="secondary" onClick={() => setStoreModalOpen(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" variant="primary" loading={storeSaving}>
+              {editingStore ? 'Save changes' : 'Add store'}
+            </Button>
+          </div>
+        </form>
+      </Modal>
+
+      <ConfirmDialog
+        open={Boolean(archiveTarget)}
+        onClose={() => setArchiveTarget(null)}
+        onConfirm={handleConfirmArchiveStore}
+        loading={archivingStore}
+        destructive
+        title={`Archive ${archiveTarget?.name ?? 'store'}?`}
+        consequence="Archived stores stop appearing in active counter selectors while keeping historical records intact."
+        confirmLabel="Archive store"
+      />
+
+      <ConfirmDialog
+        open={deactivateOpen}
+        onClose={() => setDeactivateOpen(false)}
+        onConfirm={handleDeactivateAccount}
+        loading={deactivating}
+        destructive
+        title="Deactivate your StickSmart account?"
+        consequence="You will be signed out immediately and blocked from signing back in until reactivated by support."
+        confirmLabel="Deactivate account"
+      />
+
+      <Modal
+        open={deleteOpen}
+        onClose={() => setDeleteOpen(false)}
+        title="Delete your account permanently"
+        description="Account deletion is blocked if you remain the sole Owner of any active business workspace."
+        maxWidthClass="max-w-md"
+      >
+        <form onSubmit={handleDeleteAccount} className="flex flex-col gap-4">
+          {deleteError && (
+            <div
+              role="alert"
+              className="rounded-[8px] border border-[var(--danger)]/30 bg-[var(--danger-bg)] p-3 text-[13px] text-[var(--danger)]"
+            >
+              {deleteError}
+            </div>
+          )}
+          <Input
+            label='Type "DELETE MY ACCOUNT" to confirm'
+            value={deleteConfirmText}
+            onChange={(e) => setDeleteConfirmText(e.target.value)}
+            required
+          />
+          <Input
+            label="Current password (if email/password account)"
+            type="password"
+            value={deletePassword}
+            onChange={(e) => setDeletePassword(e.target.value)}
+          />
+          <div className="flex justify-end gap-2 pt-2">
+            <Button type="button" variant="secondary" onClick={() => setDeleteOpen(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" variant="primary" loading={deletingAccount}>
+              Request deletion
+            </Button>
+          </div>
+        </form>
+      </Modal>
     </div>
   );
 }

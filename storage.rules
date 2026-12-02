@@ -1,0 +1,79 @@
+rules_version = '2';
+
+service firebase.storage {
+  match /b/{bucket}/o {
+    // Global fail-closed default deny
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedEmail() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function membershipDoc(merchantId) {
+      return firestore.get(/databases/ai-studio-sticksmart-5c0e966d-de00-4436-bf90-2b9b8144db08/documents/memberships/$(merchantId + '_' + request.auth.uid));
+    }
+
+    function isActiveMemberOf(merchantId) {
+      return isVerifiedEmail()
+        && isValidId(merchantId)
+        && membershipDoc(merchantId).data.status == 'active';
+    }
+
+    function hasStoreAccess(merchantId, storeId) {
+      let member = membershipDoc(merchantId).data;
+      return member.storeAccess == 'all' || (member.storeIds is list && storeId in member.storeIds);
+    }
+
+    // User avatars (max 5 MB, image only, owner only)
+    match /users/{uid}/avatar/{fileId} {
+      allow read: if isSignedIn() && request.auth.uid == uid;
+      allow write: if isSignedIn()
+        && request.auth.uid == uid
+        && isValidId(fileId)
+        && request.resource != null
+        && request.resource.size > 0
+        && request.resource.size <= 5 * 1024 * 1024
+        && request.resource.contentType.matches('image/(jpeg|png|webp)');
+      allow delete: if isSignedIn() && request.auth.uid == uid;
+    }
+
+    // Store receipts & shelf images (max 10 MB, JPEG/PNG/WEBP)
+    match /merchants/{merchantId}/stores/{storeId}/{folder}/{fileId} {
+      allow read: if isActiveMemberOf(merchantId)
+        && isValidId(storeId)
+        && folder in ['receipts', 'shelf_images', 'invoices']
+        && hasStoreAccess(merchantId, storeId);
+
+      allow write: if isActiveMemberOf(merchantId)
+        && isValidId(storeId)
+        && isValidId(fileId)
+        && request.resource != null
+        && request.resource.size > 0
+        && hasStoreAccess(merchantId, storeId)
+        && (
+          (folder in ['receipts', 'shelf_images']
+            && request.resource.size <= 10 * 1024 * 1024
+            && request.resource.contentType.matches('image/(jpeg|png|webp)'))
+          ||
+          (folder == 'invoices'
+            && request.resource.size <= 20 * 1024 * 1024
+            && (
+              request.resource.contentType.matches('image/(jpeg|png|webp)')
+              || request.resource.contentType == 'application/pdf'
+            ))
+        );
+
+      allow delete: if false;
+    }
+  }
+}

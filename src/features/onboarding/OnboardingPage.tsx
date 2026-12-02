@@ -1,24 +1,17 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Check, Plus, Trash2 } from 'lucide-react';
+import { Check, LogOut, MailCheck, RefreshCw, ShieldCheck } from 'lucide-react';
 import { BrandWordmark } from '../../components/BrandWordmark';
 import { Card } from '../../components/Card';
 import { Input } from '../../components/Input';
 import { Select } from '../../components/Select';
 import { Button } from '../../components/Button';
-import { IconButton } from '../../components/IconButton';
-import { authService } from '../../services/authService';
+import { useAppStore } from '../../hooks/useAppStore';
+import { authService, mapOperatingModeToBackend } from '../../services/authService';
+import { createReferenceId, type UserOnboardingDraft } from '../../shared';
 import { ROUTES } from '../../routes/routes';
 import type { OperatingMode } from '../../types';
 import { useToast } from '../../app/ToastContext';
-
-interface DraftProductRow {
-  id: string;
-  name: string;
-  baseUnit: string;
-  expectedQuantity: string;
-  price: string;
-}
 
 const OPERATING_MODES: { value: OperatingMode; title: string; desc: string }[] = [
   {
@@ -34,26 +27,64 @@ const OPERATING_MODES: { value: OperatingMode; title: string; desc: string }[] =
   {
     value: 'Advanced retail',
     title: 'Advanced retail',
-    desc: 'Full audit trail, packaging unit conversions, end-of-day reconciliation, and reports.',
+    desc: 'Full audit trail, multi-branch store oversight, end-of-day reconciliation, and reports.',
   },
 ];
 
 export function OnboardingPage() {
   const navigate = useNavigate();
   const { showToast } = useToast();
+  const { user, userProfile, hasWorkspace, isDemoMode } = useAppStore();
 
   const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
   const [businessName, setBusinessName] = useState('');
   const [businessType, setBusinessType] = useState('Grocery & Provisions');
   const [country, setCountry] = useState('Nigeria');
   const [currency, setCurrency] = useState('NGN');
+  const [timezone, setTimezone] = useState('Africa/Lagos');
+  const [primaryStoreName, setPrimaryStoreName] = useState('');
+  const [primaryStoreAddress, setPrimaryStoreAddress] = useState('');
   const [operatingMode, setOperatingMode] = useState<OperatingMode>('Simple shop');
-  const [catalogueChoice, setCatalogueChoice] = useState<'add_now' | 'import_later' | 'empty'>('add_now');
-  const [draftProducts, setDraftProducts] = useState<DraftProductRow[]>([
-    { id: 'dp_1', name: '', baseUnit: 'pieces', expectedQuantity: '', price: '' },
-  ]);
+
   const [stepError, setStepError] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [verifyingCheck, setVerifyingCheck] = useState(false);
+  const [resendingVerify, setResendingVerify] = useState(false);
+
+  const clientRequestIdRef = useRef<string>(createReferenceId('onb'));
+  const hydratedDraftRef = useRef(false);
+
+  useEffect(() => {
+    if (hydratedDraftRef.current) return;
+    const draft = userProfile?.onboarding?.draft;
+    if (!draft) return;
+    hydratedDraftRef.current = true;
+    if (draft.businessName) setBusinessName(draft.businessName);
+    if (draft.country) setCountry(draft.country);
+    if (draft.currency) setCurrency(draft.currency);
+    if (draft.timezone) setTimezone(draft.timezone);
+    if (draft.primaryStoreName) setPrimaryStoreName(draft.primaryStoreName);
+    if (draft.primaryStoreAddress) setPrimaryStoreAddress(draft.primaryStoreAddress);
+    if (draft.operatingMode === 'advanced_retail') setOperatingMode('Advanced retail');
+    else if (draft.operatingMode === 'growing_business') setOperatingMode('Growing business');
+    else if (draft.operatingMode === 'simple_shop') setOperatingMode('Simple shop');
+  }, [userProfile]);
+
+  const persistDraft = (targetStep: number) => {
+    const draft: UserOnboardingDraft = {
+      businessName: businessName.trim() || undefined,
+      country: country.trim() || undefined,
+      currency: currency.trim() || undefined,
+      timezone: timezone.trim() || undefined,
+      operatingMode: mapOperatingModeToBackend(operatingMode),
+      primaryStoreName: primaryStoreName.trim() || undefined,
+      primaryStoreAddress: primaryStoreAddress.trim() || undefined,
+      step: targetStep,
+    };
+    void authService.saveOnboardingDraft(draft).catch(() => {
+      // Non-blocking background draft save
+    });
+  };
 
   const handleNext = () => {
     setStepError('');
@@ -61,8 +92,13 @@ export function OnboardingPage() {
       setStepError('Enter your business name to continue.');
       return;
     }
+    if (step === 2 && !primaryStoreName.trim()) {
+      setPrimaryStoreName(`${businessName.trim()} — Main Store`);
+    }
     if (step < 4) {
-      setStep((s) => (s + 1) as 1 | 2 | 3 | 4);
+      const nextStep = (step + 1) as 1 | 2 | 3 | 4;
+      setStep(nextStep);
+      persistDraft(nextStep);
     }
   };
 
@@ -73,35 +109,60 @@ export function OnboardingPage() {
     }
   };
 
+  const handleResendVerification = async () => {
+    setResendingVerify(true);
+    setStepError('');
+    try {
+      await authService.resendVerificationEmail();
+      showToast({
+        variant: 'success',
+        title: 'Verification email sent',
+        description: 'Open the link in your email inbox, then check verification status.',
+      });
+    } catch (err) {
+      setStepError(err instanceof Error ? err.message : 'Unable to send verification email.');
+    } finally {
+      setResendingVerify(false);
+    }
+  };
+
+  const handleCheckVerification = async () => {
+    setVerifyingCheck(true);
+    setStepError('');
+    try {
+      const verified = await authService.refreshEmailVerification();
+      if (verified) {
+        showToast({ variant: 'success', title: 'Email verified' });
+      } else {
+        setStepError('Email is not verified yet. Open the verification email in your inbox first.');
+      }
+    } catch (err) {
+      setStepError(err instanceof Error ? err.message : 'Unable to refresh verification status.');
+    } finally {
+      setVerifyingCheck(false);
+    }
+  };
+
   const handleFinish = async () => {
+    setStepError('');
     setSubmitting(true);
     try {
-      const productsToCreate =
-        catalogueChoice === 'add_now'
-          ? draftProducts
-              .filter((row) => row.name.trim())
-              .map((row) => ({
-                name: row.name.trim(),
-                baseUnit: row.baseUnit,
-                expectedQuantity:
-                  row.expectedQuantity.trim() !== '' ? Number(row.expectedQuantity) : null,
-                price: row.price.trim() !== '' ? Number(row.price) : undefined,
-              }))
-          : [];
-
       await authService.completeOnboarding({
+        clientRequestId: clientRequestIdRef.current,
         businessName,
         businessType,
         country,
         currency,
+        timezone,
         operatingMode,
-        initialProducts: productsToCreate,
+        primaryStoreName: primaryStoreName.trim() || `${businessName.trim()} — Main Store`,
+        primaryStoreAddress: primaryStoreAddress.trim() || undefined,
       });
 
       showToast({
         variant: 'success',
         title: 'Business ready',
-        description: `${businessName} has been set up.`,
+        description: `${businessName.trim()} and your primary store are set up cleanly.`,
       });
       navigate(ROUTES.DASHBOARD, { replace: true });
     } catch (err) {
@@ -111,16 +172,34 @@ export function OnboardingPage() {
     }
   };
 
-  const stepLabels = ['Business details', 'Operating mode', 'Initial catalogue', 'Review'];
+  const stepLabels = ['Business details', 'Primary store', 'Operating mode', 'Review & launch'];
+  const effectiveStoreName = primaryStoreName.trim() || `${businessName.trim() || 'Business'} — Main Store`;
+  const emailVerified = Boolean(user?.emailVerified) || isDemoMode;
 
   return (
     <div className="min-h-screen bg-[var(--app-bg)] px-4 py-8 md:px-6">
       <div className="mx-auto max-w-2xl">
-        <div className="mb-6 flex items-center justify-between">
+        <div className="mb-6 flex items-center justify-between gap-3">
           <BrandWordmark />
-          <Button variant="tertiary" size="sm" onClick={() => navigate(ROUTES.DASHBOARD)}>
-            Skip to existing workspace
-          </Button>
+          <div className="flex items-center gap-2">
+            {hasWorkspace ? (
+              <Button variant="tertiary" size="sm" onClick={() => navigate(ROUTES.DASHBOARD)}>
+                Back to workspace
+              </Button>
+            ) : (
+              <Button
+                variant="tertiary"
+                size="sm"
+                leftIcon={<LogOut className="h-3.5 w-3.5" />}
+                onClick={async () => {
+                  await authService.logout();
+                  navigate(ROUTES.LOGIN);
+                }}
+              >
+                Sign out
+              </Button>
+            )}
+          </div>
         </div>
 
         {/* 4-step indicator */}
@@ -167,20 +246,24 @@ export function OnboardingPage() {
                   Tell us about your business
                 </h1>
                 <p className="mt-1 text-[13px] text-[var(--text-secondary)]">
-                  Basic details used across receipts, inventory, and reports.
+                  Set your core business identity and immutable ledger currency.
                 </p>
               </div>
 
               <Input
                 label="Business name"
                 value={businessName}
-                onChange={(e) => setBusinessName(e.target.value)}
+                onChange={(e) => {
+                  setBusinessName(e.target.value);
+                  if (stepError) setStepError('');
+                }}
+                placeholder="e.g. Okafor Provisions & Goods"
                 error={stepError}
                 required
               />
 
               <Select
-                label="Business type"
+                label="Business category"
                 value={businessType}
                 onChange={(e) => setBusinessType(e.target.value)}
                 options={[
@@ -199,7 +282,7 @@ export function OnboardingPage() {
                   onChange={(e) => setCountry(e.target.value)}
                 />
                 <Select
-                  label="Currency"
+                  label="Ledger currency (permanent)"
                   value={currency}
                   onChange={(e) => setCurrency(e.target.value)}
                   options={[
@@ -210,6 +293,17 @@ export function OnboardingPage() {
                   ]}
                 />
               </div>
+
+              <Select
+                label="Business timezone"
+                value={timezone}
+                onChange={(e) => setTimezone(e.target.value)}
+                options={[
+                  { value: 'Africa/Lagos', label: 'Africa/Lagos (WAT)' },
+                  { value: 'Africa/Accra', label: 'Africa/Accra (GMT)' },
+                  { value: 'Africa/Nairobi', label: 'Africa/Nairobi (EAT)' },
+                ]}
+              />
             </div>
           )}
 
@@ -217,11 +311,38 @@ export function OnboardingPage() {
             <div className="flex flex-col gap-4">
               <div>
                 <h1 className="text-[20px] leading-[28px] font-semibold text-[var(--text-primary)]">
+                  Set up your primary store
+                </h1>
+                <p className="mt-1 text-[13px] text-[var(--text-secondary)]">
+                  Every business starts with one primary store branch. You can add more branches later in Settings.
+                </p>
+              </div>
+
+              <Input
+                label="Primary store name"
+                value={primaryStoreName}
+                onChange={(e) => setPrimaryStoreName(e.target.value)}
+                placeholder={`${businessName.trim() || 'Shop'} — Main Store`}
+              />
+
+              <Input
+                label="Store address or market location (optional)"
+                value={primaryStoreAddress}
+                onChange={(e) => setPrimaryStoreAddress(e.target.value)}
+                placeholder="e.g. Plot 14 Admiralty Way, Lekki"
+              />
+            </div>
+          )}
+
+          {step === 3 && (
+            <div className="flex flex-col gap-4">
+              <div>
+                <h1 className="text-[20px] leading-[28px] font-semibold text-[var(--text-primary)]">
                   Choose your operating mode
                 </h1>
                 <p className="mt-1 text-[13px] text-[var(--text-secondary)]">
                   These are setup preferences to tailor defaults, not locked plans. You can change
-                  any setting later.
+                  preferences later.
                 </p>
               </div>
 
@@ -258,140 +379,15 @@ export function OnboardingPage() {
                   );
                 })}
               </div>
-            </div>
-          )}
 
-          {step === 3 && (
-            <div className="flex flex-col gap-4">
-              <div>
-                <h1 className="text-[20px] leading-[28px] font-semibold text-[var(--text-primary)]">
-                  Start your product catalogue
-                </h1>
-                <p className="mt-1 text-[13px] text-[var(--text-secondary)]">
-                  Add a few important products now or start with an empty catalogue and add items
-                  when you sell or receive stock.
-                </p>
+              <div className="flex items-start gap-2.5 rounded-[8px] border border-[var(--border)] bg-[var(--app-bg)] p-3.5 text-[12px] leading-[18px] text-[var(--text-secondary)]">
+                <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-[var(--accent)]" />
+                <span>
+                  <strong className="text-[var(--text-primary)]">Clean-start guarantee:</strong>{' '}
+                  StickSmart will create your workspace and primary store with zero sample products,
+                  zero fake sales, and zero prefilled inventory counts.
+                </span>
               </div>
-
-              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
-                {[
-                  { id: 'add_now' as const, label: 'Add a few products now' },
-                  { id: 'import_later' as const, label: 'Import from invoice later' },
-                  { id: 'empty' as const, label: 'Start with empty catalogue' },
-                ].map((opt) => (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    onClick={() => setCatalogueChoice(opt.id)}
-                    className={`min-h-[44px] rounded-[8px] border px-3 py-2 text-[13px] font-medium text-left cursor-pointer ${
-                      catalogueChoice === opt.id
-                        ? 'border-[var(--accent)] bg-[var(--accent-pale)] text-[var(--accent)]'
-                        : 'border-[var(--border)] bg-[var(--surface)] text-[var(--text-primary)] hover:bg-[var(--surface-muted)]'
-                    }`}
-                  >
-                    {opt.label}
-                  </button>
-                ))}
-              </div>
-
-              {catalogueChoice === 'add_now' && (
-                <div className="flex flex-col gap-3 pt-2">
-                  {draftProducts.map((row, idx) => (
-                    <div
-                      key={row.id}
-                      className="grid grid-cols-1 gap-3 rounded-[8px] border border-[var(--border)] bg-[var(--app-bg)] p-3 sm:grid-cols-12 sm:items-end"
-                    >
-                      <div className="sm:col-span-5">
-                        <Input
-                          label={`Product ${idx + 1} name`}
-                          value={row.name}
-                          onChange={(e) =>
-                            setDraftProducts((prev) =>
-                              prev.map((p) => (p.id === row.id ? { ...p, name: e.target.value } : p))
-                            )
-                          }
-                        />
-                      </div>
-                      <div className="sm:col-span-3">
-                        <Select
-                          label="Base unit"
-                          value={row.baseUnit}
-                          onChange={(e) =>
-                            setDraftProducts((prev) =>
-                              prev.map((p) =>
-                                p.id === row.id ? { ...p, baseUnit: e.target.value } : p
-                              )
-                            )
-                          }
-                          options={[
-                            { value: 'pieces', label: 'pieces' },
-                            { value: 'packs', label: 'packs' },
-                            { value: 'bottles', label: 'bottles' },
-                            { value: 'cartons', label: 'cartons' },
-                            { value: 'kg', label: 'kg' },
-                          ]}
-                        />
-                      </div>
-                      <div className="sm:col-span-3">
-                        <Input
-                          label="Opening qty (optional)"
-                          type="number"
-                          min="0"
-                          value={row.expectedQuantity}
-                          onChange={(e) =>
-                            setDraftProducts((prev) =>
-                              prev.map((p) =>
-                                p.id === row.id ? { ...p, expectedQuantity: e.target.value } : p
-                              )
-                            )
-                          }
-                        />
-                      </div>
-                      <div className="flex justify-end sm:col-span-1">
-                        {draftProducts.length > 1 && (
-                          <IconButton
-                            label="Remove product row"
-                            onClick={() =>
-                              setDraftProducts((prev) => prev.filter((p) => p.id !== row.id))
-                            }
-                          >
-                            <Trash2 className="h-4 w-4 text-[var(--danger)]" />
-                          </IconButton>
-                        )}
-                      </div>
-                    </div>
-                  ))}
-                  <div>
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      leftIcon={<Plus className="h-4 w-4" />}
-                      onClick={() =>
-                        setDraftProducts((prev) => [
-                          ...prev,
-                          {
-                            id: `dp_${Date.now()}`,
-                            name: '',
-                            baseUnit: 'pieces',
-                            expectedQuantity: '',
-                            price: '',
-                          },
-                        ])
-                      }
-                    >
-                      Add another product
-                    </Button>
-                  </div>
-                </div>
-              )}
-
-              {catalogueChoice !== 'add_now' && (
-                <p className="rounded-[8px] bg-[var(--surface-muted)] p-3 text-[13px] text-[var(--text-secondary)]">
-                  {catalogueChoice === 'import_later'
-                    ? 'You can scan a supplier invoice or upload stock receipts once inside the dashboard.'
-                    : 'Your dashboard will open with a short setup checklist so you can add items anytime.'}
-                </p>
-              )}
             </div>
           )}
 
@@ -399,24 +395,80 @@ export function OnboardingPage() {
             <div className="flex flex-col gap-4">
               <div>
                 <h1 className="text-[20px] leading-[28px] font-semibold text-[var(--text-primary)]">
-                  Review your setup
+                  Review &amp; launch workspace
                 </h1>
                 <p className="mt-1 text-[13px] text-[var(--text-secondary)]">
-                  Confirm these details to enter your StickSmart dashboard.
+                  Confirm these workspace details. Base currency ({currency}) cannot be changed after creation.
                 </p>
               </div>
+
+              {!emailVerified && (
+                <div className="rounded-[8px] border border-[#E7D8B6] bg-[#FFFDF7] p-4">
+                  <div className="flex items-start gap-2.5">
+                    <MailCheck className="mt-0.5 h-4 w-4 shrink-0 text-[var(--warning)]" />
+                    <div className="text-[13px]">
+                      <p className="font-semibold text-[var(--text-primary)]">
+                        Verify {user?.email} to create your workspace
+                      </p>
+                      <p className="mt-1 text-[12px] text-[var(--text-secondary)]">
+                        Open the verification link sent to your email address, then click refresh.
+                      </p>
+                      <div className="mt-3 flex flex-wrap gap-2">
+                        <Button
+                          size="sm"
+                          variant="primary"
+                          loading={verifyingCheck}
+                          leftIcon={<RefreshCw className="h-3.5 w-3.5" />}
+                          onClick={handleCheckVerification}
+                        >
+                          I've verified my email
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          loading={resendingVerify}
+                          onClick={handleResendVerification}
+                        >
+                          Resend verification email
+                        </Button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {stepError && (
+                <div
+                  role="alert"
+                  className="rounded-[8px] border border-[var(--danger)]/30 bg-[var(--danger-bg)] px-3.5 py-2.5 text-[13px] text-[var(--danger)]"
+                >
+                  {stepError}
+                </div>
+              )}
 
               <dl className="divide-y divide-[var(--border-subtle)] rounded-[8px] border border-[var(--border)] bg-[var(--app-bg)] px-4">
                 <div className="flex justify-between gap-4 py-3 text-[13px]">
                   <dt className="text-[var(--text-secondary)]">Business name</dt>
-                  <dd className="font-medium text-[var(--text-primary)]">{businessName}</dd>
+                  <dd className="font-medium text-[var(--text-primary)]">{businessName.trim()}</dd>
                 </div>
                 <div className="flex justify-between gap-4 py-3 text-[13px]">
-                  <dt className="text-[var(--text-secondary)]">Business type</dt>
+                  <dt className="text-[var(--text-secondary)]">Primary store</dt>
+                  <dd className="font-medium text-[var(--text-primary)]">{effectiveStoreName}</dd>
+                </div>
+                {primaryStoreAddress.trim() && (
+                  <div className="flex justify-between gap-4 py-3 text-[13px]">
+                    <dt className="text-[var(--text-secondary)]">Store location</dt>
+                    <dd className="font-medium text-[var(--text-primary)]">
+                      {primaryStoreAddress.trim()}
+                    </dd>
+                  </div>
+                )}
+                <div className="flex justify-between gap-4 py-3 text-[13px]">
+                  <dt className="text-[var(--text-secondary)]">Category</dt>
                   <dd className="font-medium text-[var(--text-primary)]">{businessType}</dd>
                 </div>
                 <div className="flex justify-between gap-4 py-3 text-[13px]">
-                  <dt className="text-[var(--text-secondary)]">Country & currency</dt>
+                  <dt className="text-[var(--text-secondary)]">Country &amp; currency</dt>
                   <dd className="font-medium text-[var(--text-primary)]">
                     {country} ({currency})
                   </dd>
@@ -426,11 +478,9 @@ export function OnboardingPage() {
                   <dd className="font-medium text-[var(--text-primary)]">{operatingMode}</dd>
                 </div>
                 <div className="flex justify-between gap-4 py-3 text-[13px]">
-                  <dt className="text-[var(--text-secondary)]">Initial products</dt>
+                  <dt className="text-[var(--text-secondary)]">Initial state</dt>
                   <dd className="font-medium text-[var(--text-primary)]">
-                    {catalogueChoice === 'add_now'
-                      ? `${draftProducts.filter((d) => d.name.trim()).length} product(s)`
-                      : 'Starting empty'}
+                    Clean start (0 products, 0 sales)
                   </dd>
                 </div>
               </dl>
@@ -446,8 +496,13 @@ export function OnboardingPage() {
                 Continue
               </Button>
             ) : (
-              <Button variant="primary" onClick={handleFinish} loading={submitting}>
-                Enter dashboard
+              <Button
+                variant="primary"
+                onClick={handleFinish}
+                loading={submitting}
+                disabled={!emailVerified}
+              >
+                Create workspace
               </Button>
             )}
           </div>

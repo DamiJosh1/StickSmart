@@ -1,0 +1,8 @@
+{
+  "projects": {
+    "default": "cobalt-math-95gvv",
+    "dev": "cobalt-math-95gvv",
+    "staging": "REPLACE_WITH_STAGING_FIREBASE_PROJECT_ID",
+    "production": "REPLACE_WITH_PROD_FIREBASE_PROJECT_ID"
+  }
+}

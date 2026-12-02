@@ -5,16 +5,23 @@ export const ROUTES = {
   REGISTER: '/register',
   FORGOT_PASSWORD: '/forgot-password',
   RESET_PASSWORD: '/reset-password',
+  ACCEPT_INVITE: '/accept-invite',
   ONBOARDING: '/onboarding',
   DASHBOARD: '/dashboard',
+  TIMELINE: '/timeline',
   INVENTORY: '/inventory',
   INVENTORY_NEW: '/inventory/new',
   INVENTORY_DETAIL: '/inventory/:productId',
   INVENTORY_EDIT: '/inventory/:productId/edit',
+  STOCK_LOSSES: '/stock-losses',
+  RETURNS: '/returns',
   SALES: '/sales',
   SALES_NEW: '/sales/new',
   SALES_QUICK_ENTRY: '/sales/quick-entry',
+  SALES_CATCH_UP: '/sales/catch-up',
   SALES_DETAIL: '/sales/:saleId',
+  CUSTOMER_CREDIT: '/credit',
+  EXPENSES: '/expenses',
   PURCHASES: '/purchases',
   PURCHASES_NEW: '/purchases/new',
   PURCHASES_DETAIL: '/purchases/:purchaseId',
@@ -22,6 +29,7 @@ export const ROUTES = {
   STOCKTAKE: '/stocktake',
   STOCKTAKE_NEW: '/stocktake/new',
   RECONCILIATION: '/reconciliation',
+  CLOSEOUT: '/closeout',
   AI_SHELF_REVIEW: '/ai/shelf-review',
   AI_INVOICE_SCAN: '/ai/invoice-scan',
   ASSISTANT: '/assistant',
@@ -65,9 +73,11 @@ export interface NavItemConfig {
     | 'LayoutDashboard'
     | 'Package'
     | 'ShoppingBag'
+    | 'Receipt'
     | 'Truck'
     | 'ArrowLeftRight'
     | 'ClipboardCheck'
+    | 'CalendarCheck2'
     | 'MessageSquareText'
     | 'BarChart3'
     | 'Building2'
@@ -102,6 +112,14 @@ export const SIDEBAR_NAV_ITEMS: NavItemConfig[] = [
     allowedRoles: ['Owner', 'Manager', 'Staff'],
   },
   {
+    id: 'expenses',
+    label: 'Expenses',
+    path: ROUTES.EXPENSES,
+    group: 'main',
+    iconName: 'Receipt',
+    allowedRoles: ['Owner', 'Manager', 'Staff'],
+  },
+  {
     id: 'purchases',
     label: 'Purchases',
     path: ROUTES.PURCHASES,
@@ -124,6 +142,14 @@ export const SIDEBAR_NAV_ITEMS: NavItemConfig[] = [
     group: 'main',
     iconName: 'ClipboardCheck',
     allowedRoles: ['Owner', 'Manager', 'Staff'],
+  },
+  {
+    id: 'closeout',
+    label: 'Daily closeout',
+    path: ROUTES.CLOSEOUT,
+    group: 'workspace',
+    iconName: 'CalendarCheck2',
+    allowedRoles: ['Owner', 'Manager'],
   },
   {
     id: 'assistant',
@@ -169,17 +195,24 @@ export const SIDEBAR_NAV_ITEMS: NavItemConfig[] = [
 
 export const ROUTE_TITLES: Record<string, string> = {
   [ROUTES.DASHBOARD]: 'Overview',
+  [ROUTES.TIMELINE]: 'Daily activity timeline',
   [ROUTES.INVENTORY]: 'Inventory',
   [ROUTES.INVENTORY_NEW]: 'Add product',
+  [ROUTES.STOCK_LOSSES]: 'Stock losses & damage',
+  [ROUTES.RETURNS]: 'Returns & refunds',
   [ROUTES.SALES]: 'Sales',
   [ROUTES.SALES_NEW]: 'Record a sale',
   [ROUTES.SALES_QUICK_ENTRY]: 'Quick sale entry',
+  [ROUTES.SALES_CATCH_UP]: 'Catch up on sales',
+  [ROUTES.CUSTOMER_CREDIT]: 'Customer credit',
+  [ROUTES.EXPENSES]: 'Operating expenses',
   [ROUTES.PURCHASES]: 'Purchases',
   [ROUTES.PURCHASES_NEW]: 'Receive stock',
   [ROUTES.STOCK_MOVEMENTS]: 'Stock movements',
   [ROUTES.STOCKTAKE]: 'Stocktake',
   [ROUTES.STOCKTAKE_NEW]: 'New stocktake',
-  [ROUTES.RECONCILIATION]: 'End-of-day reconciliation',
+  [ROUTES.RECONCILIATION]: 'Cash & daily reconciliation',
+  [ROUTES.CLOSEOUT]: 'End-of-day closeout',
   [ROUTES.AI_SHELF_REVIEW]: 'AI shelf photo review',
   [ROUTES.AI_INVOICE_SCAN]: 'AI invoice scanning',
   [ROUTES.ASSISTANT]: 'StickSmart assistant',
@@ -189,4 +222,5 @@ export const ROUTE_TITLES: Record<string, string> = {
   [ROUTES.TEAM]: 'Team and access',
   [ROUTES.TEAM_INVITE]: 'Invite team member',
   [ROUTES.SETTINGS]: 'Settings',
+  [ROUTES.ACCEPT_INVITE]: 'Accept invitation',
 };

@@ -8,31 +8,49 @@ import { ToastProvider } from './app/ToastContext';
 import { AppRouter } from './app/AppRouter';
 import { ToastViewport } from './components/Toast';
 import { Preloader } from './components/Preloader';
+import { ErrorBoundary } from './components/ErrorBoundary';
+import { EnvironmentBanner } from './components/EnvironmentBanner';
+import { useAppStore } from './hooks/useAppStore';
+import { initAuthListener } from './services/authService';
 
 export default function App() {
+  const { authReady } = useAppStore();
   const [booting, setBooting] = useState(() => {
-    if (typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+    if (
+      typeof window !== 'undefined' &&
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+    ) {
       return false;
     }
     return true;
   });
 
   useEffect(() => {
+    const unsubscribe = initAuthListener();
+    return () => {
+      unsubscribe();
+    };
+  }, []);
+
+  useEffect(() => {
     if (!booting) return;
     const timer = window.setTimeout(() => {
       setBooting(false);
-    }, 420);
+    }, 380);
     return () => window.clearTimeout(timer);
   }, [booting]);
 
-  if (booting) {
+  if (booting || !authReady) {
     return <Preloader />;
   }
 
   return (
-    <ToastProvider>
-      <AppRouter />
-      <ToastViewport />
-    </ToastProvider>
+    <ErrorBoundary>
+      <ToastProvider>
+        <EnvironmentBanner />
+        <AppRouter />
+        <ToastViewport />
+      </ToastProvider>
+    </ErrorBoundary>
   );
 }

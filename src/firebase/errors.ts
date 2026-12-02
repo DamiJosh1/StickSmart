@@ -1,0 +1,139 @@
+import type { Auth } from 'firebase/auth';
+
+export enum OperationType {
+  CREATE = 'create',
+  UPDATE = 'update',
+  DELETE = 'delete',
+  LIST = 'list',
+  GET = 'get',
+  WRITE = 'write',
+}
+
+export interface FirestoreErrorInfo {
+  error: string;
+  operationType: OperationType;
+  path: string | null;
+  authInfo: {
+    userId?: string | null;
+    email?: string | null;
+    emailVerified?: boolean | null;
+    isAnonymous?: boolean | null;
+    tenantId?: string | null;
+    providerInfo?: {
+      providerId?: string | null;
+      email?: string | null;
+    }[];
+  };
+}
+
+/**
+ * Mandated structured Firestore error formatter capturing Auth & path context without PII leaks in UI.
+ */
+export function handleFirestoreError(
+  error: unknown,
+  operationType: OperationType,
+  path: string | null,
+  authInstance?: Auth | null
+): never {
+  const currentUser = authInstance?.currentUser;
+  const errInfo: FirestoreErrorInfo = {
+    error: error instanceof Error ? error.message : String(error),
+    authInfo: {
+      userId: currentUser?.uid ?? null,
+      email: currentUser?.email ?? null,
+      emailVerified: currentUser?.emailVerified ?? null,
+      isAnonymous: currentUser?.isAnonymous ?? null,
+      tenantId: currentUser?.tenantId ?? null,
+      providerInfo:
+        currentUser?.providerData?.map((provider) => ({
+          providerId: provider.providerId,
+          email: provider.email,
+        })) || [],
+    },
+    operationType,
+    path,
+  };
+  console.error('Firestore Error: ', JSON.stringify(errInfo));
+  throw new Error(JSON.stringify(errInfo));
+}
+
+export type AuthErrorContext =
+  | 'login'
+  | 'register'
+  | 'password_reset'
+  | 'password_update'
+  | 'reauth'
+  | 'verify_email'
+  | 'oauth';
+
+/**
+ * Single-module safe Firebase Auth error mapper (Batch 1 PDF Page 31).
+ * Never leaks raw auth/* codes and never reveals whether an email exists during sign-in or reset.
+ */
+export function mapFirebaseAuthError(error: unknown, context: AuthErrorContext = 'login'): string {
+  const code =
+    typeof error === 'object' && error !== null && 'code' in error
+      ? String((error as { code?: unknown }).code ?? '')
+      : '';
+
+  switch (code) {
+    case 'auth/invalid-credential':
+    case 'auth/user-not-found':
+    case 'auth/wrong-password':
+      if (context === 'reauth') {
+        return 'The current password you entered is incorrect. Please try again.';
+      }
+      if (context === 'password_reset') {
+        // Silent privacy-preserving UX handled by caller
+        return 'If an account matches that email address, reset instructions have been sent.';
+      }
+      return 'Invalid email or password. Please check your credentials and try again.';
+
+    case 'auth/invalid-email':
+      return 'Please enter a valid email address.';
+
+    case 'auth/email-already-in-use':
+      return 'An account with this email address already exists. Sign in instead or reset your password.';
+
+    case 'auth/weak-password':
+      return 'Choose a stronger password with at least 8 characters, including letters and numbers.';
+
+    case 'auth/too-many-requests':
+      return 'Too many attempts detected. Please wait a few minutes before trying again.';
+
+    case 'auth/user-disabled':
+      return 'This account has been deactivated. Contact support or your business administrator.';
+
+    case 'auth/requires-recent-login':
+      return 'For your security, please verify your password or sign in again before completing this action.';
+
+    case 'auth/network-request-failed':
+      return 'Network connection unavailable. Check your internet access and try again.';
+
+    case 'auth/popup-closed-by-user':
+    case 'auth/cancelled-popup-request':
+      return 'Sign-in was cancelled before completion.';
+
+    case 'auth/popup-blocked':
+      return 'Your browser blocked the sign-in window. Allow pop-ups for this site and try again.';
+
+    case 'auth/operation-not-allowed':
+      return 'Email/password sign-in is not yet enabled on this Firebase project. Use Google sign-in or enable Email/Password in Firebase Authentication.';
+
+    case 'auth/expired-action-code':
+    case 'auth/invalid-action-code':
+      return 'This verification or reset link has expired or already been used. Request a new link.';
+
+    default:
+      if (error instanceof Error && error.message && !error.message.includes('auth/')) {
+        return error.message;
+      }
+      if (context === 'register') {
+        return 'Could not create your account right now. Please try again.';
+      }
+      if (context === 'password_reset') {
+        return 'Unable to process your reset request right now. Please try again.';
+      }
+      return 'Unable to sign in right now. Please try again.';
+  }
+}

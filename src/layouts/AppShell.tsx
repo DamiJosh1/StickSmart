@@ -1,11 +1,21 @@
 import React, { useEffect, useState } from 'react';
-import { useLocation } from 'react-router-dom';
-import { AlertTriangle, RefreshCw, WifiOff } from 'lucide-react';
+import { NavLink, useLocation } from 'react-router-dom';
+import {
+  AlertTriangle,
+  CalendarCheck2,
+  ClipboardCheck,
+  LayoutDashboard,
+  RefreshCw,
+  ShoppingBag,
+  Truck,
+  WifiOff,
+} from 'lucide-react';
 import { Sidebar } from './Sidebar';
 import { Topbar } from './Topbar';
 import { useAppStore } from '../hooks/useAppStore';
 import { settingsService } from '../services/settingsService';
 import { Button } from '../components/Button';
+import { ROUTES } from '../routes/routes';
 import { useToast } from '../app/ToastContext';
 
 const SIDEBAR_STORAGE_KEY = 'sticksmart_sidebar_collapsed';
@@ -21,7 +31,18 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     }
   });
   const [retrying, setRetrying] = useState(false);
-  const { connectionStatus, sales, purchases, activeMerchant } = useAppStore();
+  const {
+    user,
+    connectionStatus,
+    sales,
+    unallocatedSales,
+    customerPayments,
+    purchases,
+    expenses,
+    refunds,
+    stockLosses,
+    activeMerchant,
+  } = useAppStore();
   const { showToast } = useToast();
 
   useEffect(() => {
@@ -32,13 +53,20 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     }
   }, [sidebarCollapsed]);
 
-  const failedSales = sales.filter(
-    (s) => s.merchantId === activeMerchant.id && s.syncState === 'Sync failed'
-  );
-  const failedPurchases = purchases.filter(
-    (p) => p.merchantId === activeMerchant.id && p.syncState === 'Sync failed'
-  );
-  const failedTotal = failedSales.length + failedPurchases.length;
+  const mId = activeMerchant?.id ?? '';
+  const countSyncState = (target: 'Sync failed' | 'Pending sync') =>
+    !mId
+      ? 0
+      : sales.filter((s) => s.merchantId === mId && s.syncState === target).length +
+        unallocatedSales.filter((u) => u.merchantId === mId && u.syncState === target).length +
+        customerPayments.filter((p) => p.merchantId === mId && p.syncState === target).length +
+        purchases.filter((p) => p.merchantId === mId && p.syncState === target).length +
+        expenses.filter((e) => e.merchantId === mId && e.syncState === target).length +
+        refunds.filter((r) => r.merchantId === mId && r.syncState === target).length +
+        stockLosses.filter((l) => l.merchantId === mId && l.syncState === target).length;
+
+  const failedTotal = countSyncState('Sync failed');
+  const pendingTotal = countSyncState('Pending sync');
 
   const handleRetrySync = async () => {
     setRetrying(true);
@@ -48,19 +76,22 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         showToast({
           variant: 'error',
           title: 'Sync still failing',
-          description: 'Clear the simulated sync failure toggle in header connection status to complete sync.',
+          description:
+            'Clear the simulated sync failure toggle in header connection status to complete sync.',
         });
       } else {
         showToast({
           variant: 'success',
           title: 'Sync completed',
-          description: `${res.syncedCount} transaction(s) synced without duplication.`,
+          description: `${res.syncedCount} transaction(s) synced cleanly without duplication.`,
         });
       }
     } finally {
       setRetrying(false);
     }
   };
+
+  const canCloseDay = user?.role === 'Owner' || user?.role === 'Manager';
 
   return (
     <div className="min-h-screen bg-[var(--app-bg)] text-[var(--text-primary)]">
@@ -81,13 +112,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         {connectionStatus === 'Offline' && (
           <div
             role="status"
-            className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] bg-[var(--warning-bg)] px-4 py-2.5 text-[13px] leading-[18px] text-[var(--warning)] md:px-6 min-[1200px]:px-8"
+            className="print-hide flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] bg-[var(--warning-bg)] px-4 py-2.5 text-[13px] leading-[18px] text-[var(--warning)] md:px-6 min-[1200px]:px-8"
           >
             <div className="flex items-center gap-2">
               <WifiOff className="h-4 w-4 shrink-0" aria-hidden="true" />
               <span>
-                You're offline. New changes will sync when connection returns. Recording sales,
-                receiving stock, and stocktakes remain available locally.
+                You're offline.
+                {pendingTotal > 0 ? ` ${pendingTotal} pending record(s) saved on this device. ` : ' '}
+                New sales, expenses, and stock deliveries remain available locally.
               </span>
             </div>
           </div>
@@ -96,7 +128,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         {failedTotal > 0 && connectionStatus !== 'Offline' && (
           <div
             role="alert"
-            className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border)] bg-[var(--danger-bg)] px-4 py-2.5 text-[13px] leading-[18px] text-[var(--danger)] md:px-6 min-[1200px]:px-8"
+            className="print-hide flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border)] bg-[var(--danger-bg)] px-4 py-2.5 text-[13px] leading-[18px] text-[var(--danger)] md:px-6 min-[1200px]:px-8"
           >
             <div className="flex items-center gap-2">
               <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -117,11 +149,89 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
         )}
 
-        <main className="mx-auto w-full max-w-[1440px] flex-1 px-4 py-4 pb-[calc(1rem+env(safe-area-inset-bottom))] md:px-6 md:py-6 min-[1200px]:px-8 min-[1200px]:py-7">
+        {failedTotal === 0 && pendingTotal > 0 && connectionStatus !== 'Offline' && (
+          <div
+            role="status"
+            className="print-hide flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border)] bg-[var(--warning-bg)] px-4 py-2 text-[13px] leading-[18px] text-[var(--warning)] md:px-6 min-[1200px]:px-8"
+          >
+            <div className="flex items-center gap-2">
+              <RefreshCw className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>
+                {pendingTotal} offline record(s) queued for sync.
+              </span>
+            </div>
+            <Button
+              variant="secondary"
+              size="sm"
+              loading={retrying}
+              leftIcon={<RefreshCw className="h-3.5 w-3.5" />}
+              onClick={handleRetrySync}
+            >
+              Sync now
+            </Button>
+          </div>
+        )}
+
+        <main className="mx-auto w-full max-w-[1440px] flex-1 px-4 py-4 pb-[calc(4.75rem+env(safe-area-inset-bottom))] md:px-6 md:py-6 md:pb-6 min-[1200px]:px-8 min-[1200px]:py-7">
           <div key={location.pathname} className="animate-route-enter">
             {children}
           </div>
         </main>
+
+        {/* Mobile bottom quick-action bar (360px+ touch targets) */}
+        <nav
+          aria-label="Mobile quick actions"
+          className="print-hide fixed inset-x-0 bottom-0 z-20 flex items-center justify-around border-t border-[var(--border)] bg-[var(--surface)] px-2 py-1.5 pb-[calc(0.375rem+env(safe-area-inset-bottom))] md:hidden"
+        >
+          <NavLink
+            to={ROUTES.DASHBOARD}
+            className={({ isActive }) =>
+              `flex min-h-[44px] flex-col items-center justify-center rounded-[8px] px-2.5 text-[11px] font-medium ${
+                isActive ? 'text-[var(--accent)]' : 'text-[var(--text-secondary)]'
+              }`
+            }
+          >
+            <LayoutDashboard className="h-[18px] w-[18px]" aria-hidden="true" />
+            <span className="mt-0.5">Today</span>
+          </NavLink>
+          <NavLink
+            to={ROUTES.SALES_NEW}
+            className={({ isActive }) =>
+              `flex min-h-[44px] flex-col items-center justify-center rounded-[8px] px-2.5 text-[11px] font-medium ${
+                isActive ? 'text-[var(--accent)]' : 'text-[var(--text-secondary)]'
+              }`
+            }
+          >
+            <ShoppingBag className="h-[18px] w-[18px]" aria-hidden="true" />
+            <span className="mt-0.5">Sale</span>
+          </NavLink>
+          <NavLink
+            to={ROUTES.PURCHASES_NEW}
+            className={({ isActive }) =>
+              `flex min-h-[44px] flex-col items-center justify-center rounded-[8px] px-2.5 text-[11px] font-medium ${
+                isActive ? 'text-[var(--accent)]' : 'text-[var(--text-secondary)]'
+              }`
+            }
+          >
+            <Truck className="h-[18px] w-[18px]" aria-hidden="true" />
+            <span className="mt-0.5">Receive</span>
+          </NavLink>
+          <NavLink
+            to={canCloseDay ? ROUTES.CLOSEOUT : ROUTES.RECONCILIATION}
+            className={({ isActive }) =>
+              `flex min-h-[44px] flex-col items-center justify-center rounded-[8px] px-2.5 text-[11px] font-medium ${
+                isActive ? 'text-[var(--accent)]' : 'text-[var(--text-secondary)]'
+              }`
+            }
+          >
+            {canCloseDay ? (
+              <CalendarCheck2 className="h-[18px] w-[18px]" aria-hidden="true" />
+            ) : (
+              <ClipboardCheck className="h-[18px] w-[18px]" aria-hidden="true" />
+            )}
+            <span className="mt-0.5">{canCloseDay ? 'Closeout' : 'Check'}</span>
+          </NavLink>
+        </nav>
       </div>
     </div>
   );

@@ -4,6 +4,7 @@ import {
   ArrowLeftRight,
   BarChart3,
   Building2,
+  CalendarCheck2,
   ChevronDown,
   ClipboardCheck,
   LayoutDashboard,
@@ -12,6 +13,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   PlusCircle,
+  Receipt,
   Settings,
   ShoppingBag,
   Store,
@@ -29,9 +31,11 @@ const iconMap: Record<NavItemConfig['iconName'], React.ComponentType<{ className
   LayoutDashboard,
   Package,
   ShoppingBag,
+  Receipt,
   Truck,
   ArrowLeftRight,
   ClipboardCheck,
+  CalendarCheck2,
   MessageSquareText,
   BarChart3,
   Building2,
@@ -58,13 +62,16 @@ export function Sidebar({
   collapsed,
   onToggleCollapse,
 }: SidebarProps) {
-  const { user, merchants, activeMerchant } = useAppStore();
+  const { user, merchants, activeMerchant, merchantStores, activeStore, can } = useAppStore();
   const navigate = useNavigate();
   const currentRole = user?.role ?? 'Owner';
+  const activeStores = merchantStores.filter((s) => s.status === 'active');
 
-  const visibleItems = SIDEBAR_NAV_ITEMS.filter((item) =>
-    item.allowedRoles.includes(currentRole)
-  );
+  const visibleItems = SIDEBAR_NAV_ITEMS.filter((item) => {
+    if (item.id === 'team') return can('staff.view');
+    if (item.id === 'settings') return can('business.manage');
+    return item.allowedRoles.includes(currentRole);
+  });
 
   const renderSidebarBody = (isCollapsed: boolean, isMobileDrawer: boolean) => {
     const renderNavGroup = (group: NavGroupKey, showTopDivider: boolean) => {
@@ -229,6 +236,28 @@ export function Sidebar({
                   <span>New</span>
                 </button>
               </div>
+              {activeStores.length > 0 && (
+                <div className="mt-2">
+                  <label
+                    htmlFor={isMobileDrawer ? 'mobile-store-switcher' : 'sidebar-store-switcher'}
+                    className="sr-only"
+                  >
+                    Active store
+                  </label>
+                  <select
+                    id={isMobileDrawer ? 'mobile-store-switcher' : 'sidebar-store-switcher'}
+                    value={activeStore?.storeId ?? ''}
+                    onChange={(e) => authService.switchActiveStore(e.target.value)}
+                    className="w-full rounded-[8px] border border-[var(--border-subtle)] bg-[var(--surface)] px-2.5 py-1.5 text-[12px] text-[var(--text-secondary)] cursor-pointer hover:border-[var(--border)]"
+                  >
+                    {activeStores.map((st) => (
+                      <option key={st.storeId} value={st.storeId}>
+                        Store: {st.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
             </>
           )}
         </div>

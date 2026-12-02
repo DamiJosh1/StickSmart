@@ -1,5 +1,17 @@
 import { computeQuantityState, getStoreState, setStoreState, simulateDelay } from './dataStore';
-import type { Product, Purchase, PurchaseItem, StockMovement } from '../types';
+import { toBusinessDate } from '../utils/money';
+import type {
+  DiscrepancyResolution,
+  InvoiceLifecycleStatus,
+  Product,
+  ProductUnit,
+  Purchase,
+  PurchaseItem,
+  PurchaseLineOutcome,
+  StockLossRecord,
+  StockMovement,
+  SupplierDiscrepancy,
+} from '../types';
 
 export interface CreatePurchaseItemInput {
   productId: string | null;
@@ -7,8 +19,13 @@ export interface CreatePurchaseItemInput {
   extractedDescription?: string;
   orderedQuantity: number;
   receivedQuantity: number;
+  damagedQuantity?: number;
   unit: string;
+  conversionToBase?: number;
+  rememberConversion?: boolean;
   costPerUnit?: number;
+  outcome?: PurchaseLineOutcome;
+  substituteProductId?: string;
   notes?: string;
   matchConfidence?: 'High' | 'Medium' | 'Unmatched';
 }
@@ -19,7 +36,29 @@ export interface CreatePurchaseInput {
   supplierName?: string;
   invoiceReference?: string;
   purchaseDate: string;
+  awaitingDelivery?: boolean;
+  existingPurchaseId?: string;
   items: CreatePurchaseItemInput[];
+}
+
+function resolveUnitMultiplierForPurchase(
+  product: Product,
+  unit: string,
+  explicitConversion?: number
+): number {
+  if (unit === product.baseUnit) return 1;
+  if (explicitConversion && explicitConversion > 0) return explicitConversion;
+  const extra = product.additionalUnits?.find(
+    (u) => u.unit.toLowerCase() === unit.toLowerCase() && u.confirmedByMerchant
+  );
+  if (extra) return extra.conversionToBase;
+  if (
+    product.packagingConversion?.confirmedByMerchant &&
+    product.packagingConversion.unitName.toLowerCase() === unit.toLowerCase()
+  ) {
+    return product.packagingConversion.quantityInBaseUnit;
+  }
+  return 1;
 }
 
 export const purchaseService = {
@@ -33,21 +72,110 @@ export const purchaseService = {
     return getStoreState().purchases.find((p) => p.id === purchaseId) ?? null;
   },
 
+  hasDuplicateInvoiceReference(
+    merchantId: string,
+    supplierNameOrId: string,
+    invoiceRef: string
+  ): boolean {
+    const cleanRef = invoiceRef.trim().toLowerCase();
+    if (!cleanRef) return false;
+    const targetSup = supplierNameOrId.trim().toLowerCase();
+    return getStoreState().purchases.some((p) => {
+      if (p.merchantId !== merchantId || !p.invoiceReference) return false;
+      const matchesRef = p.invoiceReference.trim().toLowerCase() === cleanRef;
+      if (!matchesRef) return false;
+      if (!targetSup) return true;
+      return (
+        p.supplierId === supplierNameOrId ||
+        (p.supplierName?.trim().toLowerCase() === targetSup)
+      );
+    });
+  },
+
   async createPurchase(input: CreatePurchaseInput): Promise<Purchase> {
     await simulateDelay(240);
     const state = getStoreState();
     const isOffline = state.connectionStatus === 'Offline';
+    const merchant = state.merchants.find((m) => m.id === input.merchantId);
+    const tz = merchant?.timezone ?? 'Africa/Lagos';
     const now = new Date().toISOString();
-    const purchaseId = `pur_${Date.now()}`;
-    const ref = `RCV-${new Date().getFullYear()}-${String(42 + state.purchases.length).padStart(3, '0')}`;
+    const bDate = input.purchaseDate || toBusinessDate(now, tz);
+    const purchaseId = input.existingPurchaseId ?? `pur_${Date.now()}`;
+    const existingPurchase = input.existingPurchaseId
+      ? state.purchases.find((p) => p.id === input.existingPurchaseId)
+      : undefined;
+    const ref =
+      existingPurchase?.reference ??
+      `RCV-${new Date().getFullYear()}-${String(42 + state.purchases.length).padStart(3, '0')}`;
     const recordedBy = state.user?.name ?? 'Merchant';
 
     const supplier = input.supplierId
       ? state.suppliers.find((s) => s.id === input.supplierId)
-      : undefined;
+      : state.suppliers.find(
+          (s) =>
+            input.supplierName &&
+            s.name.toLowerCase() === input.supplierName.trim().toLowerCase()
+        );
+
+    // Awaiting delivery ONLY stores the invoice without updating stock or creating movements!
+    if (input.awaitingDelivery) {
+      const awaitingItems: PurchaseItem[] = input.items.map((line) => {
+        const prod = line.productId
+          ? state.products.find((p) => p.id === line.productId)
+          : undefined;
+        return {
+          id: `pi_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          productId: line.productId,
+          extractedDescription: line.extractedDescription,
+          productName: prod?.name ?? line.newProductName ?? line.extractedDescription ?? 'Unmatched item',
+          orderedQuantity: line.orderedQuantity,
+          receivedQuantity: 0,
+          damagedQuantity: 0,
+          unit: line.unit,
+          baseUnitReceivedQuantity: 0,
+          costPerUnit: line.costPerUnit,
+          outcome: 'Not delivered',
+          notes: line.notes?.trim() || undefined,
+          matchConfidence: line.matchConfidence,
+        };
+      });
+      const hasCosts = awaitingItems.some((i) => i.costPerUnit !== undefined);
+      const totalInvoiceCost = hasCosts
+        ? awaitingItems.reduce((sum, i) => sum + (i.costPerUnit ?? 0) * i.orderedQuantity, 0)
+        : null;
+
+      const awaitingPurchase: Purchase = {
+        id: purchaseId,
+        merchantId: input.merchantId,
+        reference: ref,
+        supplierId: supplier?.id ?? null,
+        supplierName: supplier?.name ?? (input.supplierName?.trim() || 'Open market / unspecified'),
+        invoiceReference: input.invoiceReference?.trim() || undefined,
+        invoiceStatus: 'Awaiting delivery',
+        purchaseDate: input.purchaseDate,
+        businessDate: bDate,
+        items: awaitingItems,
+        status: 'Awaiting delivery',
+        recordStatus: 'Pending confirmation',
+        totalCost: totalInvoiceCost,
+        recordedBy,
+        recordedAt: now,
+        idempotencyKey: `idem_pur_await_${purchaseId}`,
+        syncState: isOffline ? 'Pending sync' : 'Synced',
+        localTimestamp: isOffline ? now : undefined,
+      };
+
+      setStoreState((prev) => ({
+        ...prev,
+        purchases: [awaitingPurchase, ...prev.purchases],
+      }));
+      return awaitingPurchase;
+    }
 
     const purchaseItems: PurchaseItem[] = [];
     const movementsToAdd: StockMovement[] = [];
+    const discrepanciesToAdd: SupplierDiscrepancy[] = [];
+    const lossesToAdd: StockLossRecord[] = [];
     const productUpdates = new Map<string, Product>();
     const newlyCreatedProducts: Product[] = [];
 
@@ -63,7 +191,8 @@ export const purchaseService = {
           name: line.newProductName.trim(),
           baseUnit: line.unit || 'pieces',
           expectedQuantity: 0,
-          lowStockThreshold: 10,
+          lowStockThreshold: merchant?.preferences.lowStockDefaultThreshold ?? 10,
+          currentCost: line.costPerUnit ?? null,
           aliases: [],
           status: {
             confidence: 'Estimated',
@@ -78,43 +207,133 @@ export const purchaseService = {
       }
 
       if (!product) {
-        throw new Error('Every received line must be matched to a product or create a new one.');
+        throw new Error('Every line item must be matched to a product or create a new one.');
       }
 
-      let multiplier = 1;
+      const multiplier = resolveUnitMultiplierForPurchase(
+        product,
+        line.unit,
+        line.conversionToBase
+      );
+
+      // Remember unit conversion on product if requested (Page 25)
       if (
+        line.rememberConversion &&
         line.unit !== product.baseUnit &&
-        product.packagingConversion?.confirmedByMerchant &&
-        product.packagingConversion.unitName === line.unit
+        line.conversionToBase &&
+        line.conversionToBase > 0
       ) {
-        multiplier = product.packagingConversion.quantityInBaseUnit;
+        const existingUnits = product.additionalUnits ?? [];
+        const withoutSame = existingUnits.filter(
+          (u) => u.unit.toLowerCase() !== line.unit.toLowerCase()
+        );
+        const newUnit: ProductUnit = {
+          id: `pu_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+          productId: product.id,
+          unit: line.unit,
+          conversionToBase: line.conversionToBase,
+          isPurchaseUnit: true,
+          isSellingUnit: false,
+          confirmedByMerchant: true,
+        };
+        product = {
+          ...product,
+          additionalUnits: [...withoutSame, newUnit],
+          packagingConversion: {
+            unitName: line.unit,
+            quantityInBaseUnit: line.conversionToBase,
+            confirmedByMerchant: true,
+          },
+        };
+        productUpdates.set(product.id, product);
       }
 
-      const baseReceived = line.receivedQuantity * multiplier;
+      const receivedQty = Math.max(0, Number(line.receivedQuantity || 0));
+      const damagedQty = Math.max(0, Number(line.damagedQuantity || 0));
+      const orderedQty = Math.max(0, Number(line.orderedQuantity || 0));
+      const outcome: PurchaseLineOutcome =
+        line.outcome ??
+        (receivedQty === 0
+          ? 'Not delivered'
+          : damagedQty > 0
+          ? 'Damaged'
+          : receivedQty < orderedQty
+          ? 'Partially received'
+          : 'Fully received');
+
+      const baseReceived = receivedQty * multiplier;
+      const substituteProd =
+        outcome === 'Substituted' && line.substituteProductId
+          ? productUpdates.get(line.substituteProductId) ??
+            state.products.find((p) => p.id === line.substituteProductId)
+          : undefined;
 
       purchaseItems.push({
         id: `pi_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
         productId: product.id,
         extractedDescription: line.extractedDescription,
         productName: product.name,
-        orderedQuantity: line.orderedQuantity,
-        receivedQuantity: line.receivedQuantity,
+        orderedQuantity: orderedQty,
+        receivedQuantity: receivedQty,
+        damagedQuantity: damagedQty,
         unit: line.unit,
         baseUnitReceivedQuantity: baseReceived,
         costPerUnit: line.costPerUnit,
+        outcome,
+        substituteProductId: substituteProd?.id,
+        substituteProductName: substituteProd?.name,
         notes: line.notes?.trim() || undefined,
         matchConfidence: line.matchConfidence,
       });
 
-      if (baseReceived > 0) {
+      // Only add stock for usable goods received (substitute goes to substitute product)
+      if (outcome === 'Substituted' && substituteProd && receivedQty > 0) {
+        const subNextQty =
+          substituteProd.expectedQuantity !== null
+            ? substituteProd.expectedQuantity + receivedQty
+            : receivedQty;
+        productUpdates.set(substituteProd.id, {
+          ...substituteProd,
+          expectedQuantity: subNextQty,
+          status: {
+            confidence: 'Estimated',
+            quantityState: computeQuantityState(subNextQty, substituteProd.lowStockThreshold),
+            confidenceReason: `Substituted delivery under ${ref} (for ${product.name}).`,
+            lastVerifiedAt: substituteProd.status.lastVerifiedAt,
+          },
+          updatedAt: now,
+        });
+        movementsToAdd.push({
+          id: `mov_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          merchantId: input.merchantId,
+          productId: substituteProd.id,
+          productName: substituteProd.name,
+          change: receivedQty,
+          unit: substituteProd.baseUnit,
+          reason: 'Purchase received',
+          reference: ref,
+          sourceType: 'purchase',
+          sourceId: purchaseId,
+          notes: `Substituted for ${product.name} (${line.notes || ref})`,
+          recordedBy,
+          recordedAt: now,
+          businessDate: bDate,
+        });
+      } else if (baseReceived > 0) {
         const nextQty =
           product.expectedQuantity !== null ? product.expectedQuantity + baseReceived : baseReceived;
+
+        const baseUnitCost =
+          line.costPerUnit !== undefined && multiplier > 0
+            ? Math.round(line.costPerUnit / multiplier)
+            : product.currentCost;
 
         productUpdates.set(product.id, {
           ...product,
           expectedQuantity: nextQty,
+          currentCost: baseUnitCost ?? product.currentCost,
           status: {
-            confidence: product.status.confidence === 'Unknown' ? 'Estimated' : 'Estimated',
+            confidence: 'Estimated',
             quantityState: computeQuantityState(nextQty, product.lowStockThreshold),
             confidenceReason: `Updated after confirmed receipt ${ref}.`,
             lastVerifiedAt: product.status.lastVerifiedAt,
@@ -133,14 +352,85 @@ export const purchaseService = {
           reference: ref,
           sourceType: 'purchase',
           sourceId: purchaseId,
-          notes: line.notes?.trim() || undefined,
+          notes:
+            line.unit !== product.baseUnit
+              ? `${receivedQty} ${line.unit} (${baseReceived} ${product.baseUnit})${line.notes ? ` • ${line.notes}` : ''}`
+              : line.notes?.trim() || undefined,
+          recordedBy,
+          recordedAt: now,
+          businessDate: bDate,
+        });
+      }
+
+      // Damaged goods log (Page 35)
+      if (damagedQty > 0) {
+        const baseUnitCost =
+          line.costPerUnit !== undefined && multiplier > 0
+            ? Math.round(line.costPerUnit / multiplier)
+            : product.currentCost ?? null;
+        lossesToAdd.push({
+          id: `loss_pur_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+          merchantId: input.merchantId,
+          reference: `DMG-${ref}`,
+          productId: product.id,
+          productName: product.name,
+          quantity: damagedQty * multiplier,
+          unit: product.baseUnit,
+          baseUnitQuantity: damagedQty * multiplier,
+          unitCostSnapshot: baseUnitCost,
+          totalCost: baseUnitCost !== null ? baseUnitCost * damagedQty * multiplier : null,
+          reason: 'Damaged',
+          businessDate: bDate,
+          recordedAt: now,
+          entryType: 'Live',
+          recordedBy,
+          notes: `Damaged on delivery ${ref} (${damagedQty} ${line.unit})`,
+          recordStatus: 'Confirmed',
+          syncState: isOffline ? 'Pending sync' : 'Synced',
+          idempotencyKey: `idem_dmg_${purchaseId}_${product.id}`,
+        });
+      }
+
+      // Discrepancy tracking (shortfall, damaged, not delivered, substituted) (Page 35)
+      const shortQty = Math.max(0, orderedQty - receivedQty - damagedQty);
+      if (
+        shortQty > 0 ||
+        damagedQty > 0 ||
+        outcome === 'Not delivered' ||
+        outcome === 'Substituted'
+      ) {
+        const effectiveShort = outcome === 'Not delivered' ? orderedQty : shortQty;
+        const unitCost = line.costPerUnit ?? null;
+        const val =
+          unitCost !== null ? unitCost * (effectiveShort + damagedQty) : null;
+        discrepanciesToAdd.push({
+          id: `disc_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          merchantId: input.merchantId,
+          purchaseId,
+          purchaseReference: ref,
+          supplierId: supplier?.id ?? null,
+          supplierName: supplier?.name ?? (input.supplierName?.trim() || 'Open market / unspecified'),
+          productId: product.id,
+          productName: product.name,
+          unit: line.unit,
+          shortQuantity: effectiveShort,
+          damagedQuantity: damagedQty,
+          valueNaira: val,
+          outcome,
+          resolution: 'Open',
           recordedBy,
           recordedAt: now,
         });
       }
     }
 
-    const isPartial = purchaseItems.some((item) => item.receivedQuantity < item.orderedQuantity);
+    const isPartial = purchaseItems.some(
+      (item) =>
+        item.receivedQuantity < item.orderedQuantity ||
+        item.outcome === 'Partially received' ||
+        item.outcome === 'Not delivered' ||
+        item.outcome === 'Substituted'
+    );
     const hasCosts = purchaseItems.some((item) => item.costPerUnit !== undefined);
     const totalCost = hasCosts
       ? purchaseItems.reduce(
@@ -149,31 +439,41 @@ export const purchaseService = {
         )
       : null;
 
+    const invoiceStatus: InvoiceLifecycleStatus = isPartial ? 'Partially received' : 'Fully received';
+
     const newPurchase: Purchase = {
       id: purchaseId,
       merchantId: input.merchantId,
       reference: ref,
       supplierId: supplier?.id ?? null,
       supplierName: supplier?.name ?? (input.supplierName?.trim() || 'Open market / unspecified'),
-      invoiceReference: input.invoiceReference?.trim() || undefined,
+      invoiceReference: input.invoiceReference?.trim() || existingPurchase?.invoiceReference || undefined,
+      invoiceStatus,
       purchaseDate: input.purchaseDate,
+      businessDate: bDate,
       items: purchaseItems,
       status: isPartial ? 'Partial' : 'Received',
+      recordStatus: isOffline ? 'Pending sync' : 'Confirmed',
       totalCost,
       recordedBy,
       recordedAt: now,
+      idempotencyKey: `idem_pur_${purchaseId}`,
       syncState: isOffline ? 'Pending sync' : 'Synced',
       localTimestamp: isOffline ? now : undefined,
     };
 
     setStoreState((prev) => ({
       ...prev,
-      purchases: [newPurchase, ...prev.purchases],
+      purchases: existingPurchase
+        ? prev.purchases.map((p) => (p.id === existingPurchase.id ? newPurchase : p))
+        : [newPurchase, ...prev.purchases],
       products: [
         ...newlyCreatedProducts.map((np) => productUpdates.get(np.id) ?? np),
         ...prev.products.map((p) => productUpdates.get(p.id) ?? p),
       ],
       movements: [...movementsToAdd, ...prev.movements],
+      stockLosses: [...lossesToAdd, ...prev.stockLosses],
+      supplierDiscrepancies: [...discrepanciesToAdd, ...prev.supplierDiscrepancies],
       suppliers: supplier
         ? prev.suppliers.map((s) =>
             s.id === supplier.id ? { ...s, lastReceivedAt: now } : s
@@ -182,5 +482,27 @@ export const purchaseService = {
     }));
 
     return newPurchase;
+  },
+
+  async resolveDiscrepancy(
+    discrepancyId: string,
+    resolution: DiscrepancyResolution,
+    resolutionNote?: string
+  ): Promise<void> {
+    await simulateDelay(160);
+    const now = new Date().toISOString();
+    setStoreState((prev) => ({
+      ...prev,
+      supplierDiscrepancies: prev.supplierDiscrepancies.map((d) =>
+        d.id === discrepancyId
+          ? {
+              ...d,
+              resolution,
+              resolutionNote: resolutionNote?.trim() || d.resolutionNote,
+              resolvedAt: resolution !== 'Open' ? now : undefined,
+            }
+          : d
+      ),
+    }));
   },
 };

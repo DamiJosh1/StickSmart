@@ -1,7 +1,9 @@
 import { computeQuantityState, getStoreState, setStoreState, simulateDelay } from './dataStore';
+import { toBusinessDate } from '../utils/money';
 import type {
   Product,
   ReconciliationRecord,
+  StockLossRecord,
   StockMovement,
   StocktakeEntry,
   StocktakeSession,
@@ -21,13 +23,19 @@ export const stocktakeService = {
   async saveStocktake(input: {
     merchantId: string;
     title: string;
+    scope?: StocktakeSession['scope'];
+    scopeDetail?: string;
+    blindCount?: boolean;
     entries: StocktakeEntry[];
     confirm: boolean;
     sessionId?: string;
   }): Promise<StocktakeSession> {
     await simulateDelay(240);
     const state = getStoreState();
+    const merchant = state.merchants.find((m) => m.id === input.merchantId);
+    const tz = merchant?.timezone ?? 'Africa/Lagos';
     const now = new Date().toISOString();
+    const bDate = toBusinessDate(now, tz);
     const recordedBy = state.user?.name ?? 'Merchant';
     const sessionId = input.sessionId ?? `st_${Date.now()}`;
     const ref = `ST-${new Date().getFullYear()}-${String(12 + state.stocktakes.length).padStart(2, '0')}`;
@@ -35,7 +43,10 @@ export const stocktakeService = {
     const session: StocktakeSession = {
       id: sessionId,
       merchantId: input.merchantId,
-      title: input.title.trim() || `Stock count — ${new Date().toLocaleDateString('en-NG')}`,
+      title: input.title.trim() || `Stock count — ${bDate}`,
+      scope: input.scope ?? 'Selected products',
+      scopeDetail: input.scopeDetail?.trim() || undefined,
+      blindCount: input.blindCount ?? false,
       status: input.confirm ? 'Counted' : 'Draft',
       entries: input.entries,
       createdBy: recordedBy,
@@ -55,6 +66,7 @@ export const stocktakeService = {
 
     const productUpdates = new Map<string, Product>();
     const movementsToAdd: StockMovement[] = [];
+    const lossesToAdd: StockLossRecord[] = [];
 
     for (const entry of input.entries) {
       if (entry.countedQuantity === null || Number.isNaN(entry.countedQuantity)) continue;
@@ -65,21 +77,89 @@ export const stocktakeService = {
       const diff = entry.countedQuantity - prevExpected;
 
       if (diff !== 0) {
-        movementsToAdd.push({
-          id: `mov_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-          merchantId: input.merchantId,
-          productId: product.id,
-          productName: product.name,
-          change: diff,
-          unit: product.baseUnit,
-          reason: 'Count correction',
-          reference: ref,
-          sourceType: 'stocktake',
-          sourceId: sessionId,
-          notes: entry.notes?.trim() || `Physical count confirmed (${entry.countedQuantity} ${product.baseUnit}).`,
-          recordedBy,
-          recordedAt: now,
-        });
+        const splits = entry.splitReasons && entry.splitReasons.length > 0
+          ? entry.splitReasons
+          : [{ reason: 'Counting correction' as const, quantity: diff }];
+
+        for (const split of splits) {
+          if (split.quantity === 0) continue;
+          const mappedReason =
+            split.reason === 'Damaged goods'
+              ? 'Damage'
+              : split.reason === 'Expired goods'
+              ? 'Expired'
+              : split.reason === 'Missing / lost goods'
+              ? 'Loss'
+              : split.reason === 'Internal business use'
+              ? 'Internal use'
+              : 'Count correction';
+
+          movementsToAdd.push({
+            id: `mov_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+            merchantId: input.merchantId,
+            productId: product.id,
+            productName: product.name,
+            change: split.quantity,
+            unit: product.baseUnit,
+            reason: mappedReason,
+            reference: ref,
+            sourceType: 'stocktake',
+            sourceId: sessionId,
+            notes: [
+              `Stocktake: ${split.reason} (${split.quantity > 0 ? `+${split.quantity}` : split.quantity} ${product.baseUnit})`,
+              split.note,
+              entry.notes,
+            ]
+              .filter(Boolean)
+              .join(' • '),
+            recordedBy,
+            recordedAt: now,
+            businessDate: bDate,
+          });
+
+          // If loss-type discrepancy (negative quantity), record a StockLossRecord separately (Page 30-31)
+          if (
+            split.quantity < 0 &&
+            (split.reason === 'Damaged goods' ||
+              split.reason === 'Expired goods' ||
+              split.reason === 'Missing / lost goods' ||
+              split.reason === 'Internal business use')
+          ) {
+            const lossQty = Math.abs(split.quantity);
+            const lossReason =
+              split.reason === 'Damaged goods'
+                ? 'Damaged'
+                : split.reason === 'Expired goods'
+                ? 'Expired'
+                : split.reason === 'Internal business use'
+                ? 'Used internally'
+                : 'Missing';
+            lossesToAdd.push({
+              id: `loss_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+              merchantId: input.merchantId,
+              reference: `LOSS-ST-${String(10 + state.stockLosses.length + lossesToAdd.length)}`,
+              productId: product.id,
+              productName: product.name,
+              quantity: lossQty,
+              unit: product.baseUnit,
+              baseUnitQuantity: lossQty,
+              unitCostSnapshot: product.currentCost ?? null,
+              totalCost:
+                product.currentCost !== null && product.currentCost !== undefined
+                  ? product.currentCost * lossQty
+                  : null,
+              reason: lossReason,
+              businessDate: bDate,
+              recordedAt: now,
+              entryType: 'Live',
+              recordedBy,
+              notes: split.note || `From stocktake ${ref}`,
+              recordStatus: 'Confirmed',
+              syncState: state.connectionStatus === 'Offline' ? 'Pending sync' : 'Synced',
+              idempotencyKey: `idem_st_loss_${sessionId}_${product.id}_${lossReason}`,
+            });
+          }
+        }
       }
 
       productUpdates.set(product.id, {
@@ -102,6 +182,7 @@ export const stocktakeService = {
         : [session, ...prev.stocktakes],
       products: prev.products.map((p) => productUpdates.get(p.id) ?? p),
       movements: [...movementsToAdd, ...prev.movements],
+      stockLosses: [...lossesToAdd, ...prev.stockLosses],
       draftShelfCount: null,
     }));
 
@@ -113,12 +194,18 @@ export const stocktakeService = {
     missedSalesNote: string;
     newReceiptsNote: string;
     damageLossNote: string;
+    openingFloat?: number;
+    cashWithdrawals?: number;
+    expectedClosingCash?: number;
     countedCashTotal?: number | null;
+    cashDifference?: number | null;
     counts: StocktakeEntry[];
     confirm: boolean;
   }): Promise<ReconciliationRecord> {
     await simulateDelay(240);
     const state = getStoreState();
+    const merchant = state.merchants.find((m) => m.id === input.merchantId);
+    const bDate = toBusinessDate(new Date().toISOString(), merchant?.timezone ?? 'Africa/Lagos');
     const now = new Date().toISOString();
     const recordedBy = state.user?.name ?? 'Merchant';
     const recId = `rec_${Date.now()}`;
@@ -128,10 +215,15 @@ export const stocktakeService = {
       id: recId,
       merchantId: input.merchantId,
       date: now,
+      businessDate: bDate,
+      openingFloat: input.openingFloat,
+      cashWithdrawals: input.cashWithdrawals,
+      expectedClosingCash: input.expectedClosingCash,
+      countedCashTotal: input.countedCashTotal ?? null,
+      cashDifference: input.cashDifference ?? null,
       missedSalesNote: input.missedSalesNote.trim(),
       newReceiptsNote: input.newReceiptsNote.trim(),
       damageLossNote: input.damageLossNote.trim(),
-      countedCashTotal: input.countedCashTotal ?? null,
       counts: input.counts,
       status: input.confirm ? 'Reconciled' : 'Draft',
       recordedBy,
@@ -173,6 +265,7 @@ export const stocktakeService = {
           notes: `End-of-day reconciliation count (${entry.countedQuantity} ${product.baseUnit}).`,
           recordedBy,
           recordedAt: now,
+          businessDate: bDate,
         });
       }
 

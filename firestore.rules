@@ -1,0 +1,914 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 4.1: Global Safety Net (Default Deny Catch-All)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // -----------------------------------------------------------------------
+    // Global Hardened Primitives
+    // -----------------------------------------------------------------------
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedEmail() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isValidOptionalString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isValidCreatedTimestamps(data) {
+      return data.createdAt is timestamp
+        && data.createdAt == request.time
+        && data.updatedAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    function isValidUpdatedTimestamp(data, prev) {
+      return data.createdAt == prev.createdAt
+        && data.updatedAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    // -----------------------------------------------------------------------
+    // Master Source of Truth Helpers (Memberships & Parent Merchant Gate)
+    // -----------------------------------------------------------------------
+    function membershipIdFor(merchantId, uid) {
+      return merchantId + '_' + uid;
+    }
+
+    function membershipPath(merchantId, uid) {
+      return /databases/$(database)/documents/memberships/$(membershipIdFor(merchantId, uid));
+    }
+
+    function membershipAfterPath(merchantId, uid) {
+      return /databases/$(database)/documents/memberships/$(membershipIdFor(merchantId, uid));
+    }
+
+    function merchantPath(merchantId) {
+      return /databases/$(database)/documents/merchants/$(merchantId);
+    }
+
+    function parentMerchantExists(merchantId) {
+      return exists(merchantPath(merchantId));
+    }
+
+    function getMembership(merchantId) {
+      return get(membershipPath(merchantId, request.auth.uid));
+    }
+
+    function isActiveMember(merchantId) {
+      return isVerifiedEmail()
+        && isValidId(merchantId)
+        && exists(membershipPath(merchantId, request.auth.uid))
+        && getMembership(merchantId).data.status == 'active'
+        && getMembership(merchantId).data.merchantId == merchantId
+        && getMembership(merchantId).data.uid == request.auth.uid;
+    }
+
+    function isMerchantOwner(merchantId) {
+      return isActiveMember(merchantId)
+        && getMembership(merchantId).data.roleId == 'owner';
+    }
+
+    function hasPermission(merchantId, permKey) {
+      return isActiveMember(merchantId)
+        && (
+          getMembership(merchantId).data.roleId == 'owner'
+          || (
+            getMembership(merchantId).data.permissions is list
+            && permKey in getMembership(merchantId).data.permissions
+          )
+        );
+    }
+
+    function hasStoreAccess(merchantId, storeId) {
+      return isActiveMember(merchantId)
+        && (
+          getMembership(merchantId).data.storeAccess == 'all'
+          || (
+            getMembership(merchantId).data.storeIds is list
+            && storeId in getMembership(merchantId).data.storeIds
+          )
+        );
+    }
+
+    // -----------------------------------------------------------------------
+    // Entity Validation Helpers (Blueprint-Synced)
+    // -----------------------------------------------------------------------
+    function isValidUserPayload(data, uid) {
+      return data.keys().hasAll([
+          'uid',
+          'email',
+          'displayName',
+          'status',
+          'emailVerified',
+          'onboarding',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid',
+          'email',
+          'displayName',
+          'phone',
+          'status',
+          'emailVerified',
+          'activeMerchantId',
+          'onboarding',
+          'locale',
+          'timezone',
+          'createdAt',
+          'updatedAt',
+          'lastLoginAt'
+        ])
+        && data.uid == uid
+        && data.email is string
+        && data.email.size() >= 3
+        && data.email.size() <= 254
+        && isValidOptionalString(data.displayName, 1, 100)
+        && (!('phone' in data) || isValidOptionalString(data.phone, 0, 32))
+        && data.status in ['active', 'deactivated', 'pending_deletion']
+        && data.emailVerified is bool
+        && (!('activeMerchantId' in data) || data.activeMerchantId == null || isValidId(data.activeMerchantId))
+        && data.onboarding is map
+        && data.onboarding.keys().hasAll(['state'])
+        && data.onboarding.state in ['not_started', 'in_progress', 'complete']
+        && (!('locale' in data) || isValidOptionalString(data.locale, 2, 16))
+        && (!('timezone' in data) || isValidOptionalString(data.timezone, 2, 64))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMerchantPayload(data, merchantId) {
+      return data.keys().hasAll([
+          'merchantId',
+          'businessName',
+          'businessNameNormalized',
+          'category',
+          'currency',
+          'currencyMinorUnits',
+          'country',
+          'timezone',
+          'ownerUid',
+          'status',
+          'onboardingComplete',
+          'counters',
+          'createdAt',
+          'updatedAt',
+          'schemaVersion'
+        ])
+        && data.keys().hasOnly([
+          'merchantId',
+          'businessName',
+          'businessNameNormalized',
+          'category',
+          'currency',
+          'currencyMinorUnits',
+          'country',
+          'timezone',
+          'operatingMode',
+          'contact',
+          'ownerUid',
+          'status',
+          'onboardingComplete',
+          'primaryStoreId',
+          'counters',
+          'createdAt',
+          'updatedAt',
+          'schemaVersion'
+        ])
+        && data.merchantId == merchantId
+        && isValidOptionalString(data.businessName, 2, 120)
+        && isValidOptionalString(data.businessNameNormalized, 2, 120)
+        && data.category in ['retail', 'wholesale', 'pharmacy', 'restaurant', 'other']
+        && data.currency is string
+        && data.currency.size() == 3
+        && data.currency.matches('^[A-Z]{3}$')
+        && data.currencyMinorUnits is int
+        && data.currencyMinorUnits >= 0
+        && data.currencyMinorUnits <= 4
+        && isValidOptionalString(data.country, 2, 80)
+        && isValidOptionalString(data.timezone, 2, 64)
+        && (!('operatingMode' in data) || data.operatingMode in ['simple_shop', 'growing_business', 'advanced_retail'])
+        && (!('contact' in data) || data.contact is map)
+        && isValidId(data.ownerUid)
+        && data.status in ['active', 'suspended', 'archived']
+        && data.onboardingComplete is bool
+        && (!('primaryStoreId' in data) || isValidId(data.primaryStoreId))
+        && data.counters is map
+        && data.counters.keys().hasAll(['storeCount', 'memberCount'])
+        && data.counters.storeCount is int
+        && data.counters.storeCount >= 1
+        && data.counters.memberCount is int
+        && data.counters.memberCount >= 1
+        && data.schemaVersion is int
+        && data.schemaVersion >= 1
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidStorePayload(data, merchantId, storeId) {
+      return data.keys().hasAll([
+          'storeId',
+          'merchantId',
+          'name',
+          'nameNormalized',
+          'isPrimary',
+          'status',
+          'createdAt',
+          'updatedAt',
+          'createdByUid',
+          'updatedByUid'
+        ])
+        && data.keys().hasOnly([
+          'storeId',
+          'merchantId',
+          'name',
+          'nameNormalized',
+          'code',
+          'address',
+          'phone',
+          'isPrimary',
+          'status',
+          'createdAt',
+          'updatedAt',
+          'createdByUid',
+          'updatedByUid'
+        ])
+        && data.storeId == storeId
+        && data.merchantId == merchantId
+        && isValidOptionalString(data.name, 2, 100)
+        && isValidOptionalString(data.nameNormalized, 2, 100)
+        && (!('code' in data) || isValidOptionalString(data.code, 0, 24))
+        && (!('address' in data) || isValidOptionalString(data.address, 0, 240))
+        && (!('phone' in data) || isValidOptionalString(data.phone, 0, 32))
+        && data.isPrimary is bool
+        && data.status in ['active', 'archived']
+        && isValidId(data.createdByUid)
+        && isValidId(data.updatedByUid)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidRolePayload(data, merchantId, roleId) {
+      return data.keys().hasAll([
+          'roleId',
+          'merchantId',
+          'name',
+          'basedOn',
+          'permissions',
+          'status',
+          'createdAt',
+          'createdByUid'
+        ])
+        && data.keys().hasOnly([
+          'roleId',
+          'merchantId',
+          'name',
+          'basedOn',
+          'permissions',
+          'status',
+          'createdAt',
+          'updatedAt',
+          'createdByUid'
+        ])
+        && data.roleId == roleId
+        && data.merchantId == merchantId
+        && isValidOptionalString(data.name, 2, 60)
+        && data.basedOn in ['administrator', 'manager', 'cashier', 'inventory_staff']
+        && data.permissions is list
+        && data.permissions.size() >= 1
+        && data.permissions.size() <= 40
+        && data.permissions[0] is string
+        && data.status in ['active', 'archived']
+        && isValidId(data.createdByUid)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidAuditLogPayload(data, merchantId, logId) {
+      return data.keys().hasAll([
+          'logId',
+          'merchantId',
+          'actorUid',
+          'actorRoleId',
+          'action',
+          'target',
+          'summary',
+          'source',
+          'requestId',
+          'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'logId',
+          'merchantId',
+          'storeId',
+          'actorUid',
+          'actorRoleId',
+          'action',
+          'target',
+          'summary',
+          'changes',
+          'source',
+          'requestId',
+          'createdAt'
+        ])
+        && data.logId == logId
+        && data.merchantId == merchantId
+        && (!('storeId' in data) || data.storeId == null || isValidId(data.storeId))
+        && data.actorUid == request.auth.uid
+        && isValidOptionalString(data.actorRoleId, 2, 64)
+        && isValidOptionalString(data.action, 2, 80)
+        && data.target is map
+        && data.target.keys().hasAll(['collection', 'id'])
+        && isValidOptionalString(data.summary, 1, 280)
+        && (!('changes' in data) || data.changes is map)
+        && data.source in ['web', 'server', 'function', 'migration']
+        && isValidOptionalString(data.requestId, 1, 128)
+        && data.createdAt is timestamp
+        && data.createdAt == request.time;
+    }
+
+    function isValidMembershipPayload(data, membershipId) {
+      return data.keys().hasAll([
+          'membershipId',
+          'merchantId',
+          'uid',
+          'roleId',
+          'permissions',
+          'storeAccess',
+          'storeIds',
+          'status',
+          'displayName',
+          'email',
+          'createdAt',
+          'updatedAt',
+          'updatedByUid'
+        ])
+        && data.keys().hasOnly([
+          'membershipId',
+          'merchantId',
+          'uid',
+          'roleId',
+          'permissions',
+          'permissionOverrides',
+          'storeAccess',
+          'storeIds',
+          'status',
+          'displayName',
+          'email',
+          'invitedByUid',
+          'invitationId',
+          'joinedAt',
+          'createdAt',
+          'updatedAt',
+          'updatedByUid'
+        ])
+        && (!('invitationId' in data) || isValidId(data.invitationId))
+        && data.membershipId == membershipId
+        && isValidId(data.merchantId)
+        && isValidId(data.uid)
+        && membershipId == membershipIdFor(data.merchantId, data.uid)
+        && data.roleId in ['owner', 'administrator', 'manager', 'cashier', 'inventory_staff', 'custom']
+        && data.permissions is list
+        && data.permissions.size() <= 40
+        && (data.permissions.size() == 0 || data.permissions[0] is string)
+        && data.storeAccess in ['all', 'selected']
+        && data.storeIds is list
+        && data.storeIds.size() <= 50
+        && (data.storeIds.size() == 0 || data.storeIds[0] is string)
+        && data.status in ['active', 'suspended', 'removed']
+        && isValidOptionalString(data.displayName, 1, 100)
+        && isValidOptionalString(data.email, 3, 254)
+        && isValidId(data.updatedByUid)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidInvitationPayload(data, invitationId) {
+      return data.keys().hasAll([
+          'invitationId',
+          'merchantId',
+          'merchantName',
+          'email',
+          'roleId',
+          'storeAccess',
+          'storeIds',
+          'tokenHash',
+          'status',
+          'expiresAt',
+          'invitedByUid',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'invitationId',
+          'merchantId',
+          'merchantName',
+          'email',
+          'roleId',
+          'storeAccess',
+          'storeIds',
+          'tokenHash',
+          'status',
+          'note',
+          'expiresAt',
+          'invitedByUid',
+          'acceptedByUid',
+          'acceptedAt',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.invitationId == invitationId
+        && isValidId(data.merchantId)
+        && isValidOptionalString(data.merchantName, 2, 120)
+        && isValidOptionalString(data.email, 3, 254)
+        && data.roleId in ['administrator', 'manager', 'cashier', 'inventory_staff']
+        && data.storeAccess in ['all', 'selected']
+        && data.storeIds is list
+        && data.storeIds.size() <= 50
+        && data.tokenHash is string
+        && data.tokenHash.size() == 64
+        && data.tokenHash.matches('^[a-f0-9]{64}$')
+        && data.status in ['pending', 'accepted', 'revoked', 'expired']
+        && (!('note' in data) || isValidOptionalString(data.note, 0, 200))
+        && data.expiresAt is timestamp
+        && isValidId(data.invitedByUid)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidIdempotencyPayload(data, keyId) {
+      return data.keys().hasAll([
+          'keyId',
+          'scope',
+          'uid',
+          'clientRequestId',
+          'status',
+          'result',
+          'createdAt',
+          'expiresAt'
+        ])
+        && data.keys().hasOnly([
+          'keyId',
+          'scope',
+          'uid',
+          'clientRequestId',
+          'status',
+          'result',
+          'createdAt',
+          'expiresAt'
+        ])
+        && data.keyId == keyId
+        && data.scope in ['onboarding', 'store', 'invitation', 'membership', 'account']
+        && data.uid == request.auth.uid
+        && isValidOptionalString(data.clientRequestId, 8, 128)
+        && data.status in ['completed', 'in_progress']
+        && data.result is map
+        && data.createdAt is timestamp
+        && data.createdAt == request.time
+        && data.expiresAt is timestamp;
+    }
+
+    // -----------------------------------------------------------------------
+    // 1. /users/{uid} — Strict PII Isolation, Zero Self-Granted Privileges
+    // -----------------------------------------------------------------------
+    match /users/{uid} {
+      allow get: if isSignedIn() && isValidId(uid) && isOwner(uid);
+      allow list: if false;
+
+      allow create: if isSignedIn()
+        && isValidId(uid)
+        && isOwner(uid)
+        && isValidUserPayload(incoming(), uid)
+        && incoming().status == 'active'
+        && (!('activeMerchantId' in incoming()) || incoming().activeMerchantId == null)
+        && incoming().onboarding.state == 'not_started'
+        && incoming().emailVerified == (request.auth.token.email_verified == true)
+        && isValidCreatedTimestamps(incoming());
+
+      allow update: if isSignedIn()
+        && isValidId(uid)
+        && isOwner(uid)
+        && isValidUserPayload(incoming(), uid)
+        && isValidUpdatedTimestamp(incoming(), existing())
+        && existing().status != 'pending_deletion'
+        && (
+          // Action 1: Profile preference update
+          incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'phone', 'locale', 'timezone', 'updatedAt'])
+          ||
+          // Action 2: Onboarding draft / workspace activation (must hold active membership if activeMerchantId set)
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['onboarding', 'activeMerchantId', 'lastLoginAt', 'emailVerified', 'updatedAt'])
+            && incoming().emailVerified == (request.auth.token.email_verified == true)
+            && (
+              !('activeMerchantId' in incoming())
+              || incoming().activeMerchantId == null
+              || existsAfter(membershipAfterPath(incoming().activeMerchantId, uid))
+            )
+          )
+          ||
+          // Action 3: Self-service deactivation or verified login refresh
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+            && incoming().status in ['active', 'deactivated', 'pending_deletion']
+          )
+        );
+
+      allow delete: if false;
+    }
+
+    // -----------------------------------------------------------------------
+    // 2. /merchants/{merchantId} + Subcollections
+    // -----------------------------------------------------------------------
+    match /merchants/{merchantId} {
+      allow get: if isSignedIn() && isValidId(merchantId) && isActiveMember(merchantId);
+      allow list: if isSignedIn() && resource.data.ownerUid == request.auth.uid;
+
+      // Atomic Onboarding: must create owner membership in same transaction
+      allow create: if isVerifiedEmail()
+        && isValidId(merchantId)
+        && isValidMerchantPayload(incoming(), merchantId)
+        && incoming().ownerUid == request.auth.uid
+        && incoming().status == 'active'
+        && incoming().counters.storeCount == 1
+        && incoming().counters.memberCount == 1
+        && isValidCreatedTimestamps(incoming())
+        && existsAfter(membershipAfterPath(merchantId, request.auth.uid))
+        && getAfter(membershipAfterPath(merchantId, request.auth.uid)).data.roleId == 'owner'
+        && getAfter(membershipAfterPath(merchantId, request.auth.uid)).data.status == 'active'
+        && ('primaryStoreId' in incoming())
+        && existsAfter(/databases/$(database)/documents/merchants/$(merchantId)/stores/$(incoming().primaryStoreId));
+
+      allow update: if isVerifiedEmail()
+        && isValidId(merchantId)
+        && isValidMerchantPayload(incoming(), merchantId)
+        && isValidUpdatedTimestamp(incoming(), existing())
+        && existing().status != 'archived'
+        && (
+          // Action 1: Business profile update (currency immutable once onboarded)
+          (
+            hasPermission(merchantId, 'business.manage')
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'businessName',
+              'businessNameNormalized',
+              'category',
+              'country',
+              'timezone',
+              'operatingMode',
+              'contact',
+              'updatedAt'
+            ])
+            && incoming().ownerUid == existing().ownerUid
+            && incoming().currency == existing().currency
+          )
+          ||
+          // Action 2: Counter sync with store/staff mutations
+          (
+            (hasPermission(merchantId, 'stores.manage') || hasPermission(merchantId, 'staff.manage'))
+            && incoming().diff(existing()).affectedKeys().hasOnly(['counters', 'updatedAt'])
+            && incoming().ownerUid == existing().ownerUid
+            && incoming().currency == existing().currency
+          )
+          ||
+          // Action 3: Explicit owner transfer
+          (
+            isMerchantOwner(merchantId)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['ownerUid', 'updatedAt'])
+            && existsAfter(membershipAfterPath(merchantId, incoming().ownerUid))
+            && getAfter(membershipAfterPath(merchantId, incoming().ownerUid)).data.roleId == 'owner'
+          )
+        );
+
+      allow delete: if false;
+
+      // Subcollection: stores/{storeId}
+      match /stores/{storeId} {
+        allow get: if isSignedIn()
+          && isValidId(merchantId)
+          && isValidId(storeId)
+          && parentMerchantExists(merchantId)
+          && hasStoreAccess(merchantId, storeId);
+
+        // Tenant & store-scoped list query guard
+        allow list: if isActiveMember(merchantId)
+          && resource.data.merchantId == merchantId
+          && (
+            getMembership(merchantId).data.storeAccess == 'all'
+            || (
+              getMembership(merchantId).data.storeIds is list
+              && resource.data.storeId in getMembership(merchantId).data.storeIds
+            )
+          );
+
+        allow create: if isVerifiedEmail()
+          && isValidId(merchantId)
+          && isValidId(storeId)
+          && isValidStorePayload(incoming(), merchantId, storeId)
+          && incoming().createdByUid == request.auth.uid
+          && incoming().updatedByUid == request.auth.uid
+          && incoming().status == 'active'
+          && isValidCreatedTimestamps(incoming())
+          && (
+            (
+              existsAfter(membershipAfterPath(merchantId, request.auth.uid))
+              && getAfter(membershipAfterPath(merchantId, request.auth.uid)).data.roleId == 'owner'
+              && incoming().isPrimary == true
+            )
+            ||
+            (
+              parentMerchantExists(merchantId)
+              && hasPermission(merchantId, 'stores.manage')
+              && incoming().isPrimary == false
+            )
+          );
+
+        allow update: if isVerifiedEmail()
+          && isValidId(merchantId)
+          && isValidId(storeId)
+          && parentMerchantExists(merchantId)
+          && hasPermission(merchantId, 'stores.manage')
+          && isValidStorePayload(incoming(), merchantId, storeId)
+          && isValidUpdatedTimestamp(incoming(), existing())
+          && incoming().createdByUid == existing().createdByUid
+          && incoming().updatedByUid == request.auth.uid
+          && (
+            // Action 1: Update store metadata
+            (
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'name',
+                'nameNormalized',
+                'code',
+                'address',
+                'phone',
+                'updatedAt',
+                'updatedByUid'
+              ])
+            )
+            ||
+            // Action 2: Archive non-primary store
+            (
+              incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt', 'updatedByUid'])
+              && existing().isPrimary == false
+              && existing().status == 'active'
+              && incoming().status == 'archived'
+            )
+          );
+
+        allow delete: if false;
+      }
+
+      // Subcollection: roles/{roleId}
+      match /roles/{roleId} {
+        allow get: if isSignedIn()
+          && isValidId(merchantId)
+          && isValidId(roleId)
+          && parentMerchantExists(merchantId)
+          && isActiveMember(merchantId);
+
+        allow list: if isActiveMember(merchantId) && resource.data.merchantId == merchantId;
+
+        allow create: if isVerifiedEmail()
+          && isValidId(merchantId)
+          && isValidId(roleId)
+          && parentMerchantExists(merchantId)
+          && hasPermission(merchantId, 'staff.manage')
+          && isValidRolePayload(incoming(), merchantId, roleId)
+          && incoming().createdByUid == request.auth.uid
+          && incoming().createdAt == request.time;
+
+        allow update: if isVerifiedEmail()
+          && isValidId(merchantId)
+          && isValidId(roleId)
+          && parentMerchantExists(merchantId)
+          && hasPermission(merchantId, 'staff.manage')
+          && isValidRolePayload(incoming(), merchantId, roleId)
+          && incoming().createdByUid == existing().createdByUid
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'permissions', 'status', 'updatedAt']);
+
+        allow delete: if false;
+      }
+
+      // Subcollection: audit_logs/{logId} — strictly append-only & immutable
+      match /audit_logs/{logId} {
+        allow get: if isSignedIn()
+          && isValidId(merchantId)
+          && isValidId(logId)
+          && parentMerchantExists(merchantId)
+          && hasPermission(merchantId, 'audit.view');
+
+        allow list: if hasPermission(merchantId, 'audit.view') && resource.data.merchantId == merchantId;
+
+        allow create: if isVerifiedEmail()
+          && isValidId(merchantId)
+          && isValidId(logId)
+          && isValidAuditLogPayload(incoming(), merchantId, logId)
+          && (
+            existsAfter(membershipAfterPath(merchantId, request.auth.uid))
+            || isActiveMember(merchantId)
+          );
+
+        allow update, delete: if false;
+      }
+    }
+
+    // -----------------------------------------------------------------------
+    // 3. /memberships/{membershipId} — Deterministic {merchantId}_{uid}
+    // -----------------------------------------------------------------------
+    match /memberships/{membershipId} {
+      allow get: if isSignedIn()
+        && isValidId(membershipId)
+        && (
+          membershipId.matches('^.+_' + request.auth.uid + '$')
+          || (resource != null && (resource.data.uid == request.auth.uid || isActiveMember(resource.data.merchantId)))
+        );
+
+      allow list: if isSignedIn()
+        && (
+          resource.data.uid == request.auth.uid
+          || isActiveMember(resource.data.merchantId)
+        );
+
+      allow create: if isVerifiedEmail()
+        && isValidId(membershipId)
+        && isValidMembershipPayload(incoming(), membershipId)
+        && isValidCreatedTimestamps(incoming())
+        && incoming().updatedByUid == request.auth.uid
+        && (
+          // Path A: Initial owner bootstrap during createBusiness
+          (
+            incoming().uid == request.auth.uid
+            && incoming().roleId == 'owner'
+            && incoming().status == 'active'
+            && existsAfter(merchantPath(incoming().merchantId))
+            && getAfter(merchantPath(incoming().merchantId)).data.ownerUid == request.auth.uid
+          )
+          ||
+          // Path B: Accepting a verified, unexpired pending invitation for own email
+          (
+            incoming().uid == request.auth.uid
+            && incoming().roleId != 'owner'
+            && incoming().status == 'active'
+            && parentMerchantExists(incoming().merchantId)
+            && incoming().email == request.auth.token.email.lower()
+            && 'invitationId' in incoming()
+            && exists(/databases/$(database)/documents/invitations/$(incoming().invitationId))
+            && get(/databases/$(database)/documents/invitations/$(incoming().invitationId)).data.merchantId == incoming().merchantId
+            && get(/databases/$(database)/documents/invitations/$(incoming().invitationId)).data.email == request.auth.token.email.lower()
+            && get(/databases/$(database)/documents/invitations/$(incoming().invitationId)).data.roleId == incoming().roleId
+            && get(/databases/$(database)/documents/invitations/$(incoming().invitationId)).data.storeAccess == incoming().storeAccess
+            && get(/databases/$(database)/documents/invitations/$(incoming().invitationId)).data.storeIds == incoming().storeIds
+            && get(/databases/$(database)/documents/invitations/$(incoming().invitationId)).data.status == 'pending'
+            && get(/databases/$(database)/documents/invitations/$(incoming().invitationId)).data.expiresAt > request.time
+            && getAfter(/databases/$(database)/documents/invitations/$(incoming().invitationId)).data.status == 'accepted'
+          )
+        );
+
+      allow update: if isVerifiedEmail()
+        && isValidId(membershipId)
+        && parentMerchantExists(existing().merchantId)
+        && isValidMembershipPayload(incoming(), membershipId)
+        && isValidUpdatedTimestamp(incoming(), existing())
+        && incoming().merchantId == existing().merchantId
+        && incoming().uid == existing().uid
+        && incoming().updatedByUid == request.auth.uid
+        && (
+          // Action 1: Role / permission / store scope update (cannot modify self or overwrite owner unless transfer)
+          (
+            hasPermission(existing().merchantId, 'staff.manage')
+            && existing().uid != request.auth.uid
+            && existing().roleId != 'owner'
+            && incoming().roleId != 'owner'
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'roleId',
+              'permissions',
+              'permissionOverrides',
+              'storeAccess',
+              'storeIds',
+              'updatedAt',
+              'updatedByUid'
+            ])
+          )
+          ||
+          // Action 2: Suspend / reinstate / remove non-owner staff
+          (
+            hasPermission(existing().merchantId, 'staff.manage')
+            && existing().uid != request.auth.uid
+            && existing().roleId != 'owner'
+            && incoming().roleId == existing().roleId
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt', 'updatedByUid'])
+          )
+          ||
+          // Action 3: Owner transfer atomic swap
+          (
+            isMerchantOwner(existing().merchantId)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['roleId', 'permissions', 'storeAccess', 'updatedAt', 'updatedByUid'])
+            && incoming().roleId in ['owner', 'administrator']
+          )
+        );
+
+      allow delete: if false;
+    }
+
+    // -----------------------------------------------------------------------
+    // 4. /invitations/{invitationId} — SHA-256 Token Hash & Verified Email Match
+    // -----------------------------------------------------------------------
+    match /invitations/{invitationId} {
+      allow get: if isVerifiedEmail()
+        && isValidId(invitationId)
+        && (
+          resource.data.email == request.auth.token.email.lower()
+          || hasPermission(resource.data.merchantId, 'staff.manage')
+        );
+
+      allow list: if isVerifiedEmail()
+        && (
+          resource.data.email == request.auth.token.email.lower()
+          || hasPermission(resource.data.merchantId, 'staff.manage')
+        );
+
+      allow create: if isVerifiedEmail()
+        && isValidId(invitationId)
+        && parentMerchantExists(incoming().merchantId)
+        && hasPermission(incoming().merchantId, 'staff.manage')
+        && isValidInvitationPayload(incoming(), invitationId)
+        && incoming().invitedByUid == request.auth.uid
+        && incoming().status == 'pending'
+        && isValidCreatedTimestamps(incoming());
+
+      allow update: if isVerifiedEmail()
+        && isValidId(invitationId)
+        && parentMerchantExists(existing().merchantId)
+        && isValidInvitationPayload(incoming(), invitationId)
+        && isValidUpdatedTimestamp(incoming(), existing())
+        && existing().status == 'pending'
+        && (
+          // Action 1: Inviter / Admin revokes pending invitation
+          (
+            hasPermission(existing().merchantId, 'staff.manage')
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+            && incoming().status == 'revoked'
+          )
+          ||
+          // Action 2: Invited verified user accepts unexpired invite and atomically creates own membership
+          (
+            existing().email == request.auth.token.email.lower()
+            && existing().expiresAt > request.time
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'acceptedByUid', 'acceptedAt', 'updatedAt'])
+            && incoming().status == 'accepted'
+            && incoming().acceptedByUid == request.auth.uid
+            && incoming().acceptedAt == request.time
+            && existsAfter(membershipAfterPath(existing().merchantId, request.auth.uid))
+          )
+        );
+
+      allow delete: if false;
+    }
+
+    // -----------------------------------------------------------------------
+    // 5. /idempotency_keys/{keyId} — Caller-Scoped Replay Deduplication
+    // -----------------------------------------------------------------------
+    match /idempotency_keys/{keyId} {
+      allow get: if isSignedIn()
+        && isValidId(keyId)
+        && keyId.matches('^[a-z]+_' + request.auth.uid + '_.+$')
+        && (resource == null || resource.data.uid == request.auth.uid);
+      allow list: if false;
+      allow create: if isSignedIn()
+        && isValidId(keyId)
+        && keyId.matches('^[a-z]+_' + request.auth.uid + '_.+$')
+        && isValidIdempotencyPayload(incoming(), keyId);
+      allow update, delete: if false;
+    }
+
+    // -----------------------------------------------------------------------
+    // 6. /app_settings/{settingId} — Signed-In Read Only
+    // -----------------------------------------------------------------------
+    match /app_settings/{settingId} {
+      allow get: if isSignedIn() && isValidId(settingId);
+      allow list, write: if false;
+    }
+  }
+}

@@ -1,11 +1,14 @@
 import React, { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Plus } from 'lucide-react';
+import { GitMerge, Plus } from 'lucide-react';
 import { PageHeader } from '../../components/PageHeader';
 import { Button } from '../../components/Button';
+import { Badge } from '../../components/Badge';
 import { Modal } from '../../components/Modal';
 import { Input } from '../../components/Input';
+import { Select } from '../../components/Select';
 import { Textarea } from '../../components/Textarea';
+import { SearchInput } from '../../components/SearchInput';
 import { DataTable, type DataTableColumn } from '../../components/DataTable';
 import { useAppStore } from '../../hooks/useAppStore';
 import { supplierService } from '../../services/supplierService';
@@ -17,21 +20,52 @@ import type { Supplier } from '../../types';
 export function SuppliersListPage() {
   const navigate = useNavigate();
   const { showToast } = useToast();
-  const { activeMerchant, suppliers } = useAppStore();
+  const { activeMerchant, suppliers, purchases, supplierDiscrepancies, supplierReturns } =
+    useAppStore();
+
+  const [search, setSearch] = useState('');
+  const [showArchived, setShowArchived] = useState(false);
 
   const merchantSuppliers = useMemo(
+    () =>
+      suppliers.filter((s) => {
+        if (s.merchantId !== activeMerchant.id) return false;
+        if (!showArchived && s.archived) return false;
+        if (search.trim()) {
+          const q = search.trim().toLowerCase();
+          return (
+            s.name.toLowerCase().includes(q) ||
+            (s.phone?.toLowerCase().includes(q) ?? false) ||
+            (s.contactPerson?.toLowerCase().includes(q) ?? false)
+          );
+        }
+        return true;
+      }),
+    [suppliers, activeMerchant.id, showArchived, search]
+  );
+
+  const allMerchantSuppliers = useMemo(
     () => suppliers.filter((s) => s.merchantId === activeMerchant.id),
     [suppliers, activeMerchant.id]
   );
 
+  // Add modal
   const [modalOpen, setModalOpen] = useState(false);
   const [name, setName] = useState('');
+  const [businessType, setBusinessType] = useState('');
+  const [contactPerson, setContactPerson] = useState('');
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
   const [address, setAddress] = useState('');
   const [notes, setNotes] = useState('');
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
+
+  // Merge duplicate suppliers modal
+  const [mergeOpen, setMergeOpen] = useState(false);
+  const [sourceSupId, setSourceSupId] = useState('');
+  const [targetSupId, setTargetSupId] = useState('');
+  const [merging, setMerging] = useState(false);
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -44,6 +78,8 @@ export function SuppliersListPage() {
     try {
       await supplierService.createSupplier(activeMerchant.id, {
         name,
+        businessType,
+        contactPerson,
         phone,
         email,
         address,
@@ -56,6 +92,8 @@ export function SuppliersListPage() {
       });
       setModalOpen(false);
       setName('');
+      setBusinessType('');
+      setContactPerson('');
       setPhone('');
       setEmail('');
       setAddress('');
@@ -67,36 +105,86 @@ export function SuppliersListPage() {
     }
   };
 
+  const handleMerge = async () => {
+    if (!sourceSupId || !targetSupId || sourceSupId === targetSupId) return;
+    setMerging(true);
+    try {
+      await supplierService.mergeSuppliers(sourceSupId, targetSupId);
+      showToast({
+        variant: 'success',
+        title: 'Suppliers merged',
+        description: 'All purchases, discrepancies, and returns now point to the target supplier.',
+      });
+      setMergeOpen(false);
+    } catch (err) {
+      showToast({
+        variant: 'error',
+        title: 'Merge failed',
+        description: err instanceof Error ? err.message : 'Unable to merge suppliers.',
+      });
+    } finally {
+      setMerging(false);
+    }
+  };
+
+  const sourcePreviewStats = useMemo(() => {
+    if (!sourceSupId) return { purchases: 0, discrepancies: 0, returns: 0 };
+    return {
+      purchases: purchases.filter((p) => p.supplierId === sourceSupId).length,
+      discrepancies: supplierDiscrepancies.filter((d) => d.supplierId === sourceSupId).length,
+      returns: supplierReturns.filter((r) => r.supplierId === sourceSupId).length,
+    };
+  }, [sourceSupId, purchases, supplierDiscrepancies, supplierReturns]);
+
   const columns: DataTableColumn<Supplier>[] = [
     {
       key: 'name',
-      header: 'Supplier name',
-      render: (r) => <span className="font-semibold text-[var(--text-primary)]">{r.name}</span>,
+      header: 'Supplier',
+      render: (r) => (
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="font-semibold text-[var(--text-primary)]">{r.name}</span>
+          {r.archived && <Badge variant="neutral">Archived</Badge>}
+        </div>
+      ),
     },
     {
       key: 'contact',
       header: 'Contact',
       render: (r) => (
         <span className="text-[var(--text-secondary)]">
-          {[r.phone, r.email].filter(Boolean).join(' • ') || 'No contact entered'}
+          {[r.contactPerson, r.phone, r.email].filter(Boolean).join(' • ') || 'No contact entered'}
         </span>
       ),
     },
     {
-      key: 'categories',
-      header: 'Supplied categories',
-      render: (r) => (
-        <span className="text-[var(--text-secondary)]">
-          {r.suppliedCategories.length > 0 ? r.suppliedCategories.join(', ') : 'General'}
-        </span>
-      ),
+      key: 'facts',
+      header: 'Delivery record (facts)',
+      render: (r) => {
+        const supPurchases = purchases.filter(
+          (p) => p.supplierId === r.id && p.status !== 'Awaiting delivery'
+        );
+        const shortageDeliveries = new Set(
+          supplierDiscrepancies.filter((d) => d.supplierId === r.id).map((d) => d.purchaseId)
+        ).size;
+        const openDisc = supplierDiscrepancies.filter(
+          (d) => d.supplierId === r.id && d.resolution === 'Open'
+        ).length;
+        return (
+          <div className="flex flex-wrap items-center gap-1.5 text-[12px] text-[var(--text-secondary)]">
+            <span>
+              {shortageDeliveries} of {supPurchases.length} deliveries had shortages
+            </span>
+            {openDisc > 0 && <Badge variant="warning">{openDisc} open discrepancy</Badge>}
+          </div>
+        );
+      },
     },
     {
       key: 'lastReceived',
-      header: 'Last received',
+      header: 'Last delivery',
       render: (r) => (
         <span className="text-[12px] text-[var(--text-secondary)]">
-          {r.lastReceivedAt ? formatRelativeDate(r.lastReceivedAt) : 'No receipts yet'}
+          {r.lastReceivedAt ? formatRelativeDate(r.lastReceivedAt) : 'No deliveries yet'}
         </span>
       ),
     },
@@ -106,24 +194,58 @@ export function SuppliersListPage() {
     <div>
       <PageHeader
         title="Suppliers"
-        subtitle="Simple contact records for wholesale suppliers and regular vendors."
+        subtitle="Facts-only delivery history, open discrepancies, credits, and contacts for your vendors."
         actions={
-          <Button
-            variant="primary"
-            leftIcon={<Plus className="h-[18px] w-[18px]" />}
-            onClick={() => setModalOpen(true)}
-          >
-            Add supplier
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            {allMerchantSuppliers.length >= 2 && (
+              <Button
+                variant="secondary"
+                leftIcon={<GitMerge className="h-4 w-4" />}
+                onClick={() => {
+                  setSourceSupId(allMerchantSuppliers[0]?.id ?? '');
+                  setTargetSupId(allMerchantSuppliers[1]?.id ?? '');
+                  setMergeOpen(true);
+                }}
+              >
+                Merge duplicates
+              </Button>
+            )}
+            <Button
+              variant="primary"
+              leftIcon={<Plus className="h-[18px] w-[18px]" />}
+              onClick={() => setModalOpen(true)}
+            >
+              Add supplier
+            </Button>
+          </div>
         }
       />
+
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="w-full sm:w-80">
+          <SearchInput
+            value={search}
+            onChange={setSearch}
+            placeholder="Search supplier name, contact person, or phone..."
+          />
+        </div>
+        <label className="flex items-center gap-2 text-[13px] text-[var(--text-secondary)] cursor-pointer">
+          <input
+            type="checkbox"
+            checked={showArchived}
+            onChange={(e) => setShowArchived(e.target.checked)}
+            className="h-4 w-4 accent-[var(--accent)]"
+          />
+          Show archived suppliers
+        </label>
+      </div>
 
       <DataTable
         columns={columns}
         data={merchantSuppliers}
         rowKey={(r) => r.id}
         onRowClick={(r) => navigate(buildSupplierDetailRoute(r.id))}
-        emptyTitle="No suppliers added yet"
+        emptyTitle="No suppliers found"
         emptyDescription="Add regular suppliers for faster receiving, or leave supplier blank when buying from open markets."
         emptyActionLabel="Add supplier"
         onEmptyAction={() => setModalOpen(true)}
@@ -143,17 +265,32 @@ export function SuppliersListPage() {
             error={error}
             required
           />
-          <Input
-            label="Phone number (optional)"
-            value={phone}
-            onChange={(e) => setPhone(e.target.value)}
-          />
-          <Input
-            label="Email address (optional)"
-            type="email"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-          />
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <Input
+              label="Contact person (optional)"
+              value={contactPerson}
+              onChange={(e) => setContactPerson(e.target.value)}
+            />
+            <Input
+              label="Business type (optional)"
+              value={businessType}
+              onChange={(e) => setBusinessType(e.target.value)}
+              placeholder="e.g. Beverage distributor"
+            />
+          </div>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <Input
+              label="Phone / WhatsApp (optional)"
+              value={phone}
+              onChange={(e) => setPhone(e.target.value)}
+            />
+            <Input
+              label="Email address (optional)"
+              type="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+            />
+          </div>
           <Input
             label="Address (optional)"
             value={address}
@@ -173,6 +310,51 @@ export function SuppliersListPage() {
             </Button>
           </div>
         </form>
+      </Modal>
+
+      <Modal
+        open={mergeOpen}
+        onClose={() => setMergeOpen(false)}
+        title="Merge duplicate suppliers"
+        description="Review which records will be moved before merging. This keeps all purchase, discrepancy, and return history."
+        footer={
+          <div className="flex justify-end gap-2">
+            <Button variant="secondary" onClick={() => setMergeOpen(false)} disabled={merging}>
+              Cancel
+            </Button>
+            <Button
+              variant="primary"
+              loading={merging}
+              disabled={!sourceSupId || !targetSupId || sourceSupId === targetSupId}
+              onClick={handleMerge}
+            >
+              Confirm merge
+            </Button>
+          </div>
+        }
+      >
+        <div className="space-y-4 text-[13px]">
+          <Select
+            label="Duplicate supplier to merge & remove"
+            value={sourceSupId}
+            onChange={(e) => setSourceSupId(e.target.value)}
+            options={allMerchantSuppliers.map((s) => ({ value: s.id, label: s.name }))}
+          />
+          <Select
+            label="Keep this supplier profile"
+            value={targetSupId}
+            onChange={(e) => setTargetSupId(e.target.value)}
+            options={allMerchantSuppliers.map((s) => ({ value: s.id, label: s.name }))}
+          />
+          <div className="rounded-[8px] border border-[var(--border)] bg-[var(--app-bg)] p-3 text-[12px] text-[var(--text-secondary)]">
+            <p className="font-semibold text-[var(--text-primary)]">Records that will be combined:</p>
+            <p className="mt-1">
+              • {sourcePreviewStats.purchases} purchase receipt(s) / invoice(s)
+            </p>
+            <p>• {sourcePreviewStats.discrepancies} delivery discrepancy record(s)</p>
+            <p>• {sourcePreviewStats.returns} supplier return record(s)</p>
+          </div>
+        </div>
       </Modal>
     </div>
   );

@@ -1,16 +1,18 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { PageHeader } from '../../components/PageHeader';
+import { AlertTriangle, Plus, Trash2 } from 'lucide-react';
+import { useToast } from '../../app/ToastContext';
+import { Button } from '../../components/Button';
 import { Card } from '../../components/Card';
 import { Input } from '../../components/Input';
+import { PageHeader } from '../../components/PageHeader';
 import { Select } from '../../components/Select';
-import { Button } from '../../components/Button';
 import { useAppStore } from '../../hooks/useAppStore';
-import { inventoryService } from '../../services/inventoryService';
 import { buildInventoryDetailRoute, ROUTES } from '../../routes/routes';
-import { useToast } from '../../app/ToastContext';
+import { inventoryService } from '../../services/inventoryService';
+import type { ProductUnit } from '../../types';
 
-const STANDARD_UNITS = ['pieces', 'bottles', 'packs', 'cartons', 'kg', 'g', 'litres', '__custom__'];
+const STANDARD_UNITS = ['pieces', 'bottles', 'packs', 'cartons', 'kg', 'g', 'litres', 'ml', '__custom__'];
 
 export function ProductFormPage() {
   const { productId } = useParams<{ productId: string }>();
@@ -38,11 +40,14 @@ export function ProductFormPage() {
   const [defaultSellingPrice, setDefaultSellingPrice] = useState(
     existing?.defaultSellingPrice !== undefined ? String(existing.defaultSellingPrice) : ''
   );
+  const [currentCostInput, setCurrentCostInput] = useState(
+    existing?.currentCost != null ? String(existing.currentCost) : ''
+  );
   const [aliasesText, setAliasesText] = useState(existing?.aliases.join(', ') ?? '');
   const [barcode, setBarcode] = useState(existing?.barcode ?? '');
   const [photoUrl, setPhotoUrl] = useState(existing?.photoUrl ?? '');
 
-  // Explicit packaging conversion
+  // Primary & additional packaging conversions
   const [hasConversion, setHasConversion] = useState(Boolean(existing?.packagingConversion));
   const [convUnitName, setConvUnitName] = useState(
     existing?.packagingConversion?.unitName ?? 'cartons'
@@ -54,8 +59,21 @@ export function ProductFormPage() {
     Boolean(existing?.packagingConversion?.confirmedByMerchant)
   );
 
+  const [additionalUnits, setAdditionalUnits] = useState<ProductUnit[]>(
+    existing?.additionalUnits ?? []
+  );
+
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
+
+  const marginSummary = useMemo(() => {
+    const sell = defaultSellingPrice.trim() !== '' ? Number(defaultSellingPrice) : null;
+    const cost = currentCostInput.trim() !== '' ? Number(currentCostInput) : null;
+    if (sell === null || cost === null || Number.isNaN(sell) || Number.isNaN(cost)) return null;
+    const diff = sell - cost;
+    const pct = sell > 0 ? Math.round((diff / sell) * 100) : 0;
+    return { diff, pct, isBelowCost: diff < 0 };
+  }, [defaultSellingPrice, currentCostInput]);
 
   if (isEditing && !existing) {
     return (
@@ -73,6 +91,23 @@ export function ProductFormPage() {
   }
 
   const effectiveUnit = unitSelect === '__custom__' ? customUnit.trim() : unitSelect;
+
+  const applyMetricHelper = (preset: 'kg_g' | 'l_ml') => {
+    const unit = preset === 'kg_g' ? 'kg' : 'litres';
+    const ratio = 1000;
+    setAdditionalUnits((prev) => [
+      ...prev,
+      {
+        id: `pu_${Date.now()}`,
+        productId: existing?.id || 'new',
+        unit,
+        conversionToBase: ratio,
+        isPurchaseUnit: true,
+        isSellingUnit: true,
+        confirmedByMerchant: true,
+      },
+    ]);
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -102,6 +137,11 @@ export function ProductFormPage() {
 
     setSaving(true);
     try {
+      const parsedCost =
+        currentCostInput.trim() !== '' && !Number.isNaN(Number(currentCostInput))
+          ? Number(currentCostInput)
+          : null;
+
       const payload = {
         name,
         category,
@@ -110,6 +150,7 @@ export function ProductFormPage() {
         lowStockThreshold: Number(lowStockThreshold) || 0,
         defaultSellingPrice:
           defaultSellingPrice.trim() !== '' ? Number(defaultSellingPrice) : undefined,
+        currentCost: parsedCost,
         aliases: aliasesText
           .split(',')
           .map((a) => a.trim())
@@ -123,6 +164,7 @@ export function ProductFormPage() {
               confirmedByMerchant: convConfirmed,
             }
           : null,
+        additionalUnits: additionalUnits.filter((u) => u.unit.trim() && u.conversionToBase > 0),
       };
 
       if (isEditing && existing) {
@@ -160,7 +202,7 @@ export function ProductFormPage() {
     <div className="mx-auto max-w-4xl">
       <PageHeader
         title={isEditing ? `Edit ${existing?.name}` : 'Add product'}
-        subtitle="Only product name and base unit are required."
+        subtitle="Only product name and base unit are required. Cost stays Unknown when left blank (never saved as ₦0)."
         breadcrumbs={[
           { label: 'Inventory', to: ROUTES.INVENTORY },
           { label: isEditing ? 'Edit product' : 'Add product' },
@@ -198,6 +240,7 @@ export function ProductFormPage() {
                 { value: 'kg', label: 'kg' },
                 { value: 'g', label: 'g' },
                 { value: 'litres', label: 'litres' },
+                { value: 'ml', label: 'ml' },
                 { value: '__custom__', label: 'Custom unit...' },
               ]}
             />
@@ -212,9 +255,10 @@ export function ProductFormPage() {
               />
             ) : (
               <Input
-                label={`Default selling price (${activeMerchant.currency}, optional)`}
+                label={`Selling price per ${effectiveUnit || 'unit'} (${activeMerchant.currency})`}
                 type="number"
                 min="0"
+                step="any"
                 value={defaultSellingPrice}
                 onChange={(e) => setDefaultSellingPrice(e.target.value)}
               />
@@ -222,13 +266,25 @@ export function ProductFormPage() {
 
             {unitSelect === '__custom__' && (
               <Input
-                label={`Default selling price (${activeMerchant.currency}, optional)`}
+                label={`Selling price per ${effectiveUnit || 'unit'} (${activeMerchant.currency})`}
                 type="number"
                 min="0"
+                step="any"
                 value={defaultSellingPrice}
                 onChange={(e) => setDefaultSellingPrice(e.target.value)}
               />
             )}
+
+            <Input
+              label={`Purchase cost price per ${effectiveUnit || 'unit'} (${activeMerchant.currency}, optional)`}
+              type="number"
+              min="0"
+              step="any"
+              placeholder="Leave blank if Unknown"
+              value={currentCostInput}
+              onChange={(e) => setCurrentCostInput(e.target.value)}
+              helperText="Leave blank if cost is unknown. Blank stays Unknown (never treated as ₦0)."
+            />
 
             {!isEditing && (
               <Input
@@ -249,11 +305,7 @@ export function ProductFormPage() {
               onChange={(e) => setLowStockThreshold(e.target.value)}
             />
 
-            <Input
-              label="SKU (optional)"
-              value={sku}
-              onChange={(e) => setSku(e.target.value)}
-            />
+            <Input label="SKU (optional)" value={sku} onChange={(e) => setSku(e.target.value)} />
 
             <Input
               label="Barcode (optional)"
@@ -275,8 +327,25 @@ export function ProductFormPage() {
             />
           </div>
 
-          {/* Explicit packaging conversion */}
-          <div className="mt-6 border-t border-[var(--border-subtle)] pt-5">
+          {marginSummary && (
+            <div
+              className={`mt-4 flex items-center gap-2 rounded-[8px] border px-3.5 py-2.5 text-[12px] ${
+                marginSummary.isBelowCost
+                  ? 'border-[#E7D8B6] bg-[#FFFDF7] text-[var(--warning)]'
+                  : 'border-[var(--border)] bg-[var(--app-bg)] text-[var(--text-secondary)]'
+              }`}
+            >
+              {marginSummary.isBelowCost && <AlertTriangle className="h-4 w-4 shrink-0" />}
+              <span>
+                {marginSummary.isBelowCost
+                  ? `Warning: selling price is ₦${Math.abs(marginSummary.diff).toLocaleString()} below purchase cost.`
+                  : `Estimated margin: +₦${marginSummary.diff.toLocaleString()} per ${effectiveUnit} (${marginSummary.pct}%).`}
+              </span>
+            </div>
+          )}
+
+          {/* Explicit packaging conversion + additional units */}
+          <div className="mt-6 space-y-4 border-t border-[var(--border-subtle)] pt-5">
             <label className="inline-flex items-center gap-2.5 text-[14px] font-medium text-[var(--text-primary)] cursor-pointer">
               <input
                 type="checkbox"
@@ -291,7 +360,7 @@ export function ProductFormPage() {
             </label>
 
             {hasConversion && (
-              <div className="mt-4 rounded-[8px] border border-[var(--border)] bg-[var(--app-bg)] p-4">
+              <div className="rounded-[8px] border border-[var(--border)] bg-[var(--app-bg)] p-4">
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <Input
                     label="Bulk unit name"
@@ -317,7 +386,7 @@ export function ProductFormPage() {
                   />
                   <span>
                     I confirm 1 {convUnitName || 'pack'} = {convQty || '?'} {effectiveUnit || 'units'}{' '}
-                    for this product (StickSmart never guesses pack sizes).
+                    for this product.
                   </span>
                 </label>
                 {errors.convConfirmed && (
@@ -327,6 +396,104 @@ export function ProductFormPage() {
                 )}
               </div>
             )}
+
+            {/* Multi-unit conversions */}
+            <div>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-[13px] font-medium text-[var(--text-primary)]">
+                  Additional selling / purchase units (optional)
+                </span>
+                <div className="flex flex-wrap gap-2">
+                  {effectiveUnit === 'g' && (
+                    <Button type="button" size="sm" variant="tertiary" onClick={() => applyMetricHelper('kg_g')}>
+                      + 1 kg = 1,000 g
+                    </Button>
+                  )}
+                  {effectiveUnit === 'ml' && (
+                    <Button type="button" size="sm" variant="tertiary" onClick={() => applyMetricHelper('l_ml')}>
+                      + 1 litre = 1,000 ml
+                    </Button>
+                  )}
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="secondary"
+                    leftIcon={<Plus className="h-3.5 w-3.5" />}
+                    onClick={() =>
+                      setAdditionalUnits((prev) => [
+                        ...prev,
+                        {
+                          id: `pu_${Date.now()}`,
+                          productId: existing?.id || 'new',
+                          unit: 'half-carton',
+                          conversionToBase: 6,
+                          isPurchaseUnit: true,
+                          isSellingUnit: true,
+                          confirmedByMerchant: true,
+                        },
+                      ])
+                    }
+                  >
+                    Add unit
+                  </Button>
+                </div>
+              </div>
+
+              {additionalUnits.length > 0 && (
+                <div className="mt-3 space-y-2.5">
+                  {additionalUnits.map((au) => (
+                    <div
+                      key={au.id}
+                      className="grid grid-cols-1 items-end gap-3 rounded-[8px] border border-[var(--border)] bg-[var(--app-bg)] p-3 sm:grid-cols-12"
+                    >
+                      <div className="sm:col-span-5">
+                        <Input
+                          label="Unit name"
+                          value={au.unit}
+                          onChange={(e) =>
+                            setAdditionalUnits((prev) =>
+                              prev.map((row) =>
+                                row.id === au.id ? { ...row, unit: e.target.value } : row
+                              )
+                            )
+                          }
+                        />
+                      </div>
+                      <div className="sm:col-span-5">
+                        <Input
+                          label={`Base units (${effectiveUnit}) per 1 ${au.unit || 'unit'}`}
+                          type="number"
+                          min="0.01"
+                          step="any"
+                          value={au.conversionToBase}
+                          onChange={(e) =>
+                            setAdditionalUnits((prev) =>
+                              prev.map((row) =>
+                                row.id === au.id
+                                  ? { ...row, conversionToBase: Number(e.target.value) || 1 }
+                                  : row
+                              )
+                            )
+                          }
+                        />
+                      </div>
+                      <div className="flex justify-end sm:col-span-2">
+                        <Button
+                          type="button"
+                          variant="tertiary"
+                          size="sm"
+                          onClick={() =>
+                            setAdditionalUnits((prev) => prev.filter((row) => row.id !== au.id))
+                          }
+                        >
+                          <Trash2 className="h-4 w-4 text-[var(--danger)]" />
+                        </Button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
 
           <div className="mt-6 flex flex-wrap items-center justify-end gap-3 border-t border-[var(--border-subtle)] pt-5">

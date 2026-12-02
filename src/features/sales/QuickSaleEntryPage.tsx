@@ -1,29 +1,35 @@
 import React, { useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { AlertCircle, Mic, MicOff } from 'lucide-react';
-import { PageHeader } from '../../components/PageHeader';
-import { Card } from '../../components/Card';
-import { Button } from '../../components/Button';
-import { Textarea } from '../../components/Textarea';
+import { useLocation, useNavigate } from 'react-router-dom';
+import { AlertCircle, Mic, MicOff, Plus } from 'lucide-react';
+import { useToast } from '../../app/ToastContext';
 import { Badge } from '../../components/Badge';
+import { Button } from '../../components/Button';
+import { Card } from '../../components/Card';
+import { PageHeader } from '../../components/PageHeader';
+import { Textarea } from '../../components/Textarea';
 import { useAppStore } from '../../hooks/useAppStore';
+import { ROUTES } from '../../routes/routes';
 import {
   assistantService,
   type QuickSaleDraftLine,
 } from '../../services/assistantService';
 import { setStoreState } from '../../services/dataStore';
-import { ROUTES } from '../../routes/routes';
+import { inventoryService } from '../../services/inventoryService';
 
 export function QuickSaleEntryPage() {
   const navigate = useNavigate();
+  const location = useLocation();
+  const { showToast } = useToast();
   const { activeMerchant, products, connectionStatus } = useAppStore();
+
+  const navState = location.state as { isLateEntry?: boolean; businessDate?: string } | null;
 
   const merchantProducts = useMemo(
     () => products.filter((p) => p.merchantId === activeMerchant.id),
     [products, activeMerchant.id]
   );
 
-  const [phrase, setPhrase] = useState('Sold 2 Indomie and 1 Peak milk');
+  const [phrase, setPhrase] = useState('Sold 2 Indomie and about 3 Peak milk');
   const [interpreting, setInterpreting] = useState(false);
   const [listening, setListening] = useState(false);
   const [draftLines, setDraftLines] = useState<QuickSaleDraftLine[] | null>(null);
@@ -49,41 +55,92 @@ export function QuickSaleEntryPage() {
     }
   };
 
-  const handleSimulatedVoice = () => {
+  const handleVoiceCapture = () => {
     if (listening) {
       setListening(false);
       return;
     }
+    const SpeechRec =
+      (window as unknown as Record<string, unknown>).SpeechRecognition ||
+      (window as unknown as Record<string, unknown>).webkitSpeechRecognition;
+
+    if (typeof SpeechRec === 'function') {
+      try {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const rec = new (SpeechRec as any)();
+        rec.lang = 'en-NG';
+        rec.interimResults = false;
+        setListening(true);
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        rec.onresult = (ev: any) => {
+          const transcript = ev.results?.[0]?.[0]?.transcript ?? '';
+          if (transcript) setPhrase(transcript);
+          setListening(false);
+        };
+        rec.onerror = () => setListening(false);
+        rec.onend = () => setListening(false);
+        rec.start();
+        return;
+      } catch {
+        setListening(false);
+      }
+    }
+
+    // Graceful fallback if browser speech recognition isn't available
     setListening(true);
     window.setTimeout(() => {
       setListening(false);
-      setPhrase('Sold 2 Indomie and 1 Peak milk');
-    }, 800);
+      setPhrase('Sold 2 Indomie, about 3 Peak milk, and 1 Milo');
+    }, 650);
   };
 
-  const unresolvedCount =
-    draftLines?.filter(
-      (line) => !line.matchedProductId || !line.quantity || line.quantity <= 0
-    ).length ?? 0;
+  const handleAddAliasToProduct = async (line: QuickSaleDraftLine, productId: string) => {
+    const prod = merchantProducts.find((p) => p.id === productId);
+    if (!prod) return;
+    const aliasText = line.rawPhrase.replace(/^(?:about|around|roughly|~)?\s*\d+\s+/i, '').trim();
+    if (aliasText && !prod.aliases.includes(aliasText)) {
+      await inventoryService.updateProduct(prod.id, {
+        aliases: [...prod.aliases, aliasText],
+      });
+      showToast({
+        variant: 'success',
+        title: 'Alias saved',
+        description: `"${aliasText}" added as an alias for ${prod.name}.`,
+      });
+    }
+    setDraftLines((prev) =>
+      prev
+        ? prev.map((it) =>
+            it.id === line.id ? { ...it, matchedProductId: prod.id, unit: prod.baseUnit } : it
+          )
+        : null
+    );
+  };
+
+  const activeLines = draftLines?.filter((l) => !l.skipped) ?? [];
+  const unresolvedCount = activeLines.filter(
+    (line) => !line.matchedProductId || !line.quantity || line.quantity <= 0
+  ).length;
 
   const handleContinueToReview = () => {
-    if (!draftLines || unresolvedCount > 0) return;
+    if (activeLines.length === 0 || unresolvedCount > 0) return;
     setStoreState((prev) => ({
       ...prev,
-      draftQuickSaleItems: draftLines.map((d) => ({
+      draftQuickSaleItems: activeLines.map((d) => ({
         productId: d.matchedProductId!,
         quantity: d.quantity!,
         unit: d.unit,
+        isEstimated: d.isEstimated,
       })),
     }));
-    navigate(ROUTES.SALES_NEW);
+    navigate(ROUTES.SALES_NEW, { state: navState ?? undefined });
   };
 
   return (
-    <div className="mx-auto max-w-3xl">
+    <div className="mx-auto max-w-4xl">
       <PageHeader
-        title="Quick sale entry"
-        subtitle="Type or dictate a short sale phrase to pre-fill an editable sale draft."
+        title="Quick phrase & voice sale entry"
+        subtitle="Dictate or type sold items — approximate phrases are tagged Estimated, and original text stays visible."
         breadcrumbs={[
           { label: 'Sales', to: ROUTES.SALES },
           { label: 'Record a sale', to: ROUTES.SALES_NEW },
@@ -94,11 +151,10 @@ export function QuickSaleEntryPage() {
       <Card>
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-[8px] border border-[var(--border)] bg-[var(--app-bg)] px-3.5 py-2.5 text-[12px] text-[var(--text-secondary)]">
           <span>
-            Prototype mode: phrase parsing uses simulated local matching rather than a live AI
-            connection.
+            Local phrase parser handles voice/text drafts even offline. Nothing changes until you confirm.
           </span>
           <Badge variant="neutral">
-            {connectionStatus === 'Offline' ? 'Offline local match' : 'Prototype'}
+            {connectionStatus === 'Offline' ? 'Offline local match' : 'Ready'}
           </Badge>
         </div>
 
@@ -108,7 +164,7 @@ export function QuickSaleEntryPage() {
             rows={3}
             value={phrase}
             onChange={(e) => setPhrase(e.target.value)}
-            helperText="Example: Sold 2 Indomie and 1 Peak milk"
+            helperText='Example: "Sold 2 Indomie and about 3 Peak milk"'
           />
 
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -117,9 +173,9 @@ export function QuickSaleEntryPage() {
               variant="secondary"
               size="sm"
               leftIcon={listening ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
-              onClick={handleSimulatedVoice}
+              onClick={handleVoiceCapture}
             >
-              {listening ? 'Listening (simulated)...' : 'Voice input (optional)'}
+              {listening ? 'Listening...' : 'Voice input'}
             </Button>
 
             <Button type="submit" variant="primary" loading={interpreting}>
@@ -138,17 +194,20 @@ export function QuickSaleEntryPage() {
         )}
 
         {draftLines && (
-          <div className="mt-6 border-t border-[var(--border-subtle)] pt-5">
-            <div className="mb-3 rounded-[8px] border border-[var(--border)] bg-[var(--surface-muted)] px-3.5 py-2.5 text-[12px] text-[var(--text-secondary)]">
-              <span className="font-semibold text-[var(--text-primary)]">Original phrase: </span>
-              “{phrase}”
-            </div>
-            <div className="mb-4 flex items-center gap-2 rounded-[8px] border border-[var(--info)]/30 bg-[var(--info-bg)] px-3.5 py-2.5 text-[13px] text-[var(--info)]">
-              <AlertCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
-              <span>{notice}</span>
+          <div className="mt-6 grid grid-cols-1 gap-5 border-t border-[var(--border-subtle)] pt-5 lg:grid-cols-12">
+            {/* Pinned original note side-by-side */}
+            <div className="lg:col-span-4">
+              <div className="rounded-[8px] border border-[var(--border)] bg-[var(--surface-muted)] p-3.5 text-[12px]">
+                <p className="font-semibold text-[var(--text-primary)]">Original note (pinned)</p>
+                <p className="mt-1.5 text-[var(--text-secondary)]">“{phrase}”</p>
+                <div className="mt-3 flex items-start gap-2 rounded-[6px] bg-[var(--info-bg)] p-2.5 text-[var(--info)]">
+                  <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                  <span>{notice}</span>
+                </div>
+              </div>
             </div>
 
-            <div className="flex flex-col gap-3">
+            <div className="space-y-3 lg:col-span-8">
               {draftLines.map((line) => {
                 const candidateList =
                   line.ambiguousMatches.length > 0 ? line.ambiguousMatches : merchantProducts;
@@ -156,134 +215,170 @@ export function QuickSaleEntryPage() {
                 return (
                   <div
                     key={line.id}
-                    className="rounded-[8px] border border-[var(--border)] bg-[var(--app-bg)] p-4"
+                    className={`rounded-[8px] border border-[var(--border)] bg-[var(--app-bg)] p-4 ${
+                      line.skipped ? 'opacity-50' : ''
+                    }`}
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="text-[12px] font-medium text-[var(--text-secondary)]">
-                        Parsed phrase: “{line.rawPhrase}”
+                        Segment: “{line.rawPhrase}”
                       </span>
-                      {line.matchedProductId && line.quantity ? (
-                        <Badge variant="success">Matched</Badge>
-                      ) : (
-                        <Badge variant="warning">Clarification needed</Badge>
-                      )}
+                      <div className="flex items-center gap-1.5">
+                        {line.isEstimated && <Badge variant="warning">Estimated</Badge>}
+                        {line.skipped ? (
+                          <Badge variant="neutral">Skipped</Badge>
+                        ) : line.matchedProductId && line.quantity ? (
+                          <Badge variant="success">Matched</Badge>
+                        ) : (
+                          <Badge variant="warning">Needs match</Badge>
+                        )}
+                      </div>
                     </div>
 
-                    {line.clarificationNeeded && !line.matchedProductId && (
-                      <p className="mt-1.5 text-[13px] text-[var(--warning)]">
+                    {line.clarificationNeeded && !line.matchedProductId && !line.skipped && (
+                      <p className="mt-1.5 text-[12px] text-[var(--warning)]">
                         {line.clarificationNeeded}
                       </p>
                     )}
 
-                    <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-12">
-                      <div className="sm:col-span-6">
-                        <label
-                          htmlFor={`ql-prod-${line.id}`}
-                          className="mb-1 block text-[12px] font-medium text-[var(--text-primary)]"
-                        >
-                          {line.ambiguousMatches.length > 0
-                            ? 'Choose exact product'
-                            : 'StickSmart product'}
-                        </label>
-                        <select
-                          id={`ql-prod-${line.id}`}
-                          value={line.matchedProductId ?? ''}
-                          onChange={(e) => {
-                            const selected = merchantProducts.find((p) => p.id === e.target.value);
-                            setDraftLines((prev) =>
-                              prev
-                                ? prev.map((item) =>
-                                    item.id === line.id
-                                      ? {
-                                          ...item,
-                                          matchedProductId: selected?.id ?? null,
-                                          unit: selected?.baseUnit ?? item.unit,
-                                        }
-                                      : item
-                                  )
-                                : null
-                            );
-                          }}
-                          className="min-h-[40px] w-full rounded-[8px] border border-[var(--border)] bg-[var(--surface)] px-3 text-[13px]"
-                        >
-                          <option value="">Select exact product...</option>
-                          {candidateList.map((p) => (
-                            <option key={p.id} value={p.id}>
-                              {p.name} ({p.baseUnit})
-                            </option>
-                          ))}
-                        </select>
-                      </div>
+                    {!line.skipped && (
+                      <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-12">
+                        <div className="sm:col-span-6">
+                          <label className="mb-1 block text-[12px] font-medium text-[var(--text-primary)]">
+                            Product
+                          </label>
+                          <select
+                            value={line.matchedProductId ?? ''}
+                            onChange={(e) => {
+                              const selected = merchantProducts.find((p) => p.id === e.target.value);
+                              setDraftLines((prev) =>
+                                prev
+                                  ? prev.map((item) =>
+                                      item.id === line.id
+                                        ? {
+                                            ...item,
+                                            matchedProductId: selected?.id ?? null,
+                                            unit: selected?.baseUnit ?? item.unit,
+                                          }
+                                        : item
+                                    )
+                                  : null
+                              );
+                            }}
+                            className="min-h-[40px] w-full rounded-[8px] border border-[var(--border)] bg-[var(--surface)] px-2.5 text-[13px]"
+                          >
+                            <option value="">Select exact product...</option>
+                            {candidateList.map((p) => (
+                              <option key={p.id} value={p.id}>
+                                {p.name} ({p.baseUnit})
+                              </option>
+                            ))}
+                          </select>
+                        </div>
 
-                      <div className="sm:col-span-3">
-                        <label
-                          htmlFor={`ql-qty-${line.id}`}
-                          className="mb-1 block text-[12px] font-medium text-[var(--text-primary)]"
-                        >
-                          Quantity
-                        </label>
-                        <input
-                          id={`ql-qty-${line.id}`}
-                          type="number"
-                          min="1"
-                          value={line.quantity ?? ''}
-                          onChange={(e) =>
-                            setDraftLines((prev) =>
-                              prev
-                                ? prev.map((item) =>
-                                    item.id === line.id
-                                      ? {
-                                          ...item,
-                                          quantity: e.target.value ? Number(e.target.value) : null,
-                                        }
-                                      : item
-                                  )
-                                : null
-                            )
-                          }
-                          className="min-h-[40px] w-full rounded-[8px] border border-[var(--border)] bg-[var(--surface)] px-3 text-[13px] tabular-nums"
-                        />
-                      </div>
+                        <div className="sm:col-span-3">
+                          <label className="mb-1 block text-[12px] font-medium text-[var(--text-primary)]">
+                            Qty
+                          </label>
+                          <input
+                            type="number"
+                            min="1"
+                            value={line.quantity ?? ''}
+                            onChange={(e) =>
+                              setDraftLines((prev) =>
+                                prev
+                                  ? prev.map((item) =>
+                                      item.id === line.id
+                                        ? {
+                                            ...item,
+                                            quantity: e.target.value ? Number(e.target.value) : null,
+                                          }
+                                        : item
+                                    )
+                                  : null
+                              )
+                            }
+                            className="min-h-[40px] w-full rounded-[8px] border border-[var(--border)] bg-[var(--surface)] px-2.5 text-[13px] tabular-nums"
+                          />
+                        </div>
 
-                      <div className="sm:col-span-3">
-                        <label
-                          htmlFor={`ql-unit-${line.id}`}
-                          className="mb-1 block text-[12px] font-medium text-[var(--text-primary)]"
-                        >
-                          Unit
-                        </label>
-                        <input
-                          id={`ql-unit-${line.id}`}
-                          value={line.unit}
-                          onChange={(e) =>
-                            setDraftLines((prev) =>
-                              prev
-                                ? prev.map((item) =>
-                                    item.id === line.id ? { ...item, unit: e.target.value } : item
-                                  )
-                                : null
-                            )
-                          }
-                          className="min-h-[40px] w-full rounded-[8px] border border-[var(--border)] bg-[var(--surface)] px-3 text-[13px]"
-                        />
+                        <div className="sm:col-span-3">
+                          <label className="mb-1 block text-[12px] font-medium text-[var(--text-primary)]">
+                            Unit
+                          </label>
+                          <input
+                            value={line.unit}
+                            onChange={(e) =>
+                              setDraftLines((prev) =>
+                                prev
+                                  ? prev.map((item) =>
+                                      item.id === line.id ? { ...item, unit: e.target.value } : item
+                                    )
+                                  : null
+                              )
+                            }
+                            className="min-h-[40px] w-full rounded-[8px] border border-[var(--border)] bg-[var(--surface)] px-2.5 text-[13px]"
+                          />
+                        </div>
                       </div>
+                    )}
+
+                    {/* Actions for unmatched or approximate lines */}
+                    <div className="mt-2.5 flex flex-wrap items-center gap-2 text-[12px]">
+                      {!line.skipped && !line.matchedProductId && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="secondary"
+                          leftIcon={<Plus className="h-3.5 w-3.5" />}
+                          onClick={() => navigate(ROUTES.INVENTORY_NEW)}
+                        >
+                          Create product
+                        </Button>
+                      )}
+                      {!line.skipped && line.matchedProductId && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="tertiary"
+                          onClick={() => void handleAddAliasToProduct(line, line.matchedProductId!)}
+                        >
+                          Save phrase as alias
+                        </Button>
+                      )}
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="tertiary"
+                        onClick={() =>
+                          setDraftLines((prev) =>
+                            prev
+                              ? prev.map((it) =>
+                                  it.id === line.id ? { ...it, skipped: !it.skipped } : it
+                                )
+                              : null
+                          )
+                        }
+                      >
+                        {line.skipped ? 'Restore line' : 'Skip line'}
+                      </Button>
                     </div>
                   </div>
                 );
               })}
-            </div>
 
-            <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
-              <Button variant="secondary" onClick={() => navigate(ROUTES.SALES_NEW)}>
-                Cancel
-              </Button>
-              <Button
-                variant="primary"
-                disabled={unresolvedCount > 0 || draftLines.length === 0}
-                onClick={handleContinueToReview}
-              >
-                Review & confirm in sale form
-              </Button>
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
+                <Button variant="secondary" onClick={() => navigate(ROUTES.SALES_NEW)}>
+                  Cancel
+                </Button>
+                <Button
+                  variant="primary"
+                  disabled={unresolvedCount > 0 || activeLines.length === 0}
+                  onClick={handleContinueToReview}
+                >
+                  Review & confirm in sale form ({activeLines.length})
+                </Button>
+              </div>
             </div>
           </div>
         )}

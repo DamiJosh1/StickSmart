@@ -13,6 +13,8 @@ import type { AssistantMessage } from '../../types';
 const SUGGESTED_PROMPTS = [
   'Which products are running low?',
   'What sold most this week?',
+  'What is today’s profit estimate?',
+  'How much cash did we collect today?',
   'What should I reorder?',
 ];
 
@@ -33,7 +35,7 @@ export function AssistantPage() {
     {
       id: 'welcome',
       sender: 'assistant',
-      text: `Ask questions about ${activeMerchant.name}'s recorded inventory, recent sales, or reorder needs. Answers cite available records only; proposed inventory actions open a confirmation screen first.`,
+      text: `Ask questions about ${activeMerchant.name}'s recorded inventory, daily profit, cash collected, recent sales, or reorder needs. Answers cite available records only; proposed inventory actions open a confirmation screen first.`,
       timestamp: new Date().toISOString(),
       citations: [
         `${merchantProducts.length} product(s) tracked`,
@@ -137,6 +139,22 @@ export function AssistantPage() {
                         <Badge key={cite} variant="neutral">
                           Source: {cite}
                         </Badge>
+                      ))}
+                    </div>
+                  )}
+
+                  {msg.supportingLinks && msg.supportingLinks.length > 0 && (
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      {msg.supportingLinks.map((link) => (
+                        <Button
+                          key={`${link.route}-${link.label}`}
+                          variant="secondary"
+                          size="sm"
+                          onClick={() => navigate(link.route)}
+                        >
+                          <span>{link.label}</span>
+                          <ArrowRight className="ml-1 h-3.5 w-3.5" aria-hidden="true" />
+                        </Button>
                       ))}
                     </div>
                   )}

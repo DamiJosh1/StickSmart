@@ -34,23 +34,17 @@ export function ForgotPasswordPage() {
   return (
     <AuthLayout
       heading="Reset your password"
-      helperCopy="Enter your account email and we will prepare password reset instructions."
+      helperCopy="Enter your account email and we will send password reset instructions."
     >
       {sent ? (
         <div className="flex flex-col gap-4">
           <div className="rounded-[8px] border border-[var(--success)]/30 bg-[var(--success-bg)] px-4 py-3 text-[13px] leading-[19px] text-[var(--success)]">
-            If an account exists for <span className="font-medium">{email}</span>, a reset link
-            has been prepared.
+            If an account exists for <span className="font-medium">{email}</span>, password reset
+            instructions have been sent to that email address.
           </div>
           <Link
-            to={ROUTES.RESET_PASSWORD}
-            className="text-center text-[13px] font-medium text-[var(--accent)] hover:underline"
-          >
-            Open password reset screen (prototype preview)
-          </Link>
-          <Link
             to={ROUTES.LOGIN}
-            className="text-center text-[13px] text-[var(--text-secondary)] hover:underline"
+            className="text-center text-[13px] font-medium text-[var(--accent)] hover:underline"
           >
             Back to sign in
           </Link>

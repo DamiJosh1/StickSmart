@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { Plus, Trash2 } from 'lucide-react';
+import { AlertTriangle, Plus, Trash2 } from 'lucide-react';
 import { PageHeader } from '../../components/PageHeader';
 import { Card } from '../../components/Card';
 import { Button } from '../../components/Button';
@@ -14,6 +14,7 @@ import { setStoreState } from '../../services/dataStore';
 import { buildPurchaseDetailRoute, ROUTES } from '../../routes/routes';
 import { formatCurrency } from '../../utils/formatters';
 import { useToast } from '../../app/ToastContext';
+import type { PurchaseLineOutcome } from '../../types';
 
 interface DraftPurchaseLine {
   id: string;
@@ -23,27 +24,48 @@ interface DraftPurchaseLine {
   extractedDescription?: string;
   orderedQuantity: string;
   receivedQuantity: string;
+  damagedQuantity: string;
   unit: string;
+  conversionToBase: string;
+  rememberConversion: boolean;
   costPerUnit: string;
+  outcome: PurchaseLineOutcome;
+  substituteProductId: string;
   notes: string;
   matchConfidence?: 'High' | 'Medium' | 'Unmatched';
 }
+
+const LINE_OUTCOMES: PurchaseLineOutcome[] = [
+  'Fully received',
+  'Partially received',
+  'Damaged',
+  'Not delivered',
+  'Substituted',
+];
 
 export function ReceiveStockPage() {
   const navigate = useNavigate();
   const location = useLocation();
   const { showToast } = useToast();
-  const { activeMerchant, products, suppliers, draftInvoicePurchase } = useAppStore();
+  const { activeMerchant, products, suppliers, purchases, draftInvoicePurchase } = useAppStore();
 
   const merchantProducts = useMemo(
     () => products.filter((p) => p.merchantId === activeMerchant.id),
     [products, activeMerchant.id]
   );
   const merchantSuppliers = useMemo(
-    () => suppliers.filter((s) => s.merchantId === activeMerchant.id),
+    () => suppliers.filter((s) => s.merchantId === activeMerchant.id && !s.archived),
     [suppliers, activeMerchant.id]
   );
 
+  const locationState = location.state as {
+    preselectProductId?: string;
+    receivePurchaseId?: string;
+  } | null;
+
+  const [existingPurchaseId, setExistingPurchaseId] = useState<string | undefined>(
+    locationState?.receivePurchaseId
+  );
   const [supplierId, setSupplierId] = useState<string>('');
   const [purchaseDate, setPurchaseDate] = useState<string>(new Date().toISOString().slice(0, 10));
   const [invoiceReference, setInvoiceReference] = useState('');
@@ -53,8 +75,36 @@ export function ReceiveStockPage() {
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
-    const preselectId = (location.state as { preselectProductId?: string } | null)
-      ?.preselectProductId;
+    if (locationState?.receivePurchaseId) {
+      const existing = purchases.find((p) => p.id === locationState.receivePurchaseId);
+      if (existing) {
+        setExistingPurchaseId(existing.id);
+        setSupplierId(existing.supplierId ?? '');
+        setPurchaseDate(new Date().toISOString().slice(0, 10));
+        setInvoiceReference(existing.invoiceReference ?? '');
+        setLines(
+          existing.items.map((item, idx) => ({
+            id: `pl_ex_${idx}`,
+            productId: item.productId,
+            createNewName: '',
+            isCreatingNew: false,
+            extractedDescription: item.extractedDescription,
+            orderedQuantity: String(item.orderedQuantity),
+            receivedQuantity: String(item.orderedQuantity),
+            damagedQuantity: '0',
+            unit: item.unit,
+            conversionToBase: '',
+            rememberConversion: true,
+            costPerUnit: item.costPerUnit !== undefined ? String(item.costPerUnit) : '',
+            outcome: 'Fully received',
+            substituteProductId: '',
+            notes: item.notes ?? '',
+            matchConfidence: item.matchConfidence,
+          }))
+        );
+        return;
+      }
+    }
 
     if (draftInvoicePurchase) {
       const matchedSup = merchantSuppliers.find(
@@ -74,16 +124,21 @@ export function ReceiveStockPage() {
           extractedDescription: item.extractedDescription,
           orderedQuantity: String(item.orderedQuantity),
           receivedQuantity: String(item.receivedQuantity),
+          damagedQuantity: '0',
           unit: item.unit,
+          conversionToBase: '',
+          rememberConversion: true,
           costPerUnit: item.costPerUnit !== undefined ? String(item.costPerUnit) : '',
+          outcome: 'Fully received',
+          substituteProductId: '',
           notes: '',
           matchConfidence: item.matchConfidence,
         }))
       );
       setStoreState((prev) => ({ ...prev, draftInvoicePurchase: null }));
     } else if (lines.length === 0) {
-      const prod = preselectId
-        ? merchantProducts.find((p) => p.id === preselectId)
+      const prod = locationState?.preselectProductId
+        ? merchantProducts.find((p) => p.id === locationState.preselectProductId)
         : merchantProducts[0];
       setLines([
         {
@@ -93,8 +148,13 @@ export function ReceiveStockPage() {
           isCreatingNew: false,
           orderedQuantity: '1',
           receivedQuantity: '1',
+          damagedQuantity: '0',
           unit: prod?.baseUnit ?? 'pieces',
+          conversionToBase: '',
+          rememberConversion: true,
           costPerUnit: '',
+          outcome: 'Fully received',
+          substituteProductId: '',
           notes: '',
         },
       ]);
@@ -113,11 +173,38 @@ export function ReceiveStockPage() {
         isCreatingNew: false,
         orderedQuantity: '1',
         receivedQuantity: '1',
+        damagedQuantity: '0',
         unit: firstProd?.baseUnit ?? 'pieces',
+        conversionToBase: '',
+        rememberConversion: true,
         costPerUnit: '',
+        outcome: 'Fully received',
+        substituteProductId: '',
         notes: '',
       },
     ]);
+  };
+
+  const getMultiplier = (line: DraftPurchaseLine): { multiplier: number; needsPrompt: boolean } => {
+    const prod = merchantProducts.find((p) => p.id === line.productId);
+    if (!prod || line.isCreatingNew || line.unit === prod.baseUnit) {
+      return { multiplier: 1, needsPrompt: false };
+    }
+    const extra = prod.additionalUnits?.find(
+      (u) => u.unit.toLowerCase() === line.unit.toLowerCase() && u.confirmedByMerchant
+    );
+    if (extra) return { multiplier: extra.conversionToBase, needsPrompt: false };
+    if (
+      prod.packagingConversion?.confirmedByMerchant &&
+      prod.packagingConversion.unitName.toLowerCase() === line.unit.toLowerCase()
+    ) {
+      return { multiplier: prod.packagingConversion.quantityInBaseUnit, needsPrompt: false };
+    }
+    const typed = Number(line.conversionToBase);
+    return {
+      multiplier: !Number.isNaN(typed) && typed > 0 ? typed : 0,
+      needsPrompt: true,
+    };
   };
 
   const totalCost = useMemo(() => {
@@ -152,6 +239,19 @@ export function ReceiveStockPage() {
         setError('Ordered and received quantities must be zero or positive numbers.');
         return false;
       }
+      const { multiplier, needsPrompt } = getMultiplier(line);
+      if (needsPrompt && multiplier <= 0 && received > 0) {
+        setError(
+          `Enter how many base units are in 1 ${line.unit} for ${
+            merchantProducts.find((p) => p.id === line.productId)?.name ?? 'this product'
+          }.`
+        );
+        return false;
+      }
+      if (line.outcome === 'Substituted' && !line.substituteProductId) {
+        setError('Select the substitute product received when outcome is Substituted.');
+        return false;
+      }
     }
     setError('');
     return true;
@@ -166,24 +266,33 @@ export function ReceiveStockPage() {
         supplierId: supplierId || null,
         invoiceReference,
         purchaseDate,
-        items: lines.map((l) => ({
-          productId: l.isCreatingNew ? null : l.productId,
-          newProductName: l.isCreatingNew ? l.createNewName : undefined,
-          extractedDescription: l.extractedDescription,
-          orderedQuantity: Number(l.orderedQuantity) || 0,
-          receivedQuantity: Number(l.receivedQuantity) || 0,
-          unit: l.unit,
-          costPerUnit: l.costPerUnit.trim() !== '' ? Number(l.costPerUnit) : undefined,
-          notes: l.notes,
-          matchConfidence: l.matchConfidence,
-        })),
+        existingPurchaseId,
+        items: lines.map((l) => {
+          const { multiplier } = getMultiplier(l);
+          return {
+            productId: l.isCreatingNew ? null : l.productId,
+            newProductName: l.isCreatingNew ? l.createNewName : undefined,
+            extractedDescription: l.extractedDescription,
+            orderedQuantity: Number(l.orderedQuantity) || 0,
+            receivedQuantity: Number(l.receivedQuantity) || 0,
+            damagedQuantity: Number(l.damagedQuantity) || 0,
+            unit: l.unit,
+            conversionToBase: multiplier > 0 ? multiplier : undefined,
+            rememberConversion: l.rememberConversion,
+            costPerUnit: l.costPerUnit.trim() !== '' ? Number(l.costPerUnit) : undefined,
+            outcome: l.outcome,
+            substituteProductId: l.outcome === 'Substituted' ? l.substituteProductId : undefined,
+            notes: l.notes,
+            matchConfidence: l.matchConfidence,
+          };
+        }),
       });
 
       showToast({
         variant: 'success',
         title:
-          created.syncState === 'Pending sync' ? 'Receipt saved offline' : 'Stock receipt confirmed',
-        description: `${created.reference} updated expected stock from confirmed received quantities.`,
+          created.syncState === 'Pending sync' ? 'Receipt saved offline' : 'Delivery confirmed',
+        description: `${created.reference} added confirmed received quantities only and logged any discrepancies.`,
       });
       navigate(buildPurchaseDetailRoute(created.id));
     } catch (err) {
@@ -196,8 +305,8 @@ export function ReceiveStockPage() {
   return (
     <div className="mx-auto max-w-4xl">
       <PageHeader
-        title="Receive stock"
-        subtitle="Only confirmed received quantities are added to inventory."
+        title="Confirm delivery & receive stock"
+        subtitle="Only confirmed usable quantities received increase inventory. Shortfalls or damaged goods create open supplier discrepancies."
         breadcrumbs={[
           { label: 'Purchases', to: ROUTES.PURCHASES },
           { label: 'Receive stock' },
@@ -217,7 +326,7 @@ export function ReceiveStockPage() {
         <div className="flex flex-col gap-6">
           <Card>
             <h2 className="mb-4 text-[16px] font-semibold text-[var(--text-primary)]">
-              Receipt details
+              Delivery details
             </h2>
             <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
               <Select
@@ -230,7 +339,7 @@ export function ReceiveStockPage() {
                 ]}
               />
               <Input
-                label="Receipt date"
+                label="Delivery date"
                 type="date"
                 value={purchaseDate}
                 onChange={(e) => setPurchaseDate(e.target.value)}
@@ -248,10 +357,10 @@ export function ReceiveStockPage() {
             <div className="mb-4 flex items-center justify-between">
               <div>
                 <h2 className="text-[16px] font-semibold text-[var(--text-primary)]">
-                  Line items received
+                  Line-by-line delivery check
                 </h2>
                 <p className="text-[12px] text-[var(--text-secondary)]">
-                  Keep ordered quantity and received quantity separate when a delivery is partial.
+                  Select outcome per line (e.g. 8 of 10 cartons received adds 8 and logs 2 short).
                 </p>
               </div>
               <Button
@@ -267,14 +376,29 @@ export function ReceiveStockPage() {
             <div className="flex flex-col gap-4">
               {lines.map((line) => {
                 const selectedProd = merchantProducts.find((p) => p.id === line.productId);
-                const unitOptions = selectedProd
-                  ? [
-                      selectedProd.baseUnit,
-                      ...(selectedProd.packagingConversion?.confirmedByMerchant
-                        ? [selectedProd.packagingConversion.unitName]
-                        : []),
-                    ]
-                  : ['pieces', 'packs', 'cartons', 'bottles', 'kg'];
+                const extraUnits = selectedProd?.additionalUnits?.map((u) => u.unit) ?? [];
+                const unitOptions = Array.from(
+                  new Set([
+                    ...(selectedProd ? [selectedProd.baseUnit] : []),
+                    ...(selectedProd?.packagingConversion?.confirmedByMerchant
+                      ? [selectedProd.packagingConversion.unitName]
+                      : []),
+                    ...extraUnits,
+                    line.unit,
+                    'pieces',
+                    'packs',
+                    'cartons',
+                    'bottles',
+                    'kg',
+                  ])
+                );
+                const { multiplier, needsPrompt } = getMultiplier(line);
+                const shortQty = Math.max(
+                  0,
+                  (Number(line.orderedQuantity) || 0) -
+                    (Number(line.receivedQuantity) || 0) -
+                    (Number(line.damagedQuantity) || 0)
+                );
 
                 return (
                   <div
@@ -288,19 +412,9 @@ export function ReceiveStockPage() {
                             Invoice item: {line.extractedDescription}
                           </span>
                         )}
-                        {line.matchConfidence && (
-                          <Badge
-                            variant={
-                              line.matchConfidence === 'High'
-                                ? 'success'
-                                : line.matchConfidence === 'Medium'
-                                ? 'warning'
-                                : 'danger'
-                            }
-                          >
-                            {line.matchConfidence === 'Unmatched'
-                              ? 'Unmatched — map or create product'
-                              : `${line.matchConfidence} match`}
+                        {shortQty > 0 && (
+                          <Badge variant="warning">
+                            {shortQty} {line.unit} short (creates discrepancy)
                           </Badge>
                         )}
                       </div>
@@ -321,42 +435,39 @@ export function ReceiveStockPage() {
                     <div className="grid grid-cols-1 gap-3 md:grid-cols-12">
                       <div className="md:col-span-5">
                         {!line.isCreatingNew ? (
-                          <div className="flex flex-col gap-1.5">
-                            <Select
-                              label="StickSmart product"
-                              value={line.productId ?? ''}
-                              onChange={(e) => {
-                                if (e.target.value === '__create__') {
-                                  setLines((prev) =>
-                                    prev.map((item) =>
-                                      item.id === line.id
-                                        ? { ...item, isCreatingNew: true, productId: null }
-                                        : item
-                                    )
-                                  );
-                                  return;
-                                }
-                                const prod = merchantProducts.find((p) => p.id === e.target.value);
+                          <Select
+                            label="StickSmart product"
+                            value={line.productId ?? ''}
+                            onChange={(e) => {
+                              if (e.target.value === '__create__') {
                                 setLines((prev) =>
                                   prev.map((item) =>
                                     item.id === line.id
-                                      ? {
-                                          ...item,
-                                          productId: e.target.value || null,
-                                          unit: prod?.baseUnit ?? item.unit,
-                                          matchConfidence: e.target.value ? 'High' : item.matchConfidence,
-                                        }
+                                      ? { ...item, isCreatingNew: true, productId: null }
                                       : item
                                   )
                                 );
-                              }}
-                              options={[
-                                { value: '', label: 'Select product...' },
-                                ...merchantProducts.map((p) => ({ value: p.id, label: p.name })),
-                                { value: '__create__', label: '+ Create new product' },
-                              ]}
-                            />
-                          </div>
+                                return;
+                              }
+                              const prod = merchantProducts.find((p) => p.id === e.target.value);
+                              setLines((prev) =>
+                                prev.map((item) =>
+                                  item.id === line.id
+                                    ? {
+                                        ...item,
+                                        productId: e.target.value || null,
+                                        unit: prod?.baseUnit ?? item.unit,
+                                      }
+                                    : item
+                                )
+                              );
+                            }}
+                            options={[
+                              { value: '', label: 'Select product...' },
+                              ...merchantProducts.map((p) => ({ value: p.id, label: p.name })),
+                              { value: '__create__', label: '+ Create new product' },
+                            ]}
+                          />
                         ) : (
                           <div className="flex flex-col gap-1.5">
                             <Input
@@ -389,9 +500,50 @@ export function ReceiveStockPage() {
                         )}
                       </div>
 
-                      <div className="md:col-span-2">
+                      <div className="md:col-span-4">
+                        <Select
+                          label="Delivery outcome"
+                          value={line.outcome}
+                          onChange={(e) => {
+                            const nextOutcome = e.target.value as PurchaseLineOutcome;
+                            setLines((prev) =>
+                              prev.map((item) => {
+                                if (item.id !== line.id) return item;
+                                return {
+                                  ...item,
+                                  outcome: nextOutcome,
+                                  receivedQuantity:
+                                    nextOutcome === 'Not delivered'
+                                      ? '0'
+                                      : nextOutcome === 'Fully received'
+                                      ? item.orderedQuantity
+                                      : item.receivedQuantity,
+                                };
+                              })
+                            );
+                          }}
+                          options={LINE_OUTCOMES.map((o) => ({ value: o, label: o }))}
+                        />
+                      </div>
+
+                      <div className="md:col-span-3">
+                        <Select
+                          label="Purchase unit"
+                          value={line.unit}
+                          onChange={(e) =>
+                            setLines((prev) =>
+                              prev.map((item) =>
+                                item.id === line.id ? { ...item, unit: e.target.value } : item
+                              )
+                            )
+                          }
+                          options={unitOptions.map((u) => ({ value: u, label: u }))}
+                        />
+                      </div>
+
+                      <div className="md:col-span-3">
                         <Input
-                          label="Ordered qty"
+                          label="Invoiced / ordered qty"
                           type="number"
                           min="0"
                           value={line.orderedQuantity}
@@ -407,42 +559,80 @@ export function ReceiveStockPage() {
                         />
                       </div>
 
-                      <div className="md:col-span-2">
+                      <div className="md:col-span-3">
                         <Input
-                          label="Received qty"
+                          label="Usable received qty"
                           type="number"
                           min="0"
+                          disabled={line.outcome === 'Not delivered'}
                           value={line.receivedQuantity}
-                          onChange={(e) =>
+                          onChange={(e) => {
+                            const val = e.target.value;
                             setLines((prev) =>
-                              prev.map((item) =>
-                                item.id === line.id
-                                  ? { ...item, receivedQuantity: e.target.value }
-                                  : item
-                              )
-                            )
-                          }
+                              prev.map((item) => {
+                                if (item.id !== line.id) return item;
+                                const ord = Number(item.orderedQuantity) || 0;
+                                const rcv = Number(val) || 0;
+                                const autoOutcome: PurchaseLineOutcome =
+                                  item.outcome === 'Damaged' || item.outcome === 'Substituted'
+                                    ? item.outcome
+                                    : rcv === 0
+                                    ? 'Not delivered'
+                                    : rcv < ord
+                                    ? 'Partially received'
+                                    : 'Fully received';
+                                return { ...item, receivedQuantity: val, outcome: autoOutcome };
+                              })
+                            );
+                          }}
                         />
                       </div>
+
+                      {line.outcome === 'Damaged' && (
+                        <div className="md:col-span-3">
+                          <Input
+                            label="Damaged qty"
+                            type="number"
+                            min="0"
+                            value={line.damagedQuantity}
+                            onChange={(e) =>
+                              setLines((prev) =>
+                                prev.map((item) =>
+                                  item.id === line.id
+                                    ? { ...item, damagedQuantity: e.target.value }
+                                    : item
+                                )
+                              )
+                            }
+                          />
+                        </div>
+                      )}
+
+                      {line.outcome === 'Substituted' && (
+                        <div className="md:col-span-6">
+                          <Select
+                            label="Substitute product received"
+                            value={line.substituteProductId}
+                            onChange={(e) =>
+                              setLines((prev) =>
+                                prev.map((item) =>
+                                  item.id === line.id
+                                    ? { ...item, substituteProductId: e.target.value }
+                                    : item
+                                )
+                              )
+                            }
+                            options={[
+                              { value: '', label: 'Select substitute product...' },
+                              ...merchantProducts.map((p) => ({ value: p.id, label: p.name })),
+                            ]}
+                          />
+                        </div>
+                      )}
 
                       <div className="md:col-span-3">
-                        <Select
-                          label="Unit"
-                          value={line.unit}
-                          onChange={(e) =>
-                            setLines((prev) =>
-                              prev.map((item) =>
-                                item.id === line.id ? { ...item, unit: e.target.value } : item
-                              )
-                            )
-                          }
-                          options={unitOptions.map((u) => ({ value: u, label: u }))}
-                        />
-                      </div>
-
-                      <div className="md:col-span-4">
                         <Input
-                          label={`Cost per ${line.unit} (optional)`}
+                          label={`Cost per ${line.unit}`}
                           type="number"
                           min="0"
                           value={line.costPerUnit}
@@ -456,7 +646,7 @@ export function ReceiveStockPage() {
                         />
                       </div>
 
-                      <div className="md:col-span-8">
+                      <div className="md:col-span-3">
                         <Input
                           label="Notes (optional)"
                           value={line.notes}
@@ -470,6 +660,61 @@ export function ReceiveStockPage() {
                         />
                       </div>
                     </div>
+
+                    {/* Unit conversion prompt when purchase unit != baseUnit (Page 25) */}
+                    {selectedProd && needsPrompt && (
+                      <div className="mt-3 rounded-[8px] border border-[var(--warning)]/40 bg-[var(--warning-bg)]/40 p-3 text-[12px]">
+                        <div className="flex flex-wrap items-center gap-2 font-medium text-[var(--text-primary)]">
+                          <AlertTriangle className="h-4 w-4 text-[var(--warning)]" />
+                          <span>
+                            How many <strong>{selectedProd.baseUnit}</strong> are in 1{' '}
+                            <strong>{line.unit}</strong>?
+                          </span>
+                        </div>
+                        <div className="mt-2 flex flex-wrap items-center gap-3">
+                          <input
+                            aria-label={`Base units per ${line.unit}`}
+                            type="number"
+                            min="1"
+                            placeholder="e.g. 12"
+                            value={line.conversionToBase}
+                            onChange={(e) =>
+                              setLines((prev) =>
+                                prev.map((item) =>
+                                  item.id === line.id
+                                    ? { ...item, conversionToBase: e.target.value }
+                                    : item
+                                )
+                              )
+                            }
+                            className="min-h-[38px] w-28 rounded-[8px] border border-[var(--border)] bg-[var(--surface)] px-2.5 text-[13px] tabular-nums"
+                          />
+                          <label className="flex items-center gap-1.5 text-[12px] text-[var(--text-secondary)] cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={line.rememberConversion}
+                              onChange={(e) =>
+                                setLines((prev) =>
+                                  prev.map((item) =>
+                                    item.id === line.id
+                                      ? { ...item, rememberConversion: e.target.checked }
+                                      : item
+                                  )
+                                )
+                              }
+                              className="h-4 w-4 accent-[var(--accent)]"
+                            />
+                            Remember for this product
+                          </label>
+                          {multiplier > 0 && (
+                            <span className="text-[12px] text-[var(--text-primary)] tabular-nums">
+                              = {(Number(line.receivedQuantity) || 0) * multiplier}{' '}
+                              {selectedProd.baseUnit}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    )}
                   </div>
                 );
               })}
@@ -485,7 +730,7 @@ export function ReceiveStockPage() {
                   if (validateLines()) setReviewStep(true);
                 }}
               >
-                Review receipt
+                Review delivery
               </Button>
             </div>
           </Card>
@@ -493,10 +738,10 @@ export function ReceiveStockPage() {
       ) : (
         <Card>
           <h2 className="text-[16px] font-semibold text-[var(--text-primary)]">
-            Review received stock before confirming
+            Review confirmed goods received
           </h2>
           <p className="mt-1 text-[13px] text-[var(--text-secondary)]">
-            Inventory will increase only by the confirmed received quantities below.
+            Inventory will increase only by the usable received quantities below. Missing or damaged goods become open supplier discrepancies.
           </p>
 
           <dl className="mt-4 grid grid-cols-1 gap-3 rounded-[8px] bg-[var(--app-bg)] p-4 text-[13px] sm:grid-cols-3">
@@ -508,7 +753,7 @@ export function ReceiveStockPage() {
               </dd>
             </div>
             <div>
-              <dt className="text-[var(--text-secondary)]">Receipt date</dt>
+              <dt className="text-[var(--text-secondary)]">Delivery date</dt>
               <dd className="font-medium text-[var(--text-primary)]">{purchaseDate}</dd>
             </div>
             <div>
@@ -521,21 +766,29 @@ export function ReceiveStockPage() {
 
           <div className="mt-4 divide-y divide-[var(--border-subtle)]">
             {lines.map((line) => {
-              const prodName = line.isCreatingNew
-                ? `${line.createNewName} (New product)`
-                : merchantProducts.find((p) => p.id === line.productId)?.name ?? 'Product';
+              const prod = merchantProducts.find((p) => p.id === line.productId);
+              const prodName = line.isCreatingNew ? `${line.createNewName} (New)` : prod?.name ?? 'Product';
+              const { multiplier } = getMultiplier(line);
+              const baseQty = (Number(line.receivedQuantity) || 0) * Math.max(1, multiplier);
+
               return (
                 <div
                   key={line.id}
                   className="flex flex-wrap items-center justify-between gap-3 py-3 text-[13px]"
                 >
                   <div>
-                    <p className="font-medium text-[var(--text-primary)]">{prodName}</p>
+                    <div className="flex items-center gap-2">
+                      <p className="font-medium text-[var(--text-primary)]">{prodName}</p>
+                      <Badge variant={line.outcome === 'Fully received' ? 'success' : 'warning'}>
+                        {line.outcome}
+                      </Badge>
+                    </div>
                     <p className="text-[12px] text-[var(--text-secondary)] tabular-nums">
                       Ordered: {line.orderedQuantity} {line.unit} • Receiving:{' '}
                       <span className="font-semibold text-[var(--text-primary)]">
                         {line.receivedQuantity} {line.unit}
                       </span>
+                      {prod && line.unit !== prod.baseUnit && ` (${baseQty} ${prod.baseUnit})`}
                     </p>
                   </div>
                   <div className="text-right tabular-nums">
@@ -552,7 +805,9 @@ export function ReceiveStockPage() {
           </div>
 
           <div className="mt-4 flex items-center justify-between rounded-[8px] bg-[var(--surface-muted)] px-4 py-3 text-[14px]">
-            <span className="font-medium text-[var(--text-secondary)]">Total recorded cost</span>
+            <span className="font-medium text-[var(--text-secondary)]">
+              Confirmed goods bought value
+            </span>
             <span className="font-semibold text-[var(--text-primary)] tabular-nums">
               {formatCurrency(totalCost, activeMerchant.currency)}
             </span>
@@ -563,7 +818,7 @@ export function ReceiveStockPage() {
               Back to edit
             </Button>
             <Button variant="primary" loading={submitting} onClick={handleConfirmReceipt}>
-              Confirm receipt
+              Confirm delivery
             </Button>
           </div>
         </Card>

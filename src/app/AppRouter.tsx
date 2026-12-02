@@ -4,23 +4,32 @@ import { useAppStore } from '../hooks/useAppStore';
 import { ROUTES } from '../routes/routes';
 import { AppShell } from '../layouts/AppShell';
 import { PermissionDenied } from '../components/PermissionDenied';
+import { Preloader } from '../components/Preloader';
+import type { PermissionKey } from '../shared';
 import type { UserRole } from '../types';
 
 import { LoginPage } from '../features/auth/LoginPage';
 import { RegisterPage } from '../features/auth/RegisterPage';
 import { ForgotPasswordPage } from '../features/auth/ForgotPasswordPage';
 import { ResetPasswordPage } from '../features/auth/ResetPasswordPage';
+import { AcceptInvitePage } from '../features/auth/AcceptInvitePage';
 import { OnboardingPage } from '../features/onboarding/OnboardingPage';
 
 import { DashboardPage } from '../features/dashboard/DashboardPage';
+import { TimelinePage } from '../features/timeline/TimelinePage';
 import { InventoryListPage } from '../features/inventory/InventoryListPage';
 import { ProductDetailPage } from '../features/inventory/ProductDetailPage';
 import { ProductFormPage } from '../features/inventory/ProductFormPage';
+import { StockLossPage } from '../features/inventory/StockLossPage';
+import { ReturnsPage } from '../features/returns/ReturnsPage';
 
 import { SalesListPage } from '../features/sales/SalesListPage';
 import { RecordSalePage } from '../features/sales/RecordSalePage';
 import { QuickSaleEntryPage } from '../features/sales/QuickSaleEntryPage';
+import { CatchUpSalesPage } from '../features/sales/CatchUpSalesPage';
 import { SaleDetailPage } from '../features/sales/SaleDetailPage';
+import { CustomerCreditPage } from '../features/credit/CustomerCreditPage';
+import { ExpensesPage } from '../features/expenses/ExpensesPage';
 
 import { PurchasesListPage } from '../features/purchases/PurchasesListPage';
 import { ReceiveStockPage } from '../features/purchases/ReceiveStockPage';
@@ -30,6 +39,7 @@ import { StockMovementsPage } from '../features/stock-movements/StockMovementsPa
 import { StocktakeListPage } from '../features/stocktake/StocktakeListPage';
 import { StocktakeFormPage } from '../features/stocktake/StocktakeFormPage';
 import { ReconciliationPage } from '../features/stocktake/ReconciliationPage';
+import { CloseoutPage } from '../features/closeout/CloseoutPage';
 
 import { ShelfReviewPage } from '../features/ai/ShelfReviewPage';
 import { InvoiceScanPage } from '../features/ai/InvoiceScanPage';
@@ -45,11 +55,21 @@ import { SettingsPage } from '../features/settings/SettingsPage';
 import { NotFoundPage } from '../features/not-found/NotFoundPage';
 
 function RequireAuth({ children }: { children: React.ReactNode }) {
-  const { user } = useAppStore();
+  const { user, authReady } = useAppStore();
   const location = useLocation();
 
+  if (!authReady) {
+    return <Preloader />;
+  }
+
   if (!user) {
-    return <Navigate to={ROUTES.LOGIN} state={{ from: location.pathname }} replace />;
+    return (
+      <Navigate
+        to={ROUTES.LOGIN}
+        state={{ from: `${location.pathname}${location.search}` }}
+        replace
+      />
+    );
   }
   return <>{children}</>;
 }
@@ -57,21 +77,28 @@ function RequireAuth({ children }: { children: React.ReactNode }) {
 function AuthenticatedShellRoute({
   children,
   allowedRoles,
+  permission,
 }: {
   children: React.ReactNode;
   allowedRoles?: UserRole[];
+  permission?: PermissionKey;
 }) {
-  const { user } = useAppStore();
+  const { user, hasWorkspace, activeMerchant, can } = useAppStore();
 
   return (
     <RequireAuth>
-      <AppShell>
-        {allowedRoles && user && !allowedRoles.includes(user.role) ? (
-          <PermissionDenied />
-        ) : (
-          children
-        )}
-      </AppShell>
+      {!hasWorkspace || !activeMerchant ? (
+        <Navigate to={ROUTES.ONBOARDING} replace />
+      ) : (
+        <AppShell>
+          {(permission && !can(permission)) ||
+          (allowedRoles && user && !allowedRoles.includes(user.role)) ? (
+            <PermissionDenied />
+          ) : (
+            children
+          )}
+        </AppShell>
+      )}
     </RequireAuth>
   );
 }
@@ -88,6 +115,7 @@ export function AppRouter() {
         <Route path={ROUTES.REGISTER} element={<RegisterPage />} />
         <Route path={ROUTES.FORGOT_PASSWORD} element={<ForgotPasswordPage />} />
         <Route path={ROUTES.RESET_PASSWORD} element={<ResetPasswordPage />} />
+        <Route path={ROUTES.ACCEPT_INVITE} element={<AcceptInvitePage />} />
 
         {/* Setup */}
         <Route
@@ -105,6 +133,14 @@ export function AppRouter() {
           element={
             <AuthenticatedShellRoute>
               <DashboardPage />
+            </AuthenticatedShellRoute>
+          }
+        />
+        <Route
+          path={ROUTES.TIMELINE}
+          element={
+            <AuthenticatedShellRoute>
+              <TimelinePage />
             </AuthenticatedShellRoute>
           }
         />
@@ -140,6 +176,22 @@ export function AppRouter() {
             </AuthenticatedShellRoute>
           }
         />
+        <Route
+          path={ROUTES.STOCK_LOSSES}
+          element={
+            <AuthenticatedShellRoute>
+              <StockLossPage />
+            </AuthenticatedShellRoute>
+          }
+        />
+        <Route
+          path={ROUTES.RETURNS}
+          element={
+            <AuthenticatedShellRoute>
+              <ReturnsPage />
+            </AuthenticatedShellRoute>
+          }
+        />
 
         {/* Operations */}
         <Route
@@ -167,10 +219,34 @@ export function AppRouter() {
           }
         />
         <Route
+          path={ROUTES.SALES_CATCH_UP}
+          element={
+            <AuthenticatedShellRoute>
+              <CatchUpSalesPage />
+            </AuthenticatedShellRoute>
+          }
+        />
+        <Route
           path={ROUTES.SALES_DETAIL}
           element={
             <AuthenticatedShellRoute>
               <SaleDetailPage />
+            </AuthenticatedShellRoute>
+          }
+        />
+        <Route
+          path={ROUTES.CUSTOMER_CREDIT}
+          element={
+            <AuthenticatedShellRoute>
+              <CustomerCreditPage />
+            </AuthenticatedShellRoute>
+          }
+        />
+        <Route
+          path={ROUTES.EXPENSES}
+          element={
+            <AuthenticatedShellRoute>
+              <ExpensesPage />
             </AuthenticatedShellRoute>
           }
         />
@@ -229,6 +305,14 @@ export function AppRouter() {
           element={
             <AuthenticatedShellRoute>
               <ReconciliationPage />
+            </AuthenticatedShellRoute>
+          }
+        />
+        <Route
+          path={ROUTES.CLOSEOUT}
+          element={
+            <AuthenticatedShellRoute allowedRoles={['Owner', 'Manager']}>
+              <CloseoutPage />
             </AuthenticatedShellRoute>
           }
         />
@@ -295,7 +379,7 @@ export function AppRouter() {
         <Route
           path={ROUTES.TEAM}
           element={
-            <AuthenticatedShellRoute allowedRoles={['Owner', 'Manager']}>
+            <AuthenticatedShellRoute permission="staff.view">
               <TeamPage />
             </AuthenticatedShellRoute>
           }
@@ -303,7 +387,7 @@ export function AppRouter() {
         <Route
           path={ROUTES.TEAM_INVITE}
           element={
-            <AuthenticatedShellRoute allowedRoles={['Owner']}>
+            <AuthenticatedShellRoute permission="staff.manage">
               <InviteTeamPage />
             </AuthenticatedShellRoute>
           }
@@ -311,7 +395,7 @@ export function AppRouter() {
         <Route
           path={ROUTES.SETTINGS}
           element={
-            <AuthenticatedShellRoute allowedRoles={['Owner']}>
+            <AuthenticatedShellRoute permission="business.manage">
               <SettingsPage />
             </AuthenticatedShellRoute>
           }

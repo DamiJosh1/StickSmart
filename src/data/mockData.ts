@@ -1,20 +1,31 @@
 import type {
   AppNotification,
   AuthUser,
+  CustomerPayment,
+  DailyCloseoutRecord,
+  DailySummarySnapshot,
+  Expense,
   Merchant,
   Product,
   Purchase,
   ReconciliationRecord,
+  RefundRecord,
   Sale,
+  StockLossRecord,
   StockMovement,
   StocktakeSession,
   Supplier,
+  SupplierDiscrepancy,
+  SupplierReturnRecord,
   TeamMember,
+  UnallocatedSaleRecord,
 } from '../types';
+import { toBusinessDate } from '../utils/money';
 
 const now = Date.now();
 const hoursAgo = (h: number) => new Date(now - h * 3600 * 1000).toISOString();
 const daysAgo = (d: number) => new Date(now - d * 24 * 3600 * 1000).toISOString();
+const bDate = (iso: string) => toBusinessDate(iso, 'Africa/Lagos');
 
 export const DEMO_AUTH_USER: AuthUser = {
   id: 'usr_owner_1',
@@ -41,6 +52,9 @@ export const INITIAL_MERCHANTS: Merchant[] = [
       allowNegativeStock: false,
       defaultPaymentMethods: ['Cash', 'Transfer', 'POS', 'Credit / unpaid', 'Other'],
       requireUnitPricesOnSales: false,
+      weekStartsOn: 'Monday',
+      stockLossReducesOperatingResult: false,
+      monthlyRentAllocationNaira: 150000,
       notifications: {
         lowStockAlerts: true,
         verificationDueReminders: true,
@@ -84,6 +98,7 @@ export const INITIAL_PRODUCTS: Product[] = [
     expectedQuantity: 36,
     lowStockThreshold: 12,
     defaultSellingPrice: 350,
+    currentCost: 295,
     aliases: ['Indomie small', 'Indomie 70g', 'Chicken noodles'],
     barcode: '6154000102114',
     packagingConversion: {
@@ -110,6 +125,7 @@ export const INITIAL_PRODUCTS: Product[] = [
     expectedQuantity: 9,
     lowStockThreshold: 10,
     defaultSellingPrice: 550,
+    currentCost: 460,
     aliases: ['Indomie big', 'Super pack'],
     packagingConversion: {
       unitName: 'cartons',
@@ -135,6 +151,7 @@ export const INITIAL_PRODUCTS: Product[] = [
     expectedQuantity: 24,
     lowStockThreshold: 12,
     defaultSellingPrice: 950,
+    currentCost: 800,
     aliases: ['Peak milk tin', 'Peak milk'],
     barcode: '8712400112208',
     packagingConversion: {
@@ -161,6 +178,7 @@ export const INITIAL_PRODUCTS: Product[] = [
     expectedQuantity: 6,
     lowStockThreshold: 15,
     defaultSellingPrice: 180,
+    currentCost: 145,
     aliases: ['Peak sachet', 'Small Peak milk'],
     status: {
       confidence: 'Estimated',
@@ -181,6 +199,7 @@ export const INITIAL_PRODUCTS: Product[] = [
     expectedQuantity: 48,
     lowStockThreshold: 12,
     defaultSellingPrice: 450,
+    currentCost: 350,
     aliases: ['Coke 50cl', 'Coke plastic'],
     packagingConversion: {
       unitName: 'packs',
@@ -206,6 +225,7 @@ export const INITIAL_PRODUCTS: Product[] = [
     expectedQuantity: 0,
     lowStockThreshold: 12,
     defaultSellingPrice: 250,
+    currentCost: 185,
     aliases: ['Eva water', 'Medium Eva'],
     packagingConversion: {
       unitName: 'packs',
@@ -230,6 +250,7 @@ export const INITIAL_PRODUCTS: Product[] = [
     expectedQuantity: 15,
     lowStockThreshold: 6,
     defaultSellingPrice: 1850,
+    currentCost: 1520,
     aliases: ['Semo 1kg', 'Golden Penny Semo'],
     status: {
       confidence: 'Estimated',
@@ -249,6 +270,7 @@ export const INITIAL_PRODUCTS: Product[] = [
     expectedQuantity: null,
     lowStockThreshold: 5,
     defaultSellingPrice: 3400,
+    currentCost: 2900,
     aliases: ['Mamador 1 litre', 'Groundnut oil 1L'],
     status: {
       confidence: 'Unknown',
@@ -268,6 +290,7 @@ export const INITIAL_PRODUCTS: Product[] = [
     expectedQuantity: 14,
     lowStockThreshold: 8,
     defaultSellingPrice: 1100,
+    currentCost: 910,
     aliases: ['Dangote sugar', 'Sugar 500g'],
     status: {
       confidence: 'Verified',
@@ -287,6 +310,7 @@ export const INITIAL_PRODUCTS: Product[] = [
     expectedQuantity: 4,
     lowStockThreshold: 6,
     defaultSellingPrice: 3800,
+    currentCost: 3250,
     aliases: ['Milo 400g', 'Milo tin'],
     status: {
       confidence: 'Estimated',
@@ -306,6 +330,7 @@ export const INITIAL_PRODUCTS: Product[] = [
     expectedQuantity: null,
     lowStockThreshold: 20,
     defaultSellingPrice: 200,
+    currentCost: null, // Unknown cost price on purpose to demonstrate missing-cost honesty
     aliases: ['Hypo sachet', 'Hypo'],
     status: {
       confidence: 'Unknown',
@@ -325,6 +350,7 @@ export const INITIAL_PRODUCTS: Product[] = [
     expectedQuantity: 18,
     lowStockThreshold: 8,
     defaultSellingPrice: 1500,
+    currentCost: 1220,
     aliases: ['Ariel 400g', 'Ariel soap'],
     status: {
       confidence: 'Verified',
@@ -383,6 +409,7 @@ export const INITIAL_SALES: Sale[] = [
         unit: 'packs',
         baseUnitQuantity: 4,
         unitPrice: 350,
+        unitCostSnapshot: 295,
         lineTotal: 1400,
       },
       {
@@ -393,14 +420,19 @@ export const INITIAL_SALES: Sale[] = [
         unit: 'pieces',
         baseUnitQuantity: 2,
         unitPrice: 950,
+        unitCostSnapshot: 800,
         lineTotal: 1900,
       },
     ],
     paymentMethod: 'Transfer',
     totalAmount: 3300,
+    paidAmount: 3300,
     hasMissingPrices: false,
     recordedBy: 'Chinedu Eze',
     recordedAt: hoursAgo(2),
+    businessDate: bDate(hoursAgo(2)),
+    entryType: 'Live',
+    recordStatus: 'Confirmed',
     syncState: 'Synced',
   },
   {
@@ -416,14 +448,19 @@ export const INITIAL_SALES: Sale[] = [
         unit: 'bottles',
         baseUnitQuantity: 6,
         unitPrice: 450,
+        unitCostSnapshot: 350,
         lineTotal: 2700,
       },
     ],
     paymentMethod: 'Cash',
     totalAmount: 2700,
+    paidAmount: 2700,
     hasMissingPrices: false,
     recordedBy: 'Adebayo Ogunleye',
     recordedAt: hoursAgo(4),
+    businessDate: bDate(hoursAgo(4)),
+    entryType: 'Live',
+    recordStatus: 'Confirmed',
     syncState: 'Synced',
   },
   {
@@ -439,6 +476,7 @@ export const INITIAL_SALES: Sale[] = [
         unit: 'pieces',
         baseUnitQuantity: 1,
         unitPrice: 3800,
+        unitCostSnapshot: 3250,
         lineTotal: 3800,
       },
       {
@@ -449,14 +487,19 @@ export const INITIAL_SALES: Sale[] = [
         unit: 'packs',
         baseUnitQuantity: 2,
         unitPrice: 1100,
+        unitCostSnapshot: 910,
         lineTotal: 2200,
       },
     ],
     paymentMethod: 'POS',
     totalAmount: 6000,
+    paidAmount: 6000,
     hasMissingPrices: false,
     recordedBy: 'Chinedu Eze',
     recordedAt: hoursAgo(5),
+    businessDate: bDate(hoursAgo(5)),
+    entryType: 'Live',
+    recordStatus: 'Confirmed',
     syncState: 'Synced',
   },
   {
@@ -472,15 +515,22 @@ export const INITIAL_SALES: Sale[] = [
         unit: 'packs',
         baseUnitQuantity: 3,
         unitPrice: 1850,
+        unitCostSnapshot: 1520,
         lineTotal: 5550,
       },
     ],
     paymentMethod: 'Credit / unpaid',
     totalAmount: 5550,
+    paidAmount: 1550,
+    customerLabel: 'Mrs. Balogun',
+    dueDate: bDate(hoursAgo(0)),
     hasMissingPrices: false,
     notes: 'Customer Mrs. Balogun — settles Friday',
     recordedBy: 'Adebayo Ogunleye',
     recordedAt: daysAgo(1),
+    businessDate: bDate(daysAgo(1)),
+    entryType: 'Live',
+    recordStatus: 'Confirmed',
     syncState: 'Synced',
   },
   {
@@ -496,6 +546,7 @@ export const INITIAL_SALES: Sale[] = [
         unit: 'packs',
         baseUnitQuantity: 5,
         unitPrice: 550,
+        unitCostSnapshot: 460,
         lineTotal: 2750,
       },
       {
@@ -506,14 +557,19 @@ export const INITIAL_SALES: Sale[] = [
         unit: 'pieces',
         baseUnitQuantity: 4,
         unitPrice: 180,
+        unitCostSnapshot: 145,
         lineTotal: 720,
       },
     ],
     paymentMethod: 'Cash',
     totalAmount: 3470,
+    paidAmount: 3470,
     hasMissingPrices: false,
     recordedBy: 'Chinedu Eze',
     recordedAt: daysAgo(2),
+    businessDate: bDate(daysAgo(2)),
+    entryType: 'Live',
+    recordStatus: 'Confirmed',
     syncState: 'Synced',
   },
 ];
@@ -553,7 +609,9 @@ export const INITIAL_PURCHASES: Purchase[] = [
     supplierId: 'sup_1',
     supplierName: 'Alaba Wholesale Distributors',
     invoiceReference: 'AWD-3309',
+    invoiceStatus: 'Partially received',
     purchaseDate: daysAgo(2),
+    businessDate: bDate(daysAgo(2)),
     items: [
       {
         id: 'pi_2',
@@ -564,6 +622,7 @@ export const INITIAL_PURCHASES: Purchase[] = [
         unit: 'cartons',
         baseUnitReceivedQuantity: 40,
         costPerUnit: 11800,
+        outcome: 'Partially received',
         notes: '1 carton backordered until next van trip',
         matchConfidence: 'High',
       },
@@ -576,13 +635,46 @@ export const INITIAL_PURCHASES: Purchase[] = [
         unit: 'cartons',
         baseUnitReceivedQuantity: 24,
         costPerUnit: 19200,
+        outcome: 'Fully received',
         matchConfidence: 'High',
       },
     ],
     status: 'Partial',
+    recordStatus: 'Confirmed',
     totalCost: 31000,
     recordedBy: 'Adebayo Ogunleye',
     recordedAt: daysAgo(2),
+    syncState: 'Synced',
+  },
+  {
+    id: 'pur_3',
+    merchantId: 'mer_1',
+    reference: 'INV-2026-042',
+    supplierId: 'sup_3',
+    supplierName: 'Iddo Provisions Hub',
+    invoiceReference: 'IPH-9021',
+    invoiceStatus: 'Awaiting delivery',
+    purchaseDate: hoursAgo(3),
+    businessDate: bDate(hoursAgo(3)),
+    items: [
+      {
+        id: 'pi_4',
+        productId: 'prod_8',
+        productName: 'Mamador Vegetable Oil 1L',
+        orderedQuantity: 6,
+        receivedQuantity: 0,
+        unit: 'bottles',
+        baseUnitReceivedQuantity: 0,
+        costPerUnit: 2900,
+        outcome: 'Not delivered',
+        matchConfidence: 'High',
+      },
+    ],
+    status: 'Awaiting delivery',
+    recordStatus: 'Pending confirmation',
+    totalCost: 17400,
+    recordedBy: 'Adebayo Ogunleye',
+    recordedAt: hoursAgo(3),
     syncState: 'Synced',
   },
 ];
@@ -829,3 +921,148 @@ export const INITIAL_TEAM: TeamMember[] = [
     joinedAt: daysAgo(1),
   },
 ];
+
+export const INITIAL_EXPENSES: Expense[] = [
+  {
+    id: 'exp_1',
+    merchantId: 'mer_1',
+    reference: 'EXP-2026-021',
+    category: 'Fuel',
+    description: 'Generator petrol (10 litres)',
+    amount: 1050,
+    paymentMethod: 'Cash',
+    businessDate: bDate(hoursAgo(5)),
+    recordedAt: hoursAgo(5),
+    entryType: 'Live',
+    recordedBy: 'Chinedu Eze',
+    recordStatus: 'Confirmed',
+    syncState: 'Synced',
+    idempotencyKey: 'seed_exp_1',
+  },
+  {
+    id: 'exp_2',
+    merchantId: 'mer_1',
+    reference: 'EXP-2026-020',
+    category: 'Packaging',
+    description: 'Nylon carrier bags bundle',
+    amount: 800,
+    paymentMethod: 'Cash',
+    businessDate: bDate(daysAgo(1)),
+    recordedAt: daysAgo(1),
+    entryType: 'Live',
+    recordedBy: 'Adebayo Ogunleye',
+    recordStatus: 'Confirmed',
+    syncState: 'Synced',
+    idempotencyKey: 'seed_exp_2',
+  },
+];
+
+export const INITIAL_PAYMENTS: CustomerPayment[] = [
+  {
+    id: 'cpay_1',
+    merchantId: 'mer_1',
+    saleId: 'sale_4',
+    saleReference: 'SAL-2026-101',
+    customerLabel: 'Mrs. Balogun',
+    amount: 2000,
+    method: 'Transfer',
+    businessDate: bDate(hoursAgo(1)),
+    receivedAt: hoursAgo(1),
+    recordedBy: 'Adebayo Ogunleye',
+    idempotencyKey: 'seed_cpay_1',
+    syncState: 'Synced',
+    notes: 'Part settlement by bank transfer; ₦2,000 remaining.',
+  },
+];
+
+export const INITIAL_REFUNDS: RefundRecord[] = [];
+
+export const INITIAL_STOCK_LOSSES: StockLossRecord[] = [
+  {
+    id: 'loss_1',
+    merchantId: 'mer_1',
+    reference: 'LOS-2026-004',
+    productId: 'prod_2',
+    productName: 'Indomie Super Pack Chicken 120g',
+    quantity: 1,
+    unit: 'packs',
+    baseUnitQuantity: 1,
+    unitCostSnapshot: 460,
+    totalCost: 460,
+    reason: 'Damaged',
+    businessDate: bDate(daysAgo(2)),
+    recordedAt: daysAgo(2),
+    entryType: 'Live',
+    recordedBy: 'Chinedu Eze',
+    notes: 'Torn wrapper during shelf restocking.',
+    recordStatus: 'Confirmed',
+    syncState: 'Synced',
+    idempotencyKey: 'seed_loss_1',
+  },
+];
+
+export const INITIAL_UNALLOCATED_SALES: UnallocatedSaleRecord[] = [];
+
+export const INITIAL_SUPPLIER_DISCREPANCIES: SupplierDiscrepancy[] = [
+  {
+    id: 'disc_1',
+    merchantId: 'mer_1',
+    purchaseId: 'pur_2',
+    purchaseReference: 'RCV-2026-040',
+    supplierId: 'sup_1',
+    supplierName: 'Alaba Wholesale Distributors',
+    productId: 'prod_1',
+    productName: 'Indomie Instant Noodles Chicken 70g',
+    unit: 'cartons',
+    shortQuantity: 1,
+    damagedQuantity: 0,
+    valueNaira: 11800,
+    outcome: 'Partially received',
+    resolution: 'Supplier will deliver later',
+    resolutionNote: '1 carton backordered until next Tuesday van delivery.',
+    recordedBy: 'Adebayo Ogunleye',
+    recordedAt: daysAgo(2),
+  },
+];
+
+export const INITIAL_SUPPLIER_RETURNS: SupplierReturnRecord[] = [];
+
+export const INITIAL_CLOSEOUTS: DailyCloseoutRecord[] = [
+  {
+    id: 'cls_yesterday',
+    merchantId: 'mer_1',
+    businessDate: bDate(daysAgo(1)),
+    status: 'Closed',
+    steps: [
+      { stepNumber: 1, key: 'review_sales', title: 'Review recorded sales', status: 'Completed', attentionCount: 0 },
+      { stepNumber: 2, key: 'catch_up', title: 'Add missed / unrecorded sales', status: 'Completed', attentionCount: 0 },
+      { stepNumber: 3, key: 'credit_sales', title: 'Confirm credit sales & repayments', status: 'Completed', attentionCount: 0 },
+      { stepNumber: 4, key: 'expenses', title: 'Confirm operating expenses', status: 'Completed', attentionCount: 0 },
+      { stepNumber: 5, key: 'purchases', title: 'Check received goods & invoices', status: 'Completed', attentionCount: 0 },
+      { stepNumber: 6, key: 'losses', title: 'Record stock losses & damage', status: 'Completed', attentionCount: 0 },
+      { stepNumber: 7, key: 'cash_drawer', title: 'Count cash drawer & transfers', status: 'Completed', attentionCount: 0 },
+      { stepNumber: 8, key: 'stock_spot_check', title: 'High-priority stock check', status: 'Completed', attentionCount: 0 },
+      { stepNumber: 9, key: 'sync_queue', title: 'Check sync queue', status: 'Completed', attentionCount: 0 },
+      { stepNumber: 10, key: 'summary', title: 'Daily summary & lock', status: 'Completed', attentionCount: 0 },
+    ],
+    unresolvedItems: [],
+    closedWithUnresolvedAck: false,
+    closedBy: 'Adebayo Ogunleye',
+    closedAt: daysAgo(1),
+    updatedAt: daysAgo(1),
+  },
+];
+
+export const INITIAL_DAILY_SUMMARIES: DailySummarySnapshot[] = [
+  {
+    id: 'sum_yesterday',
+    merchantId: 'mer_1',
+    businessDate: bDate(daysAgo(1)),
+    preparedAt: daysAgo(1),
+    closedStatus: 'Closed',
+    closedBy: 'Adebayo Ogunleye',
+    supportingRecordIds: ['sale_4', 'exp_2'],
+    amendedAfterClose: false,
+  },
+];
+

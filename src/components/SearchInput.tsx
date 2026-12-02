@@ -1,9 +1,9 @@
-import React from 'react';
+import React, { useId } from 'react';
 import { Search, X } from 'lucide-react';
 
 export interface SearchInputProps {
-  id: string;
-  label: string;
+  id?: string;
+  label?: string;
   value: string;
   onChange: (value: string) => void;
   placeholder?: string;
@@ -12,15 +12,17 @@ export interface SearchInputProps {
 
 export function SearchInput({
   id,
-  label,
+  label = 'Search',
   value,
   onChange,
   placeholder = 'Search...',
   className = '',
 }: SearchInputProps) {
+  const autoId = useId();
+  const inputId = id ?? autoId;
   return (
     <div className={`relative flex items-center ${className}`}>
-      <label htmlFor={id} className="sr-only">
+      <label htmlFor={inputId} className="sr-only">
         {label}
       </label>
       <Search
@@ -28,7 +30,7 @@ export function SearchInput({
         aria-hidden="true"
       />
       <input
-        id={id}
+        id={inputId}
         type="search"
         value={value}
         onChange={(e) => onChange(e.target.value)}

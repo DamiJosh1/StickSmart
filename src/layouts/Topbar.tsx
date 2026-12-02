@@ -6,6 +6,7 @@ import {
   LogOut,
   Menu,
   RefreshCw,
+  Search,
   Settings,
   User,
   Wifi,
@@ -13,11 +14,13 @@ import {
 } from 'lucide-react';
 import { BrandWordmark } from '../components/BrandWordmark';
 import { IconButton } from '../components/IconButton';
+import { QuickStockLookupModal } from '../components/QuickStockLookupModal';
 import { ConnectionStatusIndicator } from '../components/StatusIndicator';
 import { useAppStore } from '../hooks/useAppStore';
 import { ROUTE_TITLES, ROUTES } from '../routes/routes';
 import { authService } from '../services/authService';
 import { setStoreState } from '../services/dataStore';
+import { getComputedNotifications } from '../services/notificationService';
 import { settingsService } from '../services/settingsService';
 import { formatRelativeDate } from '../utils/formatters';
 import { useToast } from '../app/ToastContext';
@@ -30,19 +33,28 @@ export function Topbar({ onOpenDrawer }: TopbarProps) {
   const location = useLocation();
   const navigate = useNavigate();
   const { showToast } = useToast();
+  const store = useAppStore();
   const {
     user,
     activeMerchant,
-    notifications,
+    activeStore,
+    isDemoMode,
+    can,
     connectionStatus,
     simulateSyncFailure,
     sales,
+    unallocatedSales,
+    customerPayments,
     purchases,
-  } = useAppStore();
+    expenses,
+    refunds,
+    stockLosses,
+  } = store;
 
   const [notifOpen, setNotifOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
   const [syncOpen, setSyncOpen] = useState(false);
+  const [lookupOpen, setLookupOpen] = useState(false);
 
   const notifRef = useRef<HTMLDivElement>(null);
   const accountRef = useRef<HTMLDivElement>(null);
@@ -54,28 +66,39 @@ export function Topbar({ onOpenDrawer }: TopbarProps) {
       if (accountRef.current && !accountRef.current.contains(e.target as Node)) setAccountOpen(false);
       if (syncRef.current && !syncRef.current.contains(e.target as Node)) setSyncOpen(false);
     };
-    const handleEsc = (e: KeyboardEvent) => {
+    const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setNotifOpen(false);
         setAccountOpen(false);
         setSyncOpen(false);
       }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setLookupOpen((v) => !v);
+      }
     };
     document.addEventListener('mousedown', handleOutside);
-    window.addEventListener('keydown', handleEsc);
+    window.addEventListener('keydown', handleKeyDown);
     return () => {
       document.removeEventListener('mousedown', handleOutside);
-      window.removeEventListener('keydown', handleEsc);
+      window.removeEventListener('keydown', handleKeyDown);
     };
   }, []);
 
-  const merchantNotifs = notifications.filter((n) => n.merchantId === activeMerchant.id);
+  const mId = activeMerchant?.id ?? '';
+  const merchantNotifs = mId ? getComputedNotifications(store, mId) : [];
   const unreadNotifs = merchantNotifs.filter((n) => !n.read);
   const hasHighPriority = unreadNotifs.some((n) => n.priority === 'high');
 
-  const pendingCount =
-    sales.filter((s) => s.merchantId === activeMerchant.id && s.syncState !== 'Synced').length +
-    purchases.filter((p) => p.merchantId === activeMerchant.id && p.syncState !== 'Synced').length;
+  const pendingCount = !mId
+    ? 0
+    : sales.filter((s) => s.merchantId === mId && s.syncState !== 'Synced').length +
+      unallocatedSales.filter((u) => u.merchantId === mId && u.syncState !== 'Synced').length +
+      customerPayments.filter((p) => p.merchantId === mId && p.syncState !== 'Synced').length +
+      purchases.filter((p) => p.merchantId === mId && p.syncState !== 'Synced').length +
+      expenses.filter((e) => e.merchantId === mId && e.syncState !== 'Synced').length +
+      refunds.filter((r) => r.merchantId === mId && r.syncState !== 'Synced').length +
+      stockLosses.filter((l) => l.merchantId === mId && l.syncState !== 'Synced').length;
 
   const matchedTitle =
     ROUTE_TITLES[location.pathname] ??
@@ -110,7 +133,7 @@ export function Topbar({ onOpenDrawer }: TopbarProps) {
       showToast({
         variant: 'info',
         title: 'Offline mode enabled',
-        description: 'New sales and stock receipts will queue locally as Pending sync.',
+        description: 'New sales, expenses, and receipts will queue locally as Pending sync.',
       });
     }
   };
@@ -140,13 +163,36 @@ export function Topbar({ onOpenDrawer }: TopbarProps) {
           <span className="truncate font-medium text-[var(--text-primary)]">{matchedTitle}</span>
           <span className="hidden text-[var(--text-tertiary)] sm:inline">/</span>
           <span className="hidden truncate text-[var(--text-secondary)] sm:inline">
-            {activeMerchant.name}
+            {activeMerchant?.name ?? 'StickSmart'}
           </span>
+          {activeStore && (
+            <span className="hidden truncate rounded-[6px] border border-[var(--border)] bg-[var(--app-bg)] px-2 py-0.5 text-[11px] font-medium text-[var(--text-secondary)] lg:inline">
+              {activeStore.name}
+            </span>
+          )}
+          {isDemoMode && (
+            <span className="rounded-[6px] border border-[#E7D8B6] bg-[#FFFDF7] px-2 py-0.5 text-[11px] font-medium text-[var(--warning)]">
+              Sample preview
+            </span>
+          )}
         </div>
       </div>
 
-      {/* Right: connection status, notifications, account menu */}
+      {/* Right: quick lookup, connection status, notifications, account menu */}
       <div className="flex items-center gap-2">
+        <button
+          type="button"
+          onClick={() => setLookupOpen(true)}
+          aria-label="Quick stock lookup (Ctrl+K)"
+          className="inline-flex min-h-[44px] md:min-h-[36px] items-center gap-1.5 rounded-[8px] border border-[var(--border)] bg-[var(--app-bg)] px-2.5 text-[12px] font-medium text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] cursor-pointer"
+        >
+          <Search className="h-3.5 w-3.5 text-[var(--text-secondary)]" aria-hidden="true" />
+          <span className="hidden sm:inline">Quick stock</span>
+          <kbd className="hidden lg:inline rounded border border-[var(--border)] bg-[var(--surface)] px-1 text-[10px] text-[var(--text-tertiary)]">
+            Ctrl+K
+          </kbd>
+        </button>
+
         {/* Connection / Sync Status Control */}
         <div className="relative" ref={syncRef}>
           <button
@@ -348,7 +394,7 @@ export function Topbar({ onOpenDrawer }: TopbarProps) {
                 <User className="h-4 w-4 text-[var(--text-secondary)]" aria-hidden="true" />
                 <span>Profile</span>
               </button>
-              {user?.role === 'Owner' && (
+              {can('business.manage') && (
                 <button
                   type="button"
                   onClick={() => {
@@ -374,6 +420,7 @@ export function Topbar({ onOpenDrawer }: TopbarProps) {
           )}
         </div>
       </div>
+      <QuickStockLookupModal open={lookupOpen} onClose={() => setLookupOpen(false)} />
     </header>
   );
 }

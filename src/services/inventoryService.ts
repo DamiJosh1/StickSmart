@@ -1,5 +1,13 @@
 import { computeQuantityState, getStoreState, setStoreState, simulateDelay } from './dataStore';
-import type { MovementReason, PackagingConversion, Product, StockMovement } from '../types';
+import type {
+  MovementReason,
+  PackagingConversion,
+  PriceHistoryEntry,
+  Product,
+  ProductUnit,
+  StockMovement,
+} from '../types';
+import { toBusinessDate } from '../utils/money';
 
 export interface CreateProductInput {
   name: string;
@@ -9,10 +17,12 @@ export interface CreateProductInput {
   initialQuantity?: number | null;
   lowStockThreshold?: number;
   defaultSellingPrice?: number;
+  currentCost?: number | null;
   aliases?: string[];
   barcode?: string;
   photoUrl?: string;
   packagingConversion?: PackagingConversion | null;
+  additionalUnits?: ProductUnit[];
 }
 
 export interface AdjustStockInput {
@@ -34,16 +44,37 @@ export const inventoryService = {
   },
 
   async createProduct(merchantId: string, input: CreateProductInput): Promise<Product> {
-    await simulateDelay(220);
+    await simulateDelay(200);
+    const state = getStoreState();
+    const merchant = state.merchants.find((m) => m.id === merchantId);
+    const tz = merchant?.timezone || 'Africa/Lagos';
     const now = new Date().toISOString();
+    const recordedBy = state.user?.name ?? 'Merchant';
+
     const initialQty =
       input.initialQuantity !== undefined && input.initialQuantity !== null
         ? input.initialQuantity
         : null;
     const threshold = input.lowStockThreshold ?? 10;
+    const productId = `prod_${Date.now()}`;
+
+    const initialHistory: PriceHistoryEntry[] =
+      input.defaultSellingPrice !== undefined || input.currentCost !== undefined
+        ? [
+            {
+              id: `ph_${Date.now()}`,
+              productId,
+              newPrice: input.defaultSellingPrice ?? 0,
+              newCost: input.currentCost ?? null,
+              effectiveAt: now,
+              changedBy: recordedBy,
+              note: 'Initial product setup',
+            },
+          ]
+        : [];
 
     const newProduct: Product = {
-      id: `prod_${Date.now()}`,
+      id: productId,
       merchantId,
       name: input.name.trim(),
       sku: input.sku?.trim() || undefined,
@@ -52,6 +83,7 @@ export const inventoryService = {
       expectedQuantity: initialQty,
       lowStockThreshold: threshold,
       defaultSellingPrice: input.defaultSellingPrice,
+      currentCost: input.currentCost !== undefined ? input.currentCost : null,
       aliases: input.aliases ?? [],
       barcode: input.barcode?.trim() || undefined,
       photoUrl: input.photoUrl?.trim() || undefined,
@@ -59,6 +91,8 @@ export const inventoryService = {
         input.packagingConversion && input.packagingConversion.confirmedByMerchant
           ? input.packagingConversion
           : null,
+      additionalUnits: input.additionalUnits?.map((u) => ({ ...u, productId })),
+      priceHistory: initialHistory,
       status: {
         confidence: initialQty !== null ? 'Verified' : 'Unknown',
         quantityState: computeQuantityState(initialQty, threshold),
@@ -71,22 +105,69 @@ export const inventoryService = {
       updatedAt: now,
     };
 
+    const openingMovement: StockMovement[] =
+      initialQty !== null
+        ? [
+            {
+              id: `mov_open_${Date.now()}`,
+              merchantId,
+              productId,
+              productName: newProduct.name,
+              change: initialQty,
+              unit: newProduct.baseUnit,
+              reason: 'Opening balance',
+              reference: `OPN-${new Date().getFullYear()}-${String(state.movements.length + 1).padStart(3, '0')}`,
+              sourceType: 'opening_balance',
+              sourceId: productId,
+              notes: 'Opening physical count saved on product creation.',
+              recordedBy,
+              recordedAt: now,
+              businessDate: toBusinessDate(now, tz),
+            },
+          ]
+        : [];
+
     setStoreState((prev) => ({
       ...prev,
       products: [newProduct, ...prev.products],
+      movements: [...openingMovement, ...prev.movements],
     }));
     return newProduct;
   },
 
   async updateProduct(productId: string, input: Partial<CreateProductInput>): Promise<Product> {
-    await simulateDelay(220);
-    const existing = getStoreState().products.find((p) => p.id === productId);
+    await simulateDelay(200);
+    const state = getStoreState();
+    const existing = state.products.find((p) => p.id === productId);
     if (!existing) {
       throw new Error('Product could not be found.');
     }
 
     const now = new Date().toISOString();
+    const recordedBy = state.user?.name ?? 'Merchant';
     const threshold = input.lowStockThreshold ?? existing.lowStockThreshold;
+    const nextPrice =
+      input.defaultSellingPrice !== undefined
+        ? input.defaultSellingPrice
+        : existing.defaultSellingPrice;
+    const nextCost = input.currentCost !== undefined ? input.currentCost : existing.currentCost;
+
+    const priceChanged = nextPrice !== existing.defaultSellingPrice;
+    const costChanged = nextCost !== existing.currentCost;
+    const nextHistory = [...(existing.priceHistory ?? [])];
+    if ((priceChanged || costChanged) && nextPrice !== undefined) {
+      nextHistory.unshift({
+        id: `ph_${Date.now()}`,
+        productId: existing.id,
+        previousPrice: existing.defaultSellingPrice,
+        newPrice: nextPrice,
+        previousCost: existing.currentCost ?? null,
+        newCost: nextCost ?? null,
+        effectiveAt: now,
+        changedBy: recordedBy,
+      });
+    }
+
     const updated: Product = {
       ...existing,
       name: input.name !== undefined ? input.name.trim() : existing.name,
@@ -94,10 +175,8 @@ export const inventoryService = {
       category: input.category !== undefined ? input.category.trim() || undefined : existing.category,
       baseUnit: input.baseUnit !== undefined ? input.baseUnit.trim() : existing.baseUnit,
       lowStockThreshold: threshold,
-      defaultSellingPrice:
-        input.defaultSellingPrice !== undefined
-          ? input.defaultSellingPrice
-          : existing.defaultSellingPrice,
+      defaultSellingPrice: nextPrice,
+      currentCost: nextCost,
       aliases: input.aliases !== undefined ? input.aliases : existing.aliases,
       barcode: input.barcode !== undefined ? input.barcode.trim() || undefined : existing.barcode,
       photoUrl: input.photoUrl !== undefined ? input.photoUrl.trim() || undefined : existing.photoUrl,
@@ -107,6 +186,9 @@ export const inventoryService = {
             ? input.packagingConversion
             : null
           : existing.packagingConversion,
+      additionalUnits:
+        input.additionalUnits !== undefined ? input.additionalUnits : existing.additionalUnits,
+      priceHistory: nextHistory,
       status: {
         ...existing.status,
         quantityState: computeQuantityState(existing.expectedQuantity, threshold),
@@ -122,7 +204,7 @@ export const inventoryService = {
   },
 
   async adjustStock(input: AdjustStockInput): Promise<Product> {
-    await simulateDelay(220);
+    await simulateDelay(200);
     const state = getStoreState();
     const existing = state.products.find((p) => p.id === input.productId);
     if (!existing) {

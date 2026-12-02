@@ -1,0 +1,714 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private user account and onboarding progress document stored at /users/{uid}. Never stores roles or business records.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID matching the document ID.",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "Lowercase normalized account email.",
+          "maxLength": 254
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Full display name for the user.",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "phone": {
+          "type": "string",
+          "description": "Optional contact phone number.",
+          "maxLength": 32
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "deactivated", "pending_deletion"],
+          "description": "Lifecycle status of the user account."
+        },
+        "emailVerified": {
+          "type": "boolean",
+          "description": "Whether email ownership has been verified."
+        },
+        "activeMerchantId": {
+          "type": "string",
+          "description": "Currently selected merchant workspace ID or empty when none exists.",
+          "pattern": "^[a-zA-Z0-9_\\-]*$",
+          "maxLength": 128
+        },
+        "onboarding": {
+          "type": "object",
+          "description": "Business setup progress state and saved draft fields."
+        },
+        "locale": {
+          "type": "string",
+          "description": "BCP-47 locale preference.",
+          "maxLength": 16
+        },
+        "timezone": {
+          "type": "string",
+          "description": "IANA timezone preference.",
+          "maxLength": 64
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last-updated timestamp."
+        },
+        "lastLoginAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last sign-in timestamp."
+        }
+      },
+      "required": [
+        "uid",
+        "email",
+        "displayName",
+        "status",
+        "emailVerified",
+        "onboarding",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Merchant": {
+      "title": "Merchant",
+      "description": "Business tenant root document stored at /merchants/{merchantId}.",
+      "type": "object",
+      "properties": {
+        "merchantId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "businessName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "businessNameNormalized": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "category": {
+          "type": "string",
+          "enum": ["retail", "wholesale", "pharmacy", "restaurant", "other"]
+        },
+        "currency": {
+          "type": "string",
+          "pattern": "^[A-Z]{3}$",
+          "minLength": 3,
+          "maxLength": 3
+        },
+        "currencyMinorUnits": {
+          "type": "integer"
+        },
+        "country": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "timezone": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 64
+        },
+        "operatingMode": {
+          "type": "string",
+          "enum": ["simple_shop", "growing_business", "advanced_retail"]
+        },
+        "contact": {
+          "type": "object"
+        },
+        "ownerUid": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "suspended", "archived"]
+        },
+        "onboardingComplete": {
+          "type": "boolean"
+        },
+        "primaryStoreId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "maxLength": 128
+        },
+        "counters": {
+          "type": "object"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "schemaVersion": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "merchantId",
+        "businessName",
+        "businessNameNormalized",
+        "category",
+        "currency",
+        "currencyMinorUnits",
+        "country",
+        "timezone",
+        "ownerUid",
+        "status",
+        "onboardingComplete",
+        "counters",
+        "createdAt",
+        "updatedAt",
+        "schemaVersion"
+      ]
+    },
+    "Store": {
+      "title": "Store",
+      "description": "Physical store or branch subcollection document stored at /merchants/{merchantId}/stores/{storeId}.",
+      "type": "object",
+      "properties": {
+        "storeId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "merchantId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "name": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100
+        },
+        "nameNormalized": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100
+        },
+        "code": {
+          "type": "string",
+          "maxLength": 24
+        },
+        "address": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "phone": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "isPrimary": {
+          "type": "boolean"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "archived"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "createdByUid": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "updatedByUid": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "minLength": 1,
+          "maxLength": 128
+        }
+      },
+      "required": [
+        "storeId",
+        "merchantId",
+        "name",
+        "nameNormalized",
+        "isPrimary",
+        "status",
+        "createdAt",
+        "updatedAt",
+        "createdByUid",
+        "updatedByUid"
+      ]
+    },
+    "CustomRole": {
+      "title": "CustomRole",
+      "description": "Merchant-defined role template stored at /merchants/{merchantId}/roles/{roleId}.",
+      "type": "object",
+      "properties": {
+        "roleId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "merchantId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "name": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 60
+        },
+        "basedOn": {
+          "type": "string",
+          "enum": ["administrator", "manager", "cashier", "inventory_staff"]
+        },
+        "permissions": {
+          "type": "array"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "archived"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "createdByUid": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "minLength": 1,
+          "maxLength": 128
+        }
+      },
+      "required": [
+        "roleId",
+        "merchantId",
+        "name",
+        "basedOn",
+        "permissions",
+        "status",
+        "createdAt",
+        "createdByUid"
+      ]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Append-only immutable security and structural audit record at /merchants/{merchantId}/audit_logs/{logId}.",
+      "type": "object",
+      "properties": {
+        "logId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "merchantId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "storeId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]*$",
+          "maxLength": 128
+        },
+        "actorUid": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "actorRoleId": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "action": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "target": {
+          "type": "object"
+        },
+        "summary": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 280
+        },
+        "changes": {
+          "type": "object"
+        },
+        "source": {
+          "type": "string",
+          "enum": ["web", "server", "function", "migration"]
+        },
+        "requestId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "logId",
+        "merchantId",
+        "actorUid",
+        "actorRoleId",
+        "action",
+        "target",
+        "summary",
+        "source",
+        "requestId",
+        "createdAt"
+      ]
+    },
+    "Membership": {
+      "title": "Membership",
+      "description": "Deterministic tenant RBAC binding stored at /memberships/{merchantId}_{uid}.",
+      "type": "object",
+      "properties": {
+        "membershipId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "minLength": 3,
+          "maxLength": 260
+        },
+        "merchantId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "uid": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "roleId": {
+          "type": "string",
+          "enum": ["owner", "administrator", "manager", "cashier", "inventory_staff", "custom"]
+        },
+        "permissions": {
+          "type": "array"
+        },
+        "permissionOverrides": {
+          "type": "object"
+        },
+        "storeAccess": {
+          "type": "string",
+          "enum": ["all", "selected"]
+        },
+        "storeIds": {
+          "type": "array"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "suspended", "removed"]
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 254
+        },
+        "invitedByUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "invitationId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "maxLength": 128
+        },
+        "joinedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedByUid": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "minLength": 1,
+          "maxLength": 128
+        }
+      },
+      "required": [
+        "membershipId",
+        "merchantId",
+        "uid",
+        "roleId",
+        "permissions",
+        "storeAccess",
+        "storeIds",
+        "status",
+        "displayName",
+        "email",
+        "createdAt",
+        "updatedAt",
+        "updatedByUid"
+      ]
+    },
+    "Invitation": {
+      "title": "Invitation",
+      "description": "Staff onboarding invitation stored at /invitations/{invitationId}. Stores SHA-256 tokenHash only.",
+      "type": "object",
+      "properties": {
+        "invitationId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "merchantId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "merchantName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 254
+        },
+        "roleId": {
+          "type": "string",
+          "enum": ["administrator", "manager", "cashier", "inventory_staff"]
+        },
+        "storeAccess": {
+          "type": "string",
+          "enum": ["all", "selected"]
+        },
+        "storeIds": {
+          "type": "array"
+        },
+        "tokenHash": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$",
+          "minLength": 64,
+          "maxLength": 64
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "accepted", "revoked", "expired"]
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "expiresAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "invitedByUid": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "acceptedByUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "acceptedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "invitationId",
+        "merchantId",
+        "merchantName",
+        "email",
+        "roleId",
+        "storeAccess",
+        "storeIds",
+        "tokenHash",
+        "status",
+        "expiresAt",
+        "invitedByUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "IdempotencyKey": {
+      "title": "IdempotencyKey",
+      "description": "Deduplication record stored at /idempotency_keys/{keyId}.",
+      "type": "object",
+      "properties": {
+        "keyId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "minLength": 3,
+          "maxLength": 256
+        },
+        "scope": {
+          "type": "string",
+          "enum": ["onboarding", "store", "invitation", "membership", "account"]
+        },
+        "uid": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "clientRequestId": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 128
+        },
+        "status": {
+          "type": "string",
+          "enum": ["completed", "in_progress"]
+        },
+        "result": {
+          "type": "object"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "expiresAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "keyId",
+        "scope",
+        "uid",
+        "clientRequestId",
+        "status",
+        "result",
+        "createdAt",
+        "expiresAt"
+      ]
+    },
+    "AppSetting": {
+      "title": "AppSetting",
+      "description": "Global application limits and feature configuration stored at /app_settings/{settingId}.",
+      "type": "object",
+      "properties": {
+        "settingId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "maxLength": 64
+        },
+        "limits": {
+          "type": "object"
+        },
+        "features": {
+          "type": "object"
+        },
+        "systemRoles": {
+          "type": "object"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["settingId", "limits", "features", "systemRoles", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{uid}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "User account metadata, verified email mirror, and onboarding draft state."
+    },
+    "/merchants/{merchantId}": {
+      "schema": { "$ref": "#/entities/Merchant" },
+      "description": "Tenant root document representing a business workspace."
+    },
+    "/merchants/{merchantId}/stores/{storeId}": {
+      "schema": { "$ref": "#/entities/Store" },
+      "description": "Physical store or branch belonging to a merchant."
+    },
+    "/merchants/{merchantId}/roles/{roleId}": {
+      "schema": { "$ref": "#/entities/CustomRole" },
+      "description": "Custom roles scoped to a merchant."
+    },
+    "/merchants/{merchantId}/audit_logs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Immutable append-only audit log of sensitive merchant operations."
+    },
+    "/memberships/{membershipId}": {
+      "schema": { "$ref": "#/entities/Membership" },
+      "description": "Deterministic {merchantId}_{uid} RBAC binding and store access policy."
+    },
+    "/invitations/{invitationId}": {
+      "schema": { "$ref": "#/entities/Invitation" },
+      "description": "Pending and historical staff invitations with SHA-256 token hashes."
+    },
+    "/idempotency_keys/{keyId}": {
+      "schema": { "$ref": "#/entities/IdempotencyKey" },
+      "description": "Idempotency keys preventing duplicate onboarding or mutation writes."
+    },
+    "/app_settings/{settingId}": {
+      "schema": { "$ref": "#/entities/AppSetting" },
+      "description": "Read-only signed-in platform defaults and role matrix."
+    }
+  }
+}

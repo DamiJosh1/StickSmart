@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { Eye, EyeOff } from 'lucide-react';
 import { AuthLayout } from '../../layouts/AuthLayout';
 import { Input } from '../../components/Input';
@@ -11,7 +11,10 @@ import { useToast } from '../../app/ToastContext';
 
 export function ResetPasswordPage() {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const { showToast } = useToast();
+  const oobCode = searchParams.get('oobCode')?.trim() || '';
+
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -21,8 +24,8 @@ export function ResetPasswordPage() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
-    if (password.length < 6) {
-      setError('New password must be at least 6 characters.');
+    if (password.length < 8) {
+      setError('New password must be at least 8 characters.');
       return;
     }
     if (password !== confirm) {
@@ -32,7 +35,11 @@ export function ResetPasswordPage() {
 
     setLoading(true);
     try {
-      await authService.resetPassword(password);
+      if (oobCode) {
+        await authService.resetPasswordWithCode(oobCode, password);
+      } else {
+        await authService.resetPassword(password);
+      }
       showToast({
         variant: 'success',
         title: 'Password updated',
@@ -49,7 +56,7 @@ export function ResetPasswordPage() {
   return (
     <AuthLayout
       heading="Choose a new password"
-      helperCopy="Set a new password of at least 6 characters for your StickSmart account."
+      helperCopy="Set a new password of at least 8 characters for your StickSmart account."
     >
       <form onSubmit={handleSubmit} noValidate className="flex flex-col gap-4">
         {error && (

@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
+  AlertTriangle,
   ClipboardCheck,
   Edit3,
   Package,
@@ -8,30 +9,30 @@ import {
   SlidersHorizontal,
   Truck,
 } from 'lucide-react';
-import { PageHeader } from '../../components/PageHeader';
+import { useToast } from '../../app/ToastContext';
+import { Badge } from '../../components/Badge';
 import { Button } from '../../components/Button';
 import { Card } from '../../components/Card';
-import { Badge } from '../../components/Badge';
-import { Modal } from '../../components/Modal';
 import { Input } from '../../components/Input';
+import { Modal } from '../../components/Modal';
+import { PageHeader } from '../../components/PageHeader';
 import { Select } from '../../components/Select';
-import { Textarea } from '../../components/Textarea';
 import {
   StockConfidenceIndicator,
   StockQuantityIndicator,
 } from '../../components/StatusIndicator';
+import { Textarea } from '../../components/Textarea';
 import { useAppStore } from '../../hooks/useAppStore';
 import { buildInventoryEditRoute, ROUTES } from '../../routes/routes';
 import { inventoryService } from '../../services/inventoryService';
-import { formatCurrency, formatDateTime, formatQuantity } from '../../utils/formatters';
-import { useToast } from '../../app/ToastContext';
 import type { MovementReason } from '../../types';
+import { formatCurrency, formatDateTime, formatQuantity } from '../../utils/formatters';
 
 export function ProductDetailPage() {
   const { productId } = useParams<{ productId: string }>();
   const navigate = useNavigate();
   const { showToast } = useToast();
-  const { products, movements, activeMerchant } = useAppStore();
+  const { products, movements, activeMerchant, user } = useAppStore();
 
   const product = products.find((p) => p.id === productId);
   const productMovements = useMemo(
@@ -121,6 +122,24 @@ export function ProductDetailPage() {
         }
       />
 
+      {/* Alert Honesty Notice */}
+      {product.status.confidence !== 'Verified' && (
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-[8px] border border-[#E7D8B6] bg-[#FFFDF7] px-4 py-2.5 text-[12px]">
+          <span className="text-[var(--text-primary)]">
+            {product.status.confidence === 'Unknown'
+              ? 'Count this product to enable reliable stock alerts — quantity is currently Unknown.'
+              : 'Low-stock alerts on this product rely on an Estimated count until physically verified.'}
+          </span>
+          <Button
+            size="sm"
+            variant="secondary"
+            onClick={() => navigate(ROUTES.STOCKTAKE_NEW, { state: { focusProductId: product.id } })}
+          >
+            Count product
+          </Button>
+        </div>
+      )}
+
       {/* Action bar */}
       <div className="mb-6 flex flex-wrap items-center gap-2.5">
         <Button
@@ -140,6 +159,16 @@ export function ProductDetailPage() {
           }
         >
           Receive stock
+        </Button>
+        <Button
+          variant="secondary"
+          size="sm"
+          leftIcon={<AlertTriangle className="h-4 w-4" />}
+          onClick={() =>
+            navigate(ROUTES.STOCK_LOSSES, { state: { preselectProductId: product.id } })
+          }
+        >
+          Record stock loss
         </Button>
         <Button
           variant="secondary"
@@ -170,6 +199,11 @@ export function ProductDetailPage() {
           <p className="mt-1.5 text-[24px] leading-[32px] font-semibold text-[var(--text-primary)] tabular-nums">
             {formatQuantity(product.expectedQuantity, product.baseUnit)}
           </p>
+          {Boolean(product.quarantineQuantity && product.quarantineQuantity > 0) && (
+            <p className="mt-1 text-[12px] font-medium text-[var(--warning)]">
+              +{product.quarantineQuantity} {product.baseUnit} in quarantine (damaged / awaiting inspection)
+            </p>
+          )}
           <p className="mt-1 text-[12px] leading-[17px] text-[var(--text-secondary)]">
             {product.status.confidenceReason}
           </p>
@@ -189,15 +223,22 @@ export function ProductDetailPage() {
 
         <Card padding="sm">
           <p className="text-[12px] font-medium text-[var(--text-secondary)]">
-            Threshold & selling price
+            Price, cost & threshold
           </p>
           <p className="mt-1.5 text-[16px] leading-[24px] font-semibold text-[var(--text-primary)] tabular-nums">
+            Sell:{' '}
             {product.defaultSellingPrice !== undefined
-              ? `${formatCurrency(product.defaultSellingPrice, activeMerchant.currency)} / ${
-                  product.baseUnit
-                }`
-              : 'No default price set'}
+              ? `${formatCurrency(product.defaultSellingPrice, activeMerchant.currency)} / ${product.baseUnit}`
+              : 'Not set'}
           </p>
+          {user?.role !== 'Staff' && (
+            <p className="mt-0.5 text-[13px] text-[var(--text-secondary)] tabular-nums">
+              Cost:{' '}
+              {product.currentCost != null
+                ? `${formatCurrency(product.currentCost, activeMerchant.currency)} / ${product.baseUnit}`
+                : 'Cost unknown'}
+            </p>
+          )}
           <p className="mt-1 text-[12px] text-[var(--text-secondary)] tabular-nums">
             Low-stock alert at {product.lowStockThreshold} {product.baseUnit}
           </p>
@@ -205,7 +246,6 @@ export function ProductDetailPage() {
       </div>
 
       <div className="grid grid-cols-1 gap-6 min-[1200px]:grid-cols-12">
-        {/* Product details & packaging */}
         <div className="flex flex-col gap-6 min-[1200px]:col-span-5">
           <Card>
             <div className="mb-4 flex items-center gap-3">
@@ -257,25 +297,50 @@ export function ProductDetailPage() {
             <p className="mt-1 text-[12px] text-[var(--text-secondary)]">
               Pack conversions are only applied after explicit merchant confirmation.
             </p>
-            <div className="mt-4 rounded-[8px] border border-[var(--border)] bg-[var(--app-bg)] p-3.5 text-[13px]">
+            <div className="mt-4 space-y-2 rounded-[8px] border border-[var(--border)] bg-[var(--app-bg)] p-3.5 text-[13px]">
               <p className="text-[var(--text-primary)]">
                 Base unit: <span className="font-semibold">{product.baseUnit}</span>
               </p>
-              {product.packagingConversion?.confirmedByMerchant ? (
-                <p className="mt-1.5 text-[var(--text-secondary)] tabular-nums">
-                  Confirmed conversion:{' '}
-                  <span className="font-medium text-[var(--text-primary)]">
-                    1 {product.packagingConversion.unitName} ={' '}
-                    {product.packagingConversion.quantityInBaseUnit} {product.baseUnit}
-                  </span>
-                </p>
-              ) : (
-                <p className="mt-1.5 text-[var(--text-secondary)]">
-                  No bulk packaging conversion configured.
+              {product.packagingConversion?.confirmedByMerchant && (
+                <p className="text-[var(--text-secondary)] tabular-nums">
+                  1 {product.packagingConversion.unitName} ={' '}
+                  {product.packagingConversion.quantityInBaseUnit} {product.baseUnit}
                 </p>
               )}
+              {product.additionalUnits?.map((au) => (
+                <p key={au.id} className="text-[var(--text-secondary)] tabular-nums">
+                  1 {au.unit} = {au.conversionToBase} {product.baseUnit}
+                </p>
+              ))}
+              {!product.packagingConversion?.confirmedByMerchant &&
+                (!product.additionalUnits || product.additionalUnits.length === 0) && (
+                  <p className="text-[var(--text-secondary)]">
+                    No bulk packaging conversion configured.
+                  </p>
+                )}
             </div>
           </Card>
+
+          {user?.role !== 'Staff' && product.priceHistory && product.priceHistory.length > 0 && (
+            <Card>
+              <h2 className="text-[15px] font-semibold text-[var(--text-primary)]">
+                Price & cost history
+              </h2>
+              <ul className="mt-3 divide-y divide-[var(--border-subtle)] text-[12px]">
+                {product.priceHistory.map((ph) => (
+                  <li key={ph.id} className="py-2">
+                    <p className="font-medium text-[var(--text-primary)] tabular-nums">
+                      Sell: ₦{ph.newPrice.toLocaleString()}
+                      {ph.newCost != null ? ` • Cost: ₦${ph.newCost.toLocaleString()}` : ''}
+                    </p>
+                    <p className="text-[var(--text-tertiary)]">
+                      {formatDateTime(ph.effectiveAt)} • By {ph.changedBy}
+                    </p>
+                  </li>
+                ))}
+              </ul>
+            </Card>
+          )}
         </div>
 
         {/* Recent stock movements */}

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   ArrowLeftRight,
   CheckCircle2,
@@ -14,21 +14,30 @@ import { Input } from '../../components/Input';
 import { Button } from '../../components/Button';
 import { IconButton } from '../../components/IconButton';
 import { authService } from '../../services/authService';
-import { DEMO_AUTH_USER } from '../../services/dataStore';
 import { ROUTES } from '../../routes/routes';
 
 export function LoginPage() {
   const navigate = useNavigate();
   const location = useLocation();
-  const from = (location.state as { from?: string } | null)?.from ?? ROUTES.DASHBOARD;
+  const [searchParams] = useSearchParams();
+  const redirectParam = searchParams.get('redirect');
+  const from =
+    (location.state as { from?: string } | null)?.from ?? redirectParam ?? ROUTES.DASHBOARD;
 
-  const [email, setEmail] = useState(DEMO_AUTH_USER.email);
-  const [password, setPassword] = useState('sticksmart123');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [rememberMe, setRememberMe] = useState(true);
   const [showPassword, setShowPassword] = useState(false);
   const [emailError, setEmailError] = useState('');
   const [passwordError, setPasswordError] = useState('');
   const [formError, setFormError] = useState('');
   const [loading, setLoading] = useState(false);
+  const [googleLoading, setGoogleLoading] = useState(false);
+  const [demoLoading, setDemoLoading] = useState(false);
+
+  const registerHref = redirectParam
+    ? `${ROUTES.REGISTER}?redirect=${encodeURIComponent(redirectParam)}`
+    : ROUTES.REGISTER;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -49,12 +58,36 @@ export function LoginPage() {
 
     setLoading(true);
     try {
-      await authService.login(email, password);
+      await authService.login(email, password, rememberMe);
       navigate(from, { replace: true });
     } catch (err) {
       setFormError(err instanceof Error ? err.message : 'Unable to sign in right now.');
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleGoogleSignIn = async () => {
+    setFormError('');
+    setGoogleLoading(true);
+    try {
+      await authService.loginWithGoogle(rememberMe);
+      navigate(from, { replace: true });
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : 'Unable to sign in with Google right now.');
+    } finally {
+      setGoogleLoading(false);
+    }
+  };
+
+  const handleEnterDemo = async () => {
+    setFormError('');
+    setDemoLoading(true);
+    try {
+      await authService.enterDemoSandbox();
+      navigate(ROUTES.DASHBOARD, { replace: true });
+    } finally {
+      setDemoLoading(false);
     }
   };
 
@@ -119,7 +152,7 @@ export function LoginPage() {
 
       <div className="mt-6 flex items-center gap-2.5 rounded-[8px] border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2.5 text-[12px] text-[var(--text-secondary)]">
         <ShieldCheck className="h-4 w-4 shrink-0 text-[var(--accent)]" aria-hidden="true" />
-        <span>Offline-capable counter entry with explicit sync visibility.</span>
+        <span>Isolated multi-store tenant security with verified email access.</span>
       </div>
     </>
   );
@@ -142,14 +175,14 @@ export function LoginPage() {
           Sign in
         </span>
         <Link
-          to={ROUTES.REGISTER}
+          to={registerHref}
           className="flex min-h-[36px] items-center justify-center rounded-[6px] text-[13px] font-medium text-[var(--text-secondary)] transition-colors hover:text-[var(--text-primary)]"
         >
           Create account
         </Link>
       </nav>
 
-      <form onSubmit={handleSubmit} noValidate className="flex flex-col gap-4">
+      <div className="flex flex-col gap-4">
         {formError && (
           <div
             role="alert"
@@ -159,80 +192,99 @@ export function LoginPage() {
           </div>
         )}
 
-        <Input
-          label="Work email"
-          type="email"
-          value={email}
-          onChange={(e) => {
-            setEmail(e.target.value);
-            if (emailError) setEmailError('');
-          }}
-          error={emailError}
-          placeholder="you@yourshop.ng"
-          autoComplete="email"
-          required
-        />
-
-        <Input
-          label="Password"
-          type={showPassword ? 'text' : 'password'}
-          value={password}
-          onChange={(e) => {
-            setPassword(e.target.value);
-            if (passwordError) setPasswordError('');
-          }}
-          error={passwordError}
-          autoComplete="current-password"
-          required
-          rightAdornment={
-            <IconButton
-              label={showPassword ? 'Hide password' : 'Show password'}
-              variant="subtle"
-              onClick={() => setShowPassword((v) => !v)}
-            >
-              {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-            </IconButton>
-          }
-        />
-
-        <div className="flex items-center justify-between gap-2 text-[13px]">
-          <span className="inline-flex items-center gap-1.5 text-[12px] text-[var(--text-tertiary)]">
-            <Lock className="h-3.5 w-3.5" aria-hidden="true" />
-            Role-based access enabled
-          </span>
-          <Link
-            to={ROUTES.FORGOT_PASSWORD}
-            className="font-medium text-[var(--accent)] hover:underline"
-          >
-            Forgot password?
-          </Link>
-        </div>
-
-        <Button type="submit" variant="primary" loading={loading} className="mt-1 min-h-[44px] w-full">
-          Sign in to workspace
+        <Button
+          type="button"
+          variant="secondary"
+          loading={googleLoading}
+          onClick={handleGoogleSignIn}
+          className="min-h-[44px] w-full"
+        >
+          Continue with Google
         </Button>
 
-        <div className="mt-1 flex flex-wrap items-center justify-between gap-2 rounded-[8px] border border-[var(--border)] bg-[var(--app-bg)] px-3.5 py-2.5 text-[12px] leading-[18px] text-[var(--text-secondary)]">
-          <span>
-            Demo merchant: <span className="font-medium text-[var(--text-primary)]">{DEMO_AUTH_USER.email}</span>
+        <div className="relative flex items-center py-0.5">
+          <div className="flex-grow border-t border-[var(--border-subtle)]" />
+          <span className="mx-3 shrink text-[11px] font-medium tracking-[0.04em] uppercase text-[var(--text-tertiary)]">
+            or sign in with email
           </span>
-          {(email !== DEMO_AUTH_USER.email || password !== 'sticksmart123') && (
-            <button
-              type="button"
-              onClick={() => {
-                setEmail(DEMO_AUTH_USER.email);
-                setPassword('sticksmart123');
-                setEmailError('');
-                setPasswordError('');
-                setFormError('');
-              }}
-              className="font-medium text-[var(--accent)] hover:underline cursor-pointer"
-            >
-              Use demo credentials
-            </button>
-          )}
+          <div className="flex-grow border-t border-[var(--border-subtle)]" />
         </div>
-      </form>
+
+        <form onSubmit={handleSubmit} noValidate className="flex flex-col gap-4">
+          <Input
+            label="Work email"
+            type="email"
+            value={email}
+            onChange={(e) => {
+              setEmail(e.target.value);
+              if (emailError) setEmailError('');
+            }}
+            error={emailError}
+            placeholder="you@yourshop.ng"
+            autoComplete="email"
+            required
+          />
+
+          <Input
+            label="Password"
+            type={showPassword ? 'text' : 'password'}
+            value={password}
+            onChange={(e) => {
+              setPassword(e.target.value);
+              if (passwordError) setPasswordError('');
+            }}
+            error={passwordError}
+            autoComplete="current-password"
+            required
+            rightAdornment={
+              <IconButton
+                label={showPassword ? 'Hide password' : 'Show password'}
+                variant="subtle"
+                onClick={() => setShowPassword((v) => !v)}
+              >
+                {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+              </IconButton>
+            }
+          />
+
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[13px]">
+            <label className="inline-flex items-center gap-2 text-[12px] text-[var(--text-secondary)] cursor-pointer">
+              <input
+                type="checkbox"
+                checked={rememberMe}
+                onChange={(e) => setRememberMe(e.target.checked)}
+                className="h-4 w-4 accent-[var(--accent)]"
+              />
+              <span>Keep me signed in</span>
+            </label>
+            <Link
+              to={ROUTES.FORGOT_PASSWORD}
+              className="font-medium text-[var(--accent)] hover:underline"
+            >
+              Forgot password?
+            </Link>
+          </div>
+
+          <Button type="submit" variant="primary" loading={loading} className="mt-1 min-h-[44px] w-full">
+            Sign in to workspace
+          </Button>
+        </form>
+
+        <div className="mt-1 flex flex-wrap items-center justify-between gap-2 rounded-[8px] border border-[var(--border)] bg-[var(--app-bg)] px-3.5 py-2.5 text-[12px] leading-[18px] text-[var(--text-secondary)]">
+          <span className="inline-flex items-center gap-1.5">
+            <Lock className="h-3.5 w-3.5 text-[var(--text-tertiary)]" aria-hidden="true" />
+            Want to explore without creating an account?
+          </span>
+          <button
+            type="button"
+            disabled={demoLoading}
+            onClick={handleEnterDemo}
+            className="font-medium text-[var(--accent)] hover:underline cursor-pointer disabled:opacity-60"
+          >
+            {demoLoading ? 'Opening...' : 'Preview sample shop'}
+          </button>
+        </div>
+      </div>
     </AuthLayout>
   );
 }

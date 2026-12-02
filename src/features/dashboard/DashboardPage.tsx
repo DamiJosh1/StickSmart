@@ -1,38 +1,60 @@
 import React, { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
+  AlertTriangle,
   ArrowLeftRight,
   BarChart3,
   CheckCircle2,
+  Clock,
   MessageSquareText,
   Plus,
+  Receipt,
   ShoppingBag,
   Table2,
   Truck,
 } from 'lucide-react';
-import { PageHeader } from '../../components/PageHeader';
+import { Badge } from '../../components/Badge';
 import { Button } from '../../components/Button';
 import { Card } from '../../components/Card';
-import { Badge } from '../../components/Badge';
+import { DailyBusinessCalculator } from '../../components/DailyBusinessCalculator';
 import { KpiCard } from '../../components/KpiCard';
+import { PageHeader } from '../../components/PageHeader';
 import {
   StockConfidenceIndicator,
   StockQuantityIndicator,
 } from '../../components/StatusIndicator';
 import { useAppStore } from '../../hooks/useAppStore';
 import { buildInventoryDetailRoute, ROUTES } from '../../routes/routes';
+import { buildMerchantTimeline } from '../../services/timelineService';
 import {
   formatCurrency,
   formatDate,
+  formatDateTime,
   formatQuantity,
   formatRelativeDate,
 } from '../../utils/formatters';
+import { formatKobo } from '../../utils/money';
 
 type DateRangeOption = 'today' | '7d' | '30d';
 
 export function DashboardPage() {
   const navigate = useNavigate();
-  const { activeMerchant, products, sales, purchases, movements } = useAppStore();
+  const {
+    activeMerchant,
+    products,
+    sales,
+    purchases,
+    movements,
+    expenses,
+    stockLosses,
+    customerPayments,
+    refunds,
+    unallocatedSales,
+    stocktakes,
+    reconciliations,
+    closeouts,
+  } = useAppStore();
+
   const [dateRange, setDateRange] = useState<DateRangeOption>('7d');
   const [trendView, setTrendView] = useState<'chart' | 'table'>('chart');
 
@@ -62,6 +84,23 @@ export function DashboardPage() {
     [movements, activeMerchant.id]
   );
 
+  const timelinePreview = useMemo(
+    () => buildMerchantTimeline(activeMerchant.id).slice(0, 8),
+    [
+      activeMerchant.id,
+      sales,
+      unallocatedSales,
+      customerPayments,
+      purchases,
+      expenses,
+      refunds,
+      stockLosses,
+      stocktakes,
+      reconciliations,
+      closeouts,
+    ]
+  );
+
   const rangeMs =
     dateRange === 'today'
       ? 24 * 3600 * 1000
@@ -71,13 +110,10 @@ export function DashboardPage() {
 
   const rangeSales = useMemo(() => {
     const cutoff = Date.now() - rangeMs;
-    return merchantSales.filter((s) => new Date(s.recordedAt).getTime() >= cutoff);
+    return merchantSales.filter(
+      (s) => s.recordStatus !== 'Cancelled' && new Date(s.recordedAt).getTime() >= cutoff
+    );
   }, [merchantSales, rangeMs]);
-
-  const todaySales = useMemo(() => {
-    const cutoff = Date.now() - 24 * 3600 * 1000;
-    return merchantSales.filter((s) => new Date(s.recordedAt).getTime() >= cutoff);
-  }, [merchantSales]);
 
   const verifiedCount = merchantProducts.filter((p) => p.status.confidence === 'Verified').length;
   const estimatedCount = merchantProducts.filter((p) => p.status.confidence === 'Estimated').length;
@@ -85,33 +121,37 @@ export function DashboardPage() {
   const verifiedPct =
     merchantProducts.length > 0 ? Math.round((verifiedCount / merchantProducts.length) * 100) : 0;
 
-  const outOfStockCount = merchantProducts.filter(
+  // Alert honesty (Page 26): Verified low/out items separate from Estimated/Unknown items
+  const verifiedLowOrOut = merchantProducts.filter(
+    (p) =>
+      p.status.confidence === 'Verified' &&
+      (p.status.quantityState === 'Low stock' || p.status.quantityState === 'Out of stock')
+  );
+  const unverifiedAttention = merchantProducts.filter(
+    (p) =>
+      p.status.confidence === 'Unknown' ||
+      (p.status.confidence === 'Estimated' &&
+        (p.status.quantityState === 'Low stock' || p.status.quantityState === 'Out of stock'))
+  );
+
+  const outOfStockCount = verifiedLowOrOut.filter(
     (p) => p.status.quantityState === 'Out of stock'
   ).length;
-  const lowOrOutProducts = merchantProducts.filter(
-    (p) => p.status.quantityState === 'Low stock' || p.status.quantityState === 'Out of stock'
-  );
   const verificationDueProducts = merchantProducts.filter(
     (p) => p.status.confidence === 'Unknown' || p.status.confidence === 'Estimated'
   );
 
-  const attentionList = useMemo(() => {
-    const seen = new Set<string>();
-    const combined = [
-      ...lowOrOutProducts,
-      ...merchantProducts.filter((p) => p.status.confidence === 'Unknown'),
-    ];
-    return combined.filter((p) => {
-      if (seen.has(p.id)) return false;
-      seen.add(p.id);
-      return true;
-    });
-  }, [lowOrOutProducts, merchantProducts]);
+  const attentionList = useMemo(
+    () => [...verifiedLowOrOut, ...unverifiedAttention],
+    [verifiedLowOrOut, unverifiedAttention]
+  );
 
-  const todaySalesTotal = todaySales.reduce((sum, s) => sum + (s.totalAmount ?? 0), 0);
+  const awaitingDeliveryCount = merchantPurchases.filter(
+    (p) => p.status === 'Awaiting delivery'
+  ).length;
+
   const rangeSalesTotal = rangeSales.reduce((sum, s) => sum + (s.totalAmount ?? 0), 0);
 
-  // Daily trend series for SVG line chart + table view
   const trendSeries = useMemo(() => {
     if (rangeSales.length === 0) return [];
     const days = dateRange === 'today' ? 1 : dateRange === '7d' ? 7 : 10;
@@ -132,10 +172,17 @@ export function DashboardPage() {
 
   const maxAmount = Math.max(...trendSeries.map((b) => b.amount), 1);
 
-  const isNewEmptyBusiness =
-    merchantProducts.length === 0 && merchantSales.length === 0 && merchantPurchases.length === 0;
+  const merchantExpenses = useMemo(
+    () => expenses.filter((e) => e.merchantId === activeMerchant.id),
+    [expenses, activeMerchant.id]
+  );
 
-  // SVG line chart geometry
+  const isNewEmptyBusiness =
+    merchantProducts.length === 0 &&
+    merchantSales.length === 0 &&
+    merchantPurchases.length === 0 &&
+    merchantExpenses.length === 0;
+
   const chartW = 640;
   const chartH = 190;
   const padL = 62;
@@ -166,19 +213,14 @@ export function DashboardPage() {
         subtitle={`${activeMerchant.name} • ${activeMerchant.operatingMode} • ${asOfLabel}`}
         actions={
           <div className="flex flex-wrap items-center gap-2">
-            <label htmlFor="dashboard-date-range" className="sr-only">
-              Date range
-            </label>
-            <select
-              id="dashboard-date-range"
-              value={dateRange}
-              onChange={(e) => setDateRange(e.target.value as DateRangeOption)}
-              className="min-h-[44px] md:min-h-[40px] rounded-[8px] border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-[13px] font-medium text-[var(--text-primary)] cursor-pointer"
+            <Button
+              variant="secondary"
+              size="sm"
+              leftIcon={<Clock className="h-4 w-4" />}
+              onClick={() => navigate(ROUTES.SALES_CATCH_UP)}
             >
-              <option value="today">Today</option>
-              <option value="7d">Last 7 days</option>
-              <option value="30d">Last 30 days</option>
-            </select>
+              Catch up sales
+            </Button>
             <Button
               variant="primary"
               leftIcon={<ShoppingBag className="h-[18px] w-[18px]" />}
@@ -191,7 +233,15 @@ export function DashboardPage() {
       />
 
       {/* Quick secondary actions */}
-      <div className="mb-6 flex flex-wrap items-center gap-2.5">
+      <div className="mb-5 flex flex-wrap items-center gap-2.5">
+        <Button
+          variant="secondary"
+          size="sm"
+          leftIcon={<Receipt className="h-4 w-4" />}
+          onClick={() => navigate(ROUTES.EXPENSES)}
+        >
+          Record expense
+        </Button>
         <Button
           variant="secondary"
           size="sm"
@@ -199,6 +249,14 @@ export function DashboardPage() {
           onClick={() => navigate(ROUTES.PURCHASES_NEW)}
         >
           Receive stock
+        </Button>
+        <Button
+          variant="secondary"
+          size="sm"
+          leftIcon={<AlertTriangle className="h-4 w-4" />}
+          onClick={() => navigate(ROUTES.STOCK_LOSSES)}
+        >
+          Record stock loss
         </Button>
         <Button
           variant="secondary"
@@ -218,14 +276,18 @@ export function DashboardPage() {
         </Button>
       </div>
 
+      {!isNewEmptyBusiness && <DailyBusinessCalculator />}
+
       {isNewEmptyBusiness ? (
         <Card>
-          <h2 className="text-[16px] leading-[24px] font-semibold text-[var(--text-primary)]">
-            Getting started with {activeMerchant.name}
-          </h2>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-[16px] leading-[24px] font-semibold text-[var(--text-primary)]">
+              Clean workspace ready for {activeMerchant.name}
+            </h2>
+            <Badge variant="neutral">Data status: No records yet</Badge>
+          </div>
           <p className="mt-1 text-[13px] leading-[19px] text-[var(--text-secondary)]">
-            You do not have any products or recorded transactions yet. Start with whichever step
-            fits your shop today.
+            No products, sales, stock receipts, or expenses have been recorded yet. StickSmart never displays estimated or sample totals before real entries are logged.
           </p>
           <div className="mt-5 grid grid-cols-1 gap-3 md:grid-cols-2">
             {[
@@ -243,7 +305,7 @@ export function DashboardPage() {
               },
               {
                 title: '3. Record counter sales',
-                desc: 'Log single sales or use quick phrase entry.',
+                desc: 'Log single sales or catch up missed counter takings.',
                 action: 'Record sale',
                 route: ROUTES.SALES_NEW,
               },
@@ -279,7 +341,7 @@ export function DashboardPage() {
         </Card>
       ) : (
         <>
-          {/* Four clickable KPI cards linking directly to detailed operational views */}
+          {/* Secondary Operational KPIs */}
           <div className="mb-6 grid grid-cols-1 gap-4 sm:grid-cols-2 min-[1200px]:grid-cols-4">
             <KpiCard
               title="Products tracked"
@@ -290,26 +352,26 @@ export function DashboardPage() {
             />
 
             <KpiCard
-              title="Low & out of stock"
-              value={lowOrOutProducts.length}
-              context={`${outOfStockCount} out of stock • Expected qty`}
+              title="Verified low & out"
+              value={verifiedLowOrOut.length}
+              context={
+                unverifiedAttention.length > 0
+                  ? `${outOfStockCount} out of stock • ${unverifiedAttention.length} needs counting`
+                  : `${outOfStockCount} out of stock`
+              }
               to={ROUTES.INVENTORY}
               badge={
                 <StockQuantityIndicator
-                  state={lowOrOutProducts.length > 0 ? 'Low stock' : 'In stock'}
+                  state={verifiedLowOrOut.length > 0 ? 'Low stock' : 'In stock'}
                 />
               }
             />
 
             <KpiCard
-              title="Recorded sales (24h)"
-              value={todaySales.length}
-              context={
-                todaySales.length > 0
-                  ? `${formatCurrency(todaySalesTotal, activeMerchant.currency)} recorded`
-                  : 'No sales recorded in last 24h'
-              }
-              to={ROUTES.SALES}
+              title="Awaiting delivery"
+              value={awaitingDeliveryCount}
+              context="Invoices not yet confirmed delivered"
+              to={ROUTES.PURCHASES}
             />
 
             <KpiCard
@@ -355,9 +417,60 @@ export function DashboardPage() {
             </div>
           </Card>
 
-          {/* Main area: two balanced columns */}
+          {/* Daily Activity Timeline (8-event collapsed preview) */}
+          <Card className="mb-6" padding="none">
+            <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-5 py-4">
+              <div>
+                <h2 className="text-[16px] leading-[24px] font-semibold text-[var(--text-primary)]">
+                  Daily activity timeline
+                </h2>
+                <p className="text-[12px] text-[var(--text-secondary)]">
+                  Latest 8 sales, receipts, expenses, repayments, and stock events
+                </p>
+              </div>
+              <Button variant="tertiary" size="sm" onClick={() => navigate(ROUTES.TIMELINE)}>
+                View full timeline
+              </Button>
+            </div>
+            {timelinePreview.length === 0 ? (
+              <p className="px-5 py-6 text-[13px] text-[var(--text-secondary)]">
+                No operational activity recorded yet.
+              </p>
+            ) : (
+              <ul className="divide-y divide-[var(--border-subtle)]">
+                {timelinePreview.map((ev) => (
+                  <li key={ev.id}>
+                    <button
+                      type="button"
+                      onClick={() => navigate(ev.sourceRoute)}
+                      className="flex w-full items-center justify-between gap-3 px-5 py-3 text-left hover:bg-[var(--surface-muted)]/60 cursor-pointer"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <Badge variant="neutral">{ev.type}</Badge>
+                          {ev.isLateEntry && <Badge variant="warning">Late entry</Badge>}
+                          <span className="truncate text-[13px] font-medium text-[var(--text-primary)]">
+                            {ev.description}
+                          </span>
+                        </div>
+                        <p className="mt-0.5 text-[11px] text-[var(--text-tertiary)]">
+                          {ev.businessDate} • {ev.recordedBy} • {formatDateTime(ev.recordedAt)}
+                        </p>
+                      </div>
+                      {ev.amountKobo !== null && (
+                        <span className="shrink-0 text-[13px] font-semibold tabular-nums text-[var(--text-primary)]">
+                          {formatKobo(ev.amountKobo, activeMerchant.currency)}
+                        </span>
+                      )}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Card>
+
+          {/* Main area: Needs attention + Recent stock movements */}
           <div className="grid grid-cols-1 gap-6 min-[1200px]:grid-cols-12">
-            {/* Attention / low stock list */}
             <div className="min-[1200px]:col-span-6">
               <Card padding="none">
                 <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-5 py-4">
@@ -366,7 +479,7 @@ export function DashboardPage() {
                       Needs attention
                     </h2>
                     <p className="text-[12px] text-[var(--text-secondary)]">
-                      Low stock, out-of-stock, and unknown counts
+                      Low stock, out-of-stock, and items needing counting
                     </p>
                   </div>
                   <Button
@@ -397,13 +510,21 @@ export function DashboardPage() {
                               {item.name}
                             </p>
                             <p className="mt-0.5 text-[12px] text-[var(--text-secondary)] tabular-nums">
-                              Expected: {formatQuantity(item.expectedQuantity, item.baseUnit)} •
-                              Verified: {formatDate(item.status.lastVerifiedAt)}
+                              {item.status.confidence === 'Unknown'
+                                ? 'Needs counting (stock unknown)'
+                                : `Expected: ${formatQuantity(item.expectedQuantity, item.baseUnit)}`}{' '}
+                              • Verified: {formatDate(item.status.lastVerifiedAt)}
                             </p>
                           </div>
                           <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
-                            <StockQuantityIndicator state={item.status.quantityState} />
-                            <StockConfidenceIndicator confidence={item.status.confidence} />
+                            {item.status.confidence === 'Unknown' ? (
+                              <Badge variant="warning">Needs counting</Badge>
+                            ) : (
+                              <>
+                                <StockQuantityIndicator state={item.status.quantityState} />
+                                <StockConfidenceIndicator confidence={item.status.confidence} />
+                              </>
+                            )}
                           </div>
                         </button>
                       </li>
@@ -413,16 +534,15 @@ export function DashboardPage() {
               </Card>
             </div>
 
-            {/* Recent activity list */}
             <div className="min-[1200px]:col-span-6">
               <Card padding="none">
                 <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-5 py-4">
                   <div>
                     <h2 className="text-[16px] leading-[24px] font-semibold text-[var(--text-primary)]">
-                      Recent activity
+                      Recent stock movements
                     </h2>
                     <p className="text-[12px] text-[var(--text-secondary)]">
-                      Latest recorded stock movements
+                      Latest recorded physical quantity changes
                     </p>
                   </div>
                   <Button
@@ -481,10 +601,20 @@ export function DashboardPage() {
                         Recorded sales trend
                       </h2>
                       <Badge variant="neutral">Recorded sales only</Badge>
+                      <select
+                        aria-label="Trend window"
+                        value={dateRange}
+                        onChange={(e) => setDateRange(e.target.value as DateRangeOption)}
+                        className="rounded-[6px] border border-[var(--border)] bg-[var(--surface)] px-2 py-0.5 text-[12px]"
+                      >
+                        <option value="today">Today</option>
+                        <option value="7d">Last 7 days</option>
+                        <option value="30d">Last 30 days</option>
+                      </select>
                     </div>
                     <p className="mt-0.5 text-[12px] text-[var(--text-secondary)] tabular-nums">
                       {formatCurrency(rangeSalesTotal, activeMerchant.currency)} across{' '}
-                      {rangeSales.length} recorded transaction(s). Unrecorded sales are not included.
+                      {rangeSales.length} confirmed transaction(s).
                     </p>
                   </div>
 
@@ -538,7 +668,6 @@ export function DashboardPage() {
                       aria-label="Recorded sales trend line chart"
                       className="h-48 w-full min-w-[460px]"
                     >
-                      {/* Subtle horizontal gridlines + Y-axis labels */}
                       {[0, 0.5, 1].map((ratio) => {
                         const y = padT + plotH - ratio * plotH;
                         const val = Math.round(maxAmount * ratio);
@@ -565,7 +694,6 @@ export function DashboardPage() {
                         );
                       })}
 
-                      {/* Trend line */}
                       {chartPoints.length > 1 && (
                         <polyline
                           fill="none"
@@ -577,7 +705,6 @@ export function DashboardPage() {
                         />
                       )}
 
-                      {/* Data points & X-axis labels */}
                       {chartPoints.map((pt) => (
                         <g key={pt.label}>
                           <circle
