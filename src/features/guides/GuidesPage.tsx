@@ -231,6 +231,70 @@ export function GuidesPage() {
           </div>
         )}
 
+        {/* Featured 15s SaaS Motion Graphics Ad */}
+        <section aria-labelledby="promo-ad-heading">
+          <Card>
+            <div className="grid grid-cols-1 items-center gap-6 lg:grid-cols-12">
+              <div className="lg:col-span-5 flex flex-col justify-between gap-4">
+                <div>
+                  <div className="flex flex-wrap items-center gap-2 text-[12px] font-medium text-[var(--accent)]">
+                    <PlayCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    <span>SaaS Motion Graphics Spot</span>
+                    <span aria-hidden="true">·</span>
+                    <span>15s</span>
+                    <span aria-hidden="true">·</span>
+                    <span>1080p 60fps</span>
+                  </div>
+                  <h2
+                    id="promo-ad-heading"
+                    className="mt-2 text-[20px] leading-[28px] font-semibold tracking-[-0.015em] text-[var(--text-primary)]"
+                  >
+                    Sticksmartix Commercial Launch Ad
+                  </h2>
+                  <p className="mt-2 text-[13px] leading-[20px] text-[var(--text-secondary)]">
+                    High-frame-rate UI motion graphics spot highlighting tally-mark identity reveal,
+                    3D Daily Business Calculator roll-ups, 3-tap Quick Sale checkout with immutable
+                    stock deduction, and multi-branch closeout accuracy.
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-3 pt-1">
+                  <button
+                    type="button"
+                    disabled={busyPath === '/videos/sticksmartix-ad-15s.mp4'}
+                    onClick={() =>
+                      handleDownload('/videos/sticksmartix-ad-15s.mp4', 'sticksmartix-ad-15s.mp4')
+                    }
+                    className="inline-flex min-h-[40px] items-center gap-2 whitespace-nowrap shrink-0 rounded-[8px] bg-[#147D73] px-4 py-2 text-[13px] font-medium text-[#FFFFFF] hover:opacity-95 disabled:opacity-60 cursor-pointer"
+                  >
+                    <Download className="h-4 w-4" aria-hidden="true" />
+                    <span>
+                      {busyPath === '/videos/sticksmartix-ad-15s.mp4'
+                        ? 'Downloading...'
+                        : 'Download 15s Promo Ad MP4'}
+                    </span>
+                  </button>
+                  <span className="text-[12px] text-[var(--text-tertiary)]">
+                    H.264 MP4 · Stereo Narration &amp; Sound Design
+                  </span>
+                </div>
+              </div>
+
+              <div className="lg:col-span-7 overflow-hidden rounded-[10px] border border-[var(--border)] bg-[#17212F]">
+                <video
+                  controls
+                  playsInline
+                  preload="metadata"
+                  className="aspect-video w-full"
+                  src="/videos/sticksmartix-ad-15s.mp4"
+                >
+                  Your browser does not support embedded MP4 playback.
+                </video>
+              </div>
+            </div>
+          </Card>
+        </section>
+
         {/* Narrated Video Walkthroughs */}
         <section aria-labelledby="videos-heading" className="grid grid-cols-1 gap-6 lg:grid-cols-2">
           <h2 id="videos-heading" className="sr-only">
