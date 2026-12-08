@@ -1,8 +1,16 @@
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowLeft, Download, PlayCircle } from 'lucide-react';
+import { Archive, ArrowLeft, Check, Copy, Download, PlayCircle } from 'lucide-react';
 import { BrandWordmark } from '../../components/BrandWordmark';
 import { Card } from '../../components/Card';
 import { ROUTES } from '../../routes/routes';
+import { useToast } from '../../app/ToastContext';
+import {
+  buildZipBlob,
+  downloadAssetFile,
+  fetchAssetBytes,
+  triggerBlobDownload,
+} from '../../utils/downloadAsset';
 
 interface AssetDownload {
   label: string;
@@ -65,13 +73,133 @@ const ICON_EXPORTS = [
   { label: '512 × 512 SVG Tile', path: '/brand/sticksmartix-app-icon.svg' },
 ];
 
+const ALL_BRAND_FILES = [
+  '/brand/sticksmartix-logo-light.svg',
+  '/brand/sticksmartix-logo-light.png',
+  '/brand/sticksmartix-logo-dark.svg',
+  '/brand/sticksmartix-logo-dark.png',
+  '/brand/sticksmartix-logo-mono-dark.svg',
+  '/brand/sticksmartix-logo-mono-dark.png',
+  '/brand/sticksmartix-logo-mono-light.svg',
+  '/brand/sticksmartix-logo-mono-light.png',
+  '/brand/sticksmartix-symbol-light.svg',
+  '/brand/sticksmartix-symbol-light.png',
+  '/brand/sticksmartix-symbol-dark.svg',
+  '/brand/sticksmartix-symbol-dark.png',
+  '/brand/favicon.svg',
+  '/brand/favicon-16x16.png',
+  '/brand/favicon-32x32.png',
+  '/brand/favicon-48x48.png',
+  '/brand/apple-touch-icon-180x180.png',
+  '/brand/icon-192x192.png',
+  '/brand/icon-512x512.png',
+  '/brand/sticksmartix-app-icon.svg',
+  '/brand/sticksmartix-brand-verification-sheet.png',
+];
+
 export function GuidesPage() {
+  const { showToast } = useToast();
+  const [busyPath, setBusyPath] = useState<string | null>(null);
+  const [zipBusy, setZipBusy] = useState(false);
+  const [copiedSvg, setCopiedSvg] = useState<string | null>(null);
+  const [downloadError, setDownloadError] = useState<string>('');
+
+  const handleDownload = async (assetPath: string, customName?: string) => {
+    const filename = customName || assetPath.split('/').pop() || 'download';
+    setDownloadError('');
+    setBusyPath(assetPath);
+    try {
+      await downloadAssetFile(assetPath, filename);
+      showToast({
+        variant: 'success',
+        title: 'Download ready',
+        description: `Saved ${filename}.`,
+      });
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'Unable to save file inside embedded preview.';
+      setDownloadError(
+        `${msg} If downloads are blocked inside this preview frame, open the app URL in a full browser tab to save directly.`
+      );
+      showToast({
+        variant: 'error',
+        title: 'Download failed',
+        description: msg,
+      });
+    } finally {
+      setBusyPath(null);
+    }
+  };
+
+  const handleDownloadBrandZip = async () => {
+    setDownloadError('');
+    setZipBusy(true);
+    try {
+      const entries = await Promise.all(
+        ALL_BRAND_FILES.map(async (filePath) => {
+          const { bytes } = await fetchAssetBytes(filePath);
+          const name = filePath.split('/').pop() || 'asset';
+          return { name, data: bytes };
+        })
+      );
+      const zipBlob = buildZipBlob(entries);
+      triggerBlobDownload(zipBlob, 'sticksmartix-brand-kit.zip');
+      showToast({
+        variant: 'success',
+        title: 'Brand kit downloaded',
+        description: 'All 21 SVG and transparent PNG files bundled in sticksmartix-brand-kit.zip.',
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Unable to package brand assets.';
+      setDownloadError(msg);
+      showToast({
+        variant: 'error',
+        title: 'Zip download failed',
+        description: msg,
+      });
+    } finally {
+      setZipBusy(false);
+    }
+  };
+
+  const handleCopySvg = async (svgPath: string) => {
+    try {
+      const { bytes } = await fetchAssetBytes(svgPath);
+      const text = new TextDecoder().decode(bytes);
+      await navigator.clipboard.writeText(text);
+      setCopiedSvg(svgPath);
+      showToast({
+        variant: 'success',
+        title: 'SVG markup copied',
+        description: `${svgPath.split('/').pop()} copied to clipboard.`,
+      });
+      window.setTimeout(() => setCopiedSvg(null), 2000);
+    } catch {
+      showToast({
+        variant: 'error',
+        title: 'Copy unavailable',
+        description: 'Clipboard permission denied in this frame.',
+      });
+    }
+  };
+
   return (
     <div className="min-h-screen bg-[var(--app-bg)] text-[var(--text-primary)]">
       <header className="border-b border-[var(--border)] bg-[var(--surface)]">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-4 sm:px-6">
           <BrandWordmark size="md" />
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              disabled={zipBusy}
+              onClick={handleDownloadBrandZip}
+              className="inline-flex min-h-[38px] items-center gap-2 rounded-[8px] bg-[#147D73] px-3.5 text-[13px] font-medium text-[#FFFFFF] hover:opacity-95 disabled:opacity-60 cursor-pointer"
+            >
+              <Archive className="h-4 w-4" aria-hidden="true" />
+              <span>{zipBusy ? 'Bundling ZIP...' : 'Download All Logos (.zip)'}</span>
+            </button>
             <Link
               to={ROUTES.LOGIN}
               className="inline-flex min-h-[38px] items-center gap-2 rounded-[8px] border border-[var(--border)] bg-[var(--surface)] px-3.5 text-[13px] font-medium text-[var(--text-primary)] hover:bg-[var(--surface-muted)]"
@@ -93,6 +221,15 @@ export function GuidesPage() {
             alongside the official flat-vector Sticksmartix identity assets.
           </p>
         </div>
+
+        {downloadError && (
+          <div
+            role="alert"
+            className="rounded-[8px] border border-[var(--danger)]/30 bg-[var(--danger-bg)] px-4 py-3 text-[13px] text-[var(--danger)]"
+          >
+            {downloadError}
+          </div>
+        )}
 
         {/* Narrated Video Walkthroughs */}
         <section aria-labelledby="videos-heading" className="grid grid-cols-1 gap-6 lg:grid-cols-2">
@@ -130,15 +267,25 @@ export function GuidesPage() {
               </video>
             </div>
 
-            <div className="mt-3 flex justify-end">
-              <a
-                href="/videos/sticksmartix-user-guide.mp4"
-                download="sticksmartix-user-guide.mp4"
-                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-[8px] border border-[var(--border)] bg-[var(--surface)] px-3 text-[12px] font-medium text-[var(--text-primary)] hover:bg-[var(--surface-muted)]"
+            <div className="mt-3 flex flex-wrap items-center justify-end gap-2">
+              <button
+                type="button"
+                disabled={busyPath === '/videos/sticksmartix-user-guide.mp4'}
+                onClick={() =>
+                  handleDownload(
+                    '/videos/sticksmartix-user-guide.mp4',
+                    'sticksmartix-user-guide.mp4'
+                  )
+                }
+                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-[8px] border border-[var(--border)] bg-[var(--surface)] px-3 text-[12px] font-medium text-[var(--text-primary)] hover:bg-[var(--surface-muted)] disabled:opacity-60 cursor-pointer"
               >
                 <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Download User Guide MP4</span>
-              </a>
+                <span>
+                  {busyPath === '/videos/sticksmartix-user-guide.mp4'
+                    ? 'Downloading...'
+                    : 'Download User Guide MP4'}
+                </span>
+              </button>
             </div>
           </Card>
 
@@ -171,15 +318,25 @@ export function GuidesPage() {
               </video>
             </div>
 
-            <div className="mt-3 flex justify-end">
-              <a
-                href="/videos/sticksmartix-admin-guide.mp4"
-                download="sticksmartix-admin-guide.mp4"
-                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-[8px] border border-[var(--border)] bg-[var(--surface)] px-3 text-[12px] font-medium text-[var(--text-primary)] hover:bg-[var(--surface-muted)]"
+            <div className="mt-3 flex flex-wrap items-center justify-end gap-2">
+              <button
+                type="button"
+                disabled={busyPath === '/videos/sticksmartix-admin-guide.mp4'}
+                onClick={() =>
+                  handleDownload(
+                    '/videos/sticksmartix-admin-guide.mp4',
+                    'sticksmartix-admin-guide.mp4'
+                  )
+                }
+                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-[8px] border border-[var(--border)] bg-[var(--surface)] px-3 text-[12px] font-medium text-[var(--text-primary)] hover:bg-[var(--surface-muted)] disabled:opacity-60 cursor-pointer"
               >
                 <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Download Admin Guide MP4</span>
-              </a>
+                <span>
+                  {busyPath === '/videos/sticksmartix-admin-guide.mp4'
+                    ? 'Downloading...'
+                    : 'Download Admin Guide MP4'}
+                </span>
+              </button>
             </div>
           </Card>
         </section>
@@ -265,15 +422,16 @@ export function GuidesPage() {
 
             <div className="mt-5 flex flex-wrap gap-2">
               {ICON_EXPORTS.map((item) => (
-                <a
+                <button
                   key={item.path}
-                  href={item.path}
-                  download
-                  className="inline-flex min-h-[34px] items-center gap-1.5 rounded-[8px] border border-[var(--border)] bg-[var(--app-bg)] px-3 text-[12px] font-medium text-[var(--text-primary)] hover:border-[var(--accent)]"
+                  type="button"
+                  disabled={busyPath === item.path}
+                  onClick={() => handleDownload(item.path)}
+                  className="inline-flex min-h-[34px] items-center gap-1.5 rounded-[8px] border border-[var(--border)] bg-[var(--app-bg)] px-3 text-[12px] font-medium text-[var(--text-primary)] hover:border-[var(--accent)] disabled:opacity-60 cursor-pointer"
                 >
                   <Download className="h-3.5 w-3.5 text-[var(--accent)]" aria-hidden="true" />
-                  <span>{item.label}</span>
-                </a>
+                  <span>{busyPath === item.path ? 'Saving...' : item.label}</span>
+                </button>
               ))}
             </div>
           </Card>
@@ -281,6 +439,9 @@ export function GuidesPage() {
 
         {/* Logo Lockups & Monochrome Matrix */}
         <section aria-labelledby="lockups-heading">
+          <h2 id="lockups-heading" className="sr-only">
+            Logo Lockups and Symbol Variants
+          </h2>
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
             {LOCKUP_ASSETS.map((asset) => (
               <Card key={asset.label}>
@@ -295,28 +456,45 @@ export function GuidesPage() {
                     className="max-h-14 w-auto max-w-full"
                   />
                 </div>
-                <div className="mt-3 flex items-center justify-between gap-2">
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
                   <span className="text-[13px] font-semibold text-[var(--text-primary)]">
                     {asset.label}
                   </span>
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-1.5">
                     {asset.svgPath && (
-                      <a
-                        href={asset.svgPath}
-                        download
-                        className="rounded-[6px] border border-[var(--border)] px-2.5 py-1 text-[11px] font-medium text-[var(--text-primary)] hover:bg-[var(--surface-muted)]"
-                      >
-                        SVG
-                      </a>
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => handleCopySvg(asset.svgPath!)}
+                          title="Copy raw SVG markup"
+                          className="inline-flex items-center gap-1 rounded-[6px] border border-[var(--border)] px-2 py-1 text-[11px] font-medium text-[var(--text-secondary)] hover:bg-[var(--surface-muted)] cursor-pointer"
+                        >
+                          {copiedSvg === asset.svgPath ? (
+                            <Check className="h-3 w-3 text-[#147D73]" aria-hidden="true" />
+                          ) : (
+                            <Copy className="h-3 w-3" aria-hidden="true" />
+                          )}
+                          <span>{copiedSvg === asset.svgPath ? 'Copied' : 'Copy SVG'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busyPath === asset.svgPath}
+                          onClick={() => handleDownload(asset.svgPath!)}
+                          className="rounded-[6px] border border-[var(--border)] px-2.5 py-1 text-[11px] font-medium text-[var(--text-primary)] hover:bg-[var(--surface-muted)] disabled:opacity-60 cursor-pointer"
+                        >
+                          {busyPath === asset.svgPath ? '...' : 'SVG'}
+                        </button>
+                      </>
                     )}
                     {asset.pngPath && (
-                      <a
-                        href={asset.pngPath}
-                        download
-                        className="rounded-[6px] border border-[var(--border)] px-2.5 py-1 text-[11px] font-medium text-[var(--text-primary)] hover:bg-[var(--surface-muted)]"
+                      <button
+                        type="button"
+                        disabled={busyPath === asset.pngPath}
+                        onClick={() => handleDownload(asset.pngPath!)}
+                        className="rounded-[6px] border border-[var(--border)] px-2.5 py-1 text-[11px] font-medium text-[var(--text-primary)] hover:bg-[var(--surface-muted)] disabled:opacity-60 cursor-pointer"
                       >
-                        PNG
-                      </a>
+                        {busyPath === asset.pngPath ? '...' : 'PNG'}
+                      </button>
                     )}
                   </div>
                 </div>

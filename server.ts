@@ -232,6 +232,58 @@ export function createApp() {
     }
   );
 
+  // Strictly allowlisted asset download endpoint (forces attachment headers cleanly in dev & prod)
+  app.get('/api/v1/assets/download', (req, res) => {
+    const rawFile = typeof req.query.file === 'string' ? req.query.file.trim() : '';
+    const match = /^(brand|videos)\/([a-zA-Z0-9._-]+)$/.exec(rawFile);
+    if (!match) {
+      res.status(400).json({
+        ok: false,
+        error: { code: 'INVALID_ASSET_PATH', message: 'Invalid downloadable asset path.' },
+      });
+      return;
+    }
+
+    const [, folder, filename] = match;
+    if (filename.includes('..') || !/\.(svg|png|mp4)$/i.test(filename)) {
+      res.status(400).json({
+        ok: false,
+        error: { code: 'INVALID_ASSET_NAME', message: 'Unsupported asset file type.' },
+      });
+      return;
+    }
+
+    const publicCandidate = path.resolve(__dirname, 'public', folder, filename);
+    const distCandidate = path.resolve(__dirname, 'dist', folder, filename);
+    const resolvedPath = fs.existsSync(publicCandidate)
+      ? publicCandidate
+      : fs.existsSync(distCandidate)
+      ? distCandidate
+      : null;
+
+    if (!resolvedPath || !fs.statSync(resolvedPath).isFile()) {
+      res.status(404).json({
+        ok: false,
+        error: { code: 'NOT_FOUND', message: 'Requested file was not found.' },
+      });
+      return;
+    }
+
+    const ext = path.extname(filename).toLowerCase();
+    const mimeType =
+      ext === '.mp4'
+        ? 'video/mp4'
+        : ext === '.svg'
+        ? 'image/svg+xml; charset=utf-8'
+        : 'image/png';
+
+    res.setHeader('Content-Type', mimeType);
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.sendFile(resolvedPath);
+  });
+
   // Unknown API routes return clean JSON 404 envelope
   app.use('/api', (req: AuthenticatedRequest, res) => {
     res.status(404).json({
