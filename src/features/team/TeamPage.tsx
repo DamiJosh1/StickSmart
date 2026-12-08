@@ -31,6 +31,7 @@ const ROLE_DISPLAY: Record<MembershipRoleId, string> = {
   manager: 'Manager',
   cashier: 'Cashier',
   inventory_staff: 'Inventory Staff',
+  viewer: 'Viewer',
   custom: 'Custom Role',
 };
 

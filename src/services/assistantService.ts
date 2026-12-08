@@ -1,5 +1,6 @@
 import { getMerchantDailyBusiness } from './calculatorService';
 import { getStoreState, simulateDelay } from './dataStore';
+import { getAuthIdToken } from './authService';
 import type { AIProposal, AssistantMessage, Product } from '../types';
 import { formatKobo } from '../utils/money';
 
@@ -23,9 +24,86 @@ export const assistantService = {
     lines: QuickSaleDraftLine[];
     notice: string;
   }> {
-    await simulateDelay(240);
     const state = getStoreState();
     const products = state.products.filter((p) => p.merchantId === merchantId);
+
+    // Real authenticated accounts use the server-side Gemini sale parser endpoint
+    if (!state.isDemoMode) {
+      try {
+        const token = await getAuthIdToken();
+        if (token && state.activeStoreId) {
+          const res = await fetch('/api/v1/sales/parse-text', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${token}`,
+            },
+            body: JSON.stringify({
+              merchantId,
+              storeId: state.activeStoreId,
+              text: phrase,
+              sourceType: 'text',
+            }),
+          });
+          if (res.ok) {
+            const json = (await res.json()) as {
+              ok?: boolean;
+              data?: {
+                data?: {
+                  aiDraftLines?: Array<{
+                    lineIndex: number;
+                    rawPhrase: string;
+                    status: 'resolved' | 'ambiguous' | 'unresolved';
+                    productId?: string;
+                    quantityEntered?: number | null;
+                    unitEnteredId?: string | null;
+                    reason?: string;
+                    candidates?: Array<{ productId: string; unitName: string }>;
+                  }>;
+                };
+              };
+            };
+            const draftLines = json.data?.data?.aiDraftLines;
+            if (Array.isArray(draftLines)) {
+              return {
+                lines: draftLines.map((dl) => {
+                  const candidateProducts = (dl.candidates ?? [])
+                    .map((c) => products.find((p) => p.id === c.productId))
+                    .filter((p): p is Product => Boolean(p));
+                  const matchedProd = dl.productId
+                    ? products.find((p) => p.id === dl.productId) ?? null
+                    : null;
+                  return {
+                    id: `ql_${Date.now()}_${dl.lineIndex}`,
+                    rawPhrase: dl.rawPhrase,
+                    quantity: dl.quantityEntered ?? null,
+                    unit: matchedProd?.baseUnit ?? dl.candidates?.[0]?.unitName ?? 'piece',
+                    matchedProductId: dl.status === 'resolved' ? (dl.productId ?? null) : null,
+                    ambiguousMatches: dl.status === 'ambiguous' ? candidateProducts : [],
+                    clarificationNeeded:
+                      dl.status !== 'resolved'
+                        ? dl.reason === 'MISSING_QUANTITY'
+                          ? `How many ${matchedProd?.baseUnit ?? 'units'} of "${matchedProd?.name ?? dl.rawPhrase}" were sold?`
+                          : dl.reason === 'PRODUCT_NOT_FOUND'
+                            ? `No matching product found in your catalogue for "${dl.rawPhrase}".`
+                            : dl.reason === 'NO_CONFIRMED_UNIT'
+                              ? `Confirm the unit conversion before selling "${dl.rawPhrase}".`
+                              : `Choose the exact item for "${dl.rawPhrase}".`
+                        : undefined,
+                  };
+                }),
+                notice:
+                  'AI draft created without affecting stock. Review unresolved lines and confirm to update stock.',
+              };
+            }
+          }
+        }
+      } catch {
+        // Fallback to local catalogue matching when offline
+      }
+    }
+
+    await simulateDelay(240);
     const cleaned = phrase.replace(/^(sold|sell|recorded)\s+/i, '').trim();
     const segments = cleaned
       .split(/\s*(?:,|and|&|\+)\s*/i)
@@ -99,7 +177,22 @@ export const assistantService = {
 
   async analyzeShelfPhoto(merchantId: string, filename: string): Promise<AIProposal> {
     await simulateDelay(450);
-    const products = getStoreState().products.filter((p) => p.merchantId === merchantId);
+    const state = getStoreState();
+    const products = state.products.filter((p) => p.merchantId === merchantId);
+    if (!state.isDemoMode) {
+      return {
+        id: `prop_shelf_${Date.now()}`,
+        type: 'shelf_review',
+        summary:
+          products.length === 0
+            ? 'No products exist in your catalogue yet. Add products first before estimating shelf counts.'
+            : 'Shelf photo uploaded. AI visual estimates remain marked Estimated until you verify quantities manually.',
+        requiresConfirmation: true,
+        createdAt: new Date().toISOString(),
+        sourceFilename: filename,
+        items: [],
+      };
+    }
     const findProd = (partial: string) =>
       products.find((p) => p.name.toLowerCase().includes(partial.toLowerCase()));
 
@@ -167,7 +260,20 @@ export const assistantService = {
 
   async scanInvoice(merchantId: string, filename: string): Promise<AIProposal> {
     await simulateDelay(450);
-    const products = getStoreState().products.filter((p) => p.merchantId === merchantId);
+    const state = getStoreState();
+    const products = state.products.filter((p) => p.merchantId === merchantId);
+    if (!state.isDemoMode) {
+      return {
+        id: `prop_inv_${Date.now()}`,
+        type: 'invoice_scan',
+        summary:
+          'Invoice uploaded. Add or match each invoice line against your Sticksmartix catalogue before creating a purchase or confirming delivery.',
+        requiresConfirmation: true,
+        createdAt: new Date().toISOString(),
+        sourceFilename: filename,
+        items: [],
+      };
+    }
     const findProd = (partial: string) =>
       products.find((p) => p.name.toLowerCase().includes(partial.toLowerCase()));
 
@@ -230,7 +336,7 @@ export const assistantService = {
           unit: 'packs',
           unitPrice: 820,
           confidence: 'Uncertain',
-          uncertaintyNote: 'No matching product found in StickSmart catalogue.',
+          uncertaintyNote: 'No matching product found in Sticksmartix catalogue.',
           decision: 'Pending',
         },
       ],

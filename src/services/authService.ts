@@ -351,7 +351,7 @@ async function ensureUserProfileDoc(fbUser: User, explicitDisplayName?: string):
         explicitDisplayName?.trim() ||
         fbUser.displayName?.trim() ||
         fbUser.email?.split('@')[0] ||
-        'StickSmart User';
+        'Sticksmartix User';
       await setDoc(ref, {
         uid: fbUser.uid,
         email: normalizeEmail(fbUser.email || ''),
@@ -657,6 +657,9 @@ export const authService = {
     if (!auth.currentUser) return false;
     await auth.currentUser.reload();
     const verified = Boolean(auth.currentUser.emailVerified);
+    if (verified) {
+      await auth.currentUser.getIdToken(true);
+    }
     setStoreState((prev) => ({
       ...prev,
       user: prev.user ? { ...prev.user, emailVerified: verified } : null,
@@ -864,8 +867,8 @@ export const authService = {
       },
     });
 
-    // Server-side schema + ID token verification
-    const idToken = await fbUser.getIdToken();
+    // Server-side schema + ID token verification (force-refresh token to capture recent email verification)
+    const idToken = await fbUser.getIdToken(true);
     const validationRes = await fetch('/api/v1/validation/create-business', {
       method: 'POST',
       headers: {

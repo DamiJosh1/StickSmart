@@ -370,6 +370,11 @@ export function SettingsPage() {
       <PageHeader
         title="Settings"
         subtitle="Manage business profile, branch stores, operational defaults, and account lifecycle."
+        actions={
+          <Button variant="secondary" size="sm" onClick={() => navigate(ROUTES.GUIDES)}>
+            Video guides &amp; brand kit
+          </Button>
+        }
       />
 
       <div className="flex flex-col gap-6">
@@ -820,7 +825,7 @@ export function SettingsPage() {
         onConfirm={handleDeactivateAccount}
         loading={deactivating}
         destructive
-        title="Deactivate your StickSmart account?"
+        title="Deactivate your Sticksmartix account?"
         consequence="You will be signed out immediately and blocked from signing back in until reactivated by support."
         confirmLabel="Deactivate account"
       />

@@ -26,12 +26,13 @@ const ROLE_LABELS: Record<AssignableRoleId, string> = {
   manager: 'Manager',
   cashier: 'Cashier',
   inventory_staff: 'Inventory Staff',
+  viewer: 'Viewer',
 };
 
 const ROLE_SUMMARIES: Record<AssignableRoleId, string[]> = {
   administrator: [
     'Update business profile, branch stores, and operational settings',
-    'Invite and manage Managers, Cashiers, and Inventory Staff',
+    'Invite and manage Managers, Cashiers, Inventory Staff, and Viewers',
     'View audit logs and reports (cannot transfer ownership or demote Owner)',
   ],
   manager: [
@@ -49,6 +50,11 @@ const ROLE_SUMMARIES: Record<AssignableRoleId, string[]> = {
     'Track low-stock and unverified inventory items',
     'Restricted from sales/financial settings and team management',
   ],
+  viewer: [
+    'Read-only access to permitted store catalogue, stock balances, and sales',
+    'Cannot view cost/profit figures unless finance.view is granted',
+    'Cannot create, edit, void, adjust, or approve any records',
+  ],
 };
 
 export function InviteTeamPage() {
@@ -65,7 +71,7 @@ export function InviteTeamPage() {
 
   const assignableRoles = useMemo(
     () =>
-      (['administrator', 'manager', 'cashier', 'inventory_staff'] as AssignableRoleId[]).filter(
+      (['administrator', 'manager', 'cashier', 'inventory_staff', 'viewer'] as AssignableRoleId[]).filter(
         (r) => canAssignRole(actorRoleId, r, actorPerms).allowed
       ),
     [actorRoleId, actorPerms]

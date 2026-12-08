@@ -83,7 +83,7 @@ export function AcceptInvitePage() {
   return (
     <AuthLayout
       heading="Team workspace invitation"
-      helperCopy="Join an existing StickSmart business workspace using your verified email address."
+      helperCopy="Join an existing Sticksmartix business workspace using your verified email address."
     >
       {!hasValidParams ? (
         <div className="flex flex-col gap-4">
@@ -100,7 +100,7 @@ export function AcceptInvitePage() {
       ) : !user ? (
         <div className="flex flex-col gap-4">
           <p className="rounded-[8px] border border-[var(--border)] bg-[var(--app-bg)] p-3.5 text-[13px] leading-[19px] text-[var(--text-secondary)]">
-            Sign in with the email address your invitation was sent to, or create a new StickSmart account to accept access.
+            Sign in with the email address your invitation was sent to, or create a new Sticksmartix account to accept access.
           </p>
           <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
             <Button

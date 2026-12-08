@@ -40,6 +40,7 @@ export const ROUTES = {
   TEAM: '/team',
   TEAM_INVITE: '/team/invite',
   SETTINGS: '/settings',
+  GUIDES: '/guides',
 } as const;
 
 export function buildInventoryDetailRoute(productId: string): string {
@@ -153,7 +154,7 @@ export const SIDEBAR_NAV_ITEMS: NavItemConfig[] = [
   },
   {
     id: 'assistant',
-    label: 'StickSmart assistant',
+    label: 'Sticksmartix assistant',
     path: ROUTES.ASSISTANT,
     group: 'workspace',
     iconName: 'MessageSquareText',
@@ -215,12 +216,13 @@ export const ROUTE_TITLES: Record<string, string> = {
   [ROUTES.CLOSEOUT]: 'End-of-day closeout',
   [ROUTES.AI_SHELF_REVIEW]: 'AI shelf photo review',
   [ROUTES.AI_INVOICE_SCAN]: 'AI invoice scanning',
-  [ROUTES.ASSISTANT]: 'StickSmart assistant',
+  [ROUTES.ASSISTANT]: 'Sticksmartix assistant',
   [ROUTES.REPORTS]: 'Reports',
   [ROUTES.SUPPLIERS]: 'Suppliers',
   [ROUTES.NOTIFICATIONS]: 'Notifications',
   [ROUTES.TEAM]: 'Team and access',
   [ROUTES.TEAM_INVITE]: 'Invite team member',
   [ROUTES.SETTINGS]: 'Settings',
+  [ROUTES.GUIDES]: 'Video guides & brand kit',
   [ROUTES.ACCEPT_INVITE]: 'Accept invitation',
 };

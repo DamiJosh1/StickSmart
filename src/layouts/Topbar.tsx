@@ -110,7 +110,7 @@ export function Topbar({ onOpenDrawer }: TopbarProps) {
       ? 'Purchase receipt'
       : location.pathname.startsWith('/suppliers/')
       ? 'Supplier details'
-      : 'StickSmart');
+      : 'Sticksmartix');
 
   const handleToggleOffline = async () => {
     if (connectionStatus === 'Offline') {
@@ -163,7 +163,7 @@ export function Topbar({ onOpenDrawer }: TopbarProps) {
           <span className="truncate font-medium text-[var(--text-primary)]">{matchedTitle}</span>
           <span className="hidden text-[var(--text-tertiary)] sm:inline">/</span>
           <span className="hidden truncate text-[var(--text-secondary)] sm:inline">
-            {activeMerchant?.name ?? 'StickSmart'}
+            {activeMerchant?.name ?? 'Sticksmartix'}
           </span>
           {activeStore && (
             <span className="hidden truncate rounded-[6px] border border-[var(--border)] bg-[var(--app-bg)] px-2 py-0.5 text-[11px] font-medium text-[var(--text-secondary)] lg:inline">

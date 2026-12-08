@@ -656,6 +656,7 @@ export type SystemMembershipRoleId =
   | 'manager'
   | 'cashier'
   | 'inventory_staff'
+  | 'viewer'
   | 'custom';
 
 export interface TeamMember {

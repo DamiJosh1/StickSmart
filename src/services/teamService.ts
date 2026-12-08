@@ -145,7 +145,7 @@ export const teamService = {
 
     const { rawToken, tokenHash } = prepJson.data;
     const merchantName =
-      state.merchants.find((m) => m.id === merchantId)?.name ?? 'StickSmart Business';
+      state.merchants.find((m) => m.id === merchantId)?.name ?? 'Sticksmartix Business';
     const invitationId = createReferenceId('inv');
 
     try {

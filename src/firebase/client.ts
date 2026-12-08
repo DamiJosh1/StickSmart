@@ -13,6 +13,7 @@ import {
   doc,
   getDocFromServer,
   getFirestore,
+  initializeFirestore,
   type Firestore,
 } from 'firebase/firestore';
 import {
@@ -46,7 +47,15 @@ export function getFirebaseAuth(): Auth {
 export function getFirebaseDb(): Firestore {
   if (dbInstance) return dbInstance;
   const app = getFirebaseApp();
-  dbInstance = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+  try {
+    dbInstance = initializeFirestore(
+      app,
+      { experimentalAutoDetectLongPolling: true },
+      firebaseConfig.firestoreDatabaseId
+    );
+  } catch {
+    dbInstance = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+  }
   connectEmulatorsOnce();
   return dbInstance;
 }
@@ -82,16 +91,32 @@ export const storage = getFirebaseStorage();
  * Startup connectivity verification required by Firebase SDK guidelines.
  */
 export async function testConnection(): Promise<boolean> {
-  try {
-    await getDocFromServer(doc(db, 'test', 'connection'));
-    return true;
-  } catch (error) {
-    if (error instanceof Error && error.message.includes('the client is offline')) {
-      console.error('Please check your Firebase configuration (Firestore client offline).');
-      return false;
-    }
-    return true;
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    return false;
   }
+
+  const checkOnce = async (): Promise<boolean> => {
+    try {
+      await getDocFromServer(doc(db, 'test', 'connection'));
+      return true;
+    } catch (error) {
+      if (error instanceof Error && error.message.includes('the client is offline')) {
+        return false;
+      }
+      return true;
+    }
+  };
+
+  if (await checkOnce()) return true;
+
+  // Give experimentalAutoDetectLongPolling one retry after transport negotiation settles
+  await new Promise((resolve) => setTimeout(resolve, 1500));
+  if (await checkOnce()) return true;
+
+  if (typeof navigator === 'undefined' || navigator.onLine !== false) {
+    console.error('Please check your Firebase configuration (Firestore client offline).');
+  }
+  return false;
 }
 
 export async function applyAuthPersistence(rememberMe: boolean): Promise<void> {

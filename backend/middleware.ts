@@ -13,6 +13,7 @@ export interface VerifiedRequestUser {
   email: string;
   emailVerified: boolean;
   displayName?: string;
+  recentAuthTimestampMs?: number;
 }
 
 export interface AuthenticatedRequest extends Request {
@@ -64,6 +65,7 @@ export async function requireFirebaseAuthMiddleware(
       email: (decoded.email ?? '').toLowerCase(),
       emailVerified: Boolean(decoded.email_verified),
       displayName: typeof decoded.name === 'string' ? decoded.name : undefined,
+      recentAuthTimestampMs: typeof decoded.auth_time === 'number' ? decoded.auth_time * 1000 : undefined,
     };
     next();
   } catch {

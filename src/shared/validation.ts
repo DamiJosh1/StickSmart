@@ -36,7 +36,13 @@ export const SHA256_HEX_REGEX = /^[a-f0-9]{64}$/;
 
 export const MERCHANT_CATEGORIES = ['retail', 'wholesale', 'pharmacy', 'restaurant', 'other'] as const;
 export const OPERATING_MODES = ['simple_shop', 'growing_business', 'advanced_retail'] as const;
-export const ASSIGNABLE_STAFF_ROLES = ['administrator', 'manager', 'cashier', 'inventory_staff'] as const;
+export const ASSIGNABLE_STAFF_ROLES = [
+  'administrator',
+  'manager',
+  'cashier',
+  'inventory_staff',
+  'viewer',
+] as const;
 export const ALL_SYSTEM_ROLES = ['owner', ...ASSIGNABLE_STAFF_ROLES] as const;
 export const STORE_ACCESS_MODES = ['all', 'selected'] as const;
 
@@ -232,8 +238,8 @@ export const ChangeMemberRoleInputSchema = z
     storeIds: z.array(idSchema).max(BLUEPRINT_LIMITS.MAX_ASSIGNABLE_STORES).default([]),
     permissionOverrides: z
       .object({
-        grant: z.array(z.enum(Object.values(PERMISSION_KEYS) as [string, ...string[]])).max(20).optional(),
-        revoke: z.array(z.enum(Object.values(PERMISSION_KEYS) as [string, ...string[]])).max(20).optional(),
+        grant: z.array(z.enum(Object.values(PERMISSION_KEYS) as [string, ...string[]])).max(80).optional(),
+        revoke: z.array(z.enum(Object.values(PERMISSION_KEYS) as [string, ...string[]])).max(80).optional(),
       })
       .strict()
       .optional(),

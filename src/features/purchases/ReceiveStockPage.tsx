@@ -436,7 +436,7 @@ export function ReceiveStockPage() {
                       <div className="md:col-span-5">
                         {!line.isCreatingNew ? (
                           <Select
-                            label="StickSmart product"
+                            label="Sticksmartix product"
                             value={line.productId ?? ''}
                             onChange={(e) => {
                               if (e.target.value === '__create__') {

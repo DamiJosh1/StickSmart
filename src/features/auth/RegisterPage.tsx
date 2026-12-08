@@ -109,7 +109,7 @@ export function RegisterPage() {
                 Explicit pack &amp; unit rules
               </p>
               <p className="mt-0.5 text-[12px] leading-[18px] text-[var(--text-secondary)]">
-                Receive cartons and sell singles cleanly—StickSmart never guesses pack sizes.
+                Receive cartons and sell singles cleanly—Sticksmartix never guesses pack sizes.
               </p>
             </div>
           </li>
@@ -138,7 +138,7 @@ export function RegisterPage() {
 
   return (
     <AuthLayout
-      heading="Create your StickSmart account"
+      heading="Create your Sticksmartix account"
       helperCopy="Create an account to set up your business workspace or accept a staff invitation."
       asideContent={asidePanel}
     >

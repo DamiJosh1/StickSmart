@@ -34,7 +34,7 @@ export class ErrorBoundary extends React.Component<
   }
 
   componentDidCatch(error: Error, info: React.ErrorInfo): void {
-    console.error('StickSmart ErrorBoundary caught:', error, info.componentStack);
+    console.error('Sticksmartix ErrorBoundary caught:', error, info.componentStack);
   }
 
   render(): React.ReactNode {

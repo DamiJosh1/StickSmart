@@ -159,7 +159,7 @@ export function LoginPage() {
 
   return (
     <AuthLayout
-      heading="Sign in to StickSmart"
+      heading="Sign in to Sticksmartix"
       helperCopy="Access your shop inventory, daily sales, and stock verification workspace."
       asideContent={asidePanel}
     >

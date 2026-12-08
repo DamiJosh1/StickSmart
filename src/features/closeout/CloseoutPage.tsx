@@ -555,7 +555,7 @@ export function CloseoutPage() {
               Data quality statement (required)
             </p>
             <p className="mt-1">
-              This summary is an operational estimate based on records entered in StickSmart.
+              This summary is an operational estimate based on records entered in Sticksmartix.
             </p>
             <p className="mt-1">
               <strong>Included:</strong> {calc.supportingIds.salesRevenue.length} confirmed sale(s),{' '}

@@ -52,6 +52,7 @@ import { NotificationsPage } from '../features/notifications/NotificationsPage';
 import { TeamPage } from '../features/team/TeamPage';
 import { InviteTeamPage } from '../features/team/InviteTeamPage';
 import { SettingsPage } from '../features/settings/SettingsPage';
+import { GuidesPage } from '../features/guides/GuidesPage';
 import { NotFoundPage } from '../features/not-found/NotFoundPage';
 
 function RequireAuth({ children }: { children: React.ReactNode }) {
@@ -116,6 +117,7 @@ export function AppRouter() {
         <Route path={ROUTES.FORGOT_PASSWORD} element={<ForgotPasswordPage />} />
         <Route path={ROUTES.RESET_PASSWORD} element={<ResetPasswordPage />} />
         <Route path={ROUTES.ACCEPT_INVITE} element={<AcceptInvitePage />} />
+        <Route path={ROUTES.GUIDES} element={<GuidesPage />} />
 
         {/* Setup */}
         <Route

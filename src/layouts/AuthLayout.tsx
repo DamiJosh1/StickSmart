@@ -1,5 +1,7 @@
 import React from 'react';
+import { Link } from 'react-router-dom';
 import { BrandWordmark } from '../components/BrandWordmark';
+import { ROUTES } from '../routes/routes';
 
 export interface AuthLayoutProps {
   heading: string;
@@ -40,9 +42,12 @@ export function AuthLayout({ heading, helperCopy, asideContent, children }: Auth
             {children}
           </div>
 
-          <p className="mt-8 border-t border-[var(--border-subtle)] pt-4 text-[12px] leading-[18px] text-[var(--text-tertiary)]">
-            StickSmart Merchant Operations • Inventory truth, counter sales &amp; audit trail
-          </p>
+          <div className="mt-8 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-subtle)] pt-4 text-[12px] leading-[18px] text-[var(--text-tertiary)]">
+            <span>Sticksmartix Merchant Operations • Inventory truth, counter sales &amp; audit trail</span>
+            <Link to={ROUTES.GUIDES} className="font-medium text-[var(--accent)] hover:underline">
+              Video guides &amp; brand kit
+            </Link>
+          </div>
         </div>
 
         {hasAside && (

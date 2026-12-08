@@ -2,7 +2,7 @@ rules_version = '2';
 
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Pillar 4.1: Global Safety Net (Default Deny Catch-All)
+    // Global Safety Net (Default Deny Catch-All)
     match /{document=**} {
       allow read, write: if false;
     }
@@ -28,6 +28,10 @@ service cloud.firestore {
 
     function existing() {
       return resource.data;
+    }
+
+    function noFixtureFlag(data) {
+      return !('isFixture' in data);
     }
 
     function isOwner(uid) {
@@ -103,6 +107,10 @@ service cloud.firestore {
         );
     }
 
+    function hasAnyPermission(merchantId, permA, permB) {
+      return hasPermission(merchantId, permA) || hasPermission(merchantId, permB);
+    }
+
     function hasStoreAccess(merchantId, storeId) {
       return isActiveMember(merchantId)
         && (
@@ -114,8 +122,21 @@ service cloud.firestore {
         );
     }
 
+    function hasProductScopeAccess(merchantId, data) {
+      return isActiveMember(merchantId)
+        && (
+          data.storeScope == 'all_stores'
+          || getMembership(merchantId).data.storeAccess == 'all'
+          || (
+            data.allowedStoreIds is list
+            && getMembership(merchantId).data.storeIds is list
+            && data.allowedStoreIds.hasAny(getMembership(merchantId).data.storeIds)
+          )
+        );
+    }
+
     // -----------------------------------------------------------------------
-    // Entity Validation Helpers (Blueprint-Synced)
+    // Batch 1 Entity Validation Helpers (Preserved + Permission Ceiling Bumped)
     // -----------------------------------------------------------------------
     function isValidUserPayload(data, uid) {
       return data.keys().hasAll([
@@ -297,10 +318,10 @@ service cloud.firestore {
         && data.roleId == roleId
         && data.merchantId == merchantId
         && isValidOptionalString(data.name, 2, 60)
-        && data.basedOn in ['administrator', 'manager', 'cashier', 'inventory_staff']
+        && data.basedOn in ['administrator', 'manager', 'cashier', 'inventory_staff', 'viewer']
         && data.permissions is list
         && data.permissions.size() >= 1
-        && data.permissions.size() <= 40
+        && data.permissions.size() <= 100
         && data.permissions[0] is string
         && data.status in ['active', 'archived']
         && isValidId(data.createdByUid)
@@ -328,12 +349,15 @@ service cloud.firestore {
           'actorRoleId',
           'action',
           'target',
+          'targetId',
           'summary',
           'changes',
           'source',
           'requestId',
-          'createdAt'
+          'createdAt',
+          'recordedAt'
         ])
+        && noFixtureFlag(data)
         && data.logId == logId
         && data.merchantId == merchantId
         && (!('storeId' in data) || data.storeId == null || isValidId(data.storeId))
@@ -390,9 +414,9 @@ service cloud.firestore {
         && isValidId(data.merchantId)
         && isValidId(data.uid)
         && membershipId == membershipIdFor(data.merchantId, data.uid)
-        && data.roleId in ['owner', 'administrator', 'manager', 'cashier', 'inventory_staff', 'custom']
+        && data.roleId in ['owner', 'administrator', 'manager', 'cashier', 'inventory_staff', 'viewer', 'custom']
         && data.permissions is list
-        && data.permissions.size() <= 40
+        && data.permissions.size() <= 100
         && (data.permissions.size() == 0 || data.permissions[0] is string)
         && data.storeAccess in ['all', 'selected']
         && data.storeIds is list
@@ -444,7 +468,7 @@ service cloud.firestore {
         && isValidId(data.merchantId)
         && isValidOptionalString(data.merchantName, 2, 120)
         && isValidOptionalString(data.email, 3, 254)
-        && data.roleId in ['administrator', 'manager', 'cashier', 'inventory_staff']
+        && data.roleId in ['administrator', 'manager', 'cashier', 'inventory_staff', 'viewer']
         && data.storeAccess in ['all', 'selected']
         && data.storeIds is list
         && data.storeIds.size() <= 50
@@ -515,10 +539,8 @@ service cloud.firestore {
         && isValidUpdatedTimestamp(incoming(), existing())
         && existing().status != 'pending_deletion'
         && (
-          // Action 1: Profile preference update
           incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'phone', 'locale', 'timezone', 'updatedAt'])
           ||
-          // Action 2: Onboarding draft / workspace activation (must hold active membership if activeMerchantId set)
           (
             incoming().diff(existing()).affectedKeys().hasOnly(['onboarding', 'activeMerchantId', 'lastLoginAt', 'emailVerified', 'updatedAt'])
             && incoming().emailVerified == (request.auth.token.email_verified == true)
@@ -529,7 +551,6 @@ service cloud.firestore {
             )
           )
           ||
-          // Action 3: Self-service deactivation or verified login refresh
           (
             incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
             && incoming().status in ['active', 'deactivated', 'pending_deletion']
@@ -540,13 +561,12 @@ service cloud.firestore {
     }
 
     // -----------------------------------------------------------------------
-    // 2. /merchants/{merchantId} + Subcollections
+    // 2. /merchants/{merchantId} + Batch 1 & Batch 2 Subcollections
     // -----------------------------------------------------------------------
     match /merchants/{merchantId} {
       allow get: if isSignedIn() && isValidId(merchantId) && isActiveMember(merchantId);
       allow list: if isSignedIn() && resource.data.ownerUid == request.auth.uid;
 
-      // Atomic Onboarding: must create owner membership in same transaction
       allow create: if isVerifiedEmail()
         && isValidId(merchantId)
         && isValidMerchantPayload(incoming(), merchantId)
@@ -567,7 +587,6 @@ service cloud.firestore {
         && isValidUpdatedTimestamp(incoming(), existing())
         && existing().status != 'archived'
         && (
-          // Action 1: Business profile update (currency immutable once onboarded)
           (
             hasPermission(merchantId, 'business.manage')
             && incoming().diff(existing()).affectedKeys().hasOnly([
@@ -584,7 +603,6 @@ service cloud.firestore {
             && incoming().currency == existing().currency
           )
           ||
-          // Action 2: Counter sync with store/staff mutations
           (
             (hasPermission(merchantId, 'stores.manage') || hasPermission(merchantId, 'staff.manage'))
             && incoming().diff(existing()).affectedKeys().hasOnly(['counters', 'updatedAt'])
@@ -592,7 +610,6 @@ service cloud.firestore {
             && incoming().currency == existing().currency
           )
           ||
-          // Action 3: Explicit owner transfer
           (
             isMerchantOwner(merchantId)
             && incoming().diff(existing()).affectedKeys().hasOnly(['ownerUid', 'updatedAt'])
@@ -603,7 +620,7 @@ service cloud.firestore {
 
       allow delete: if false;
 
-      // Subcollection: stores/{storeId}
+      // Batch 1: stores/{storeId}
       match /stores/{storeId} {
         allow get: if isSignedIn()
           && isValidId(merchantId)
@@ -611,7 +628,6 @@ service cloud.firestore {
           && parentMerchantExists(merchantId)
           && hasStoreAccess(merchantId, storeId);
 
-        // Tenant & store-scoped list query guard
         allow list: if isActiveMember(merchantId)
           && resource.data.merchantId == merchantId
           && (
@@ -654,7 +670,6 @@ service cloud.firestore {
           && incoming().createdByUid == existing().createdByUid
           && incoming().updatedByUid == request.auth.uid
           && (
-            // Action 1: Update store metadata
             (
               incoming().diff(existing()).affectedKeys().hasOnly([
                 'name',
@@ -667,7 +682,6 @@ service cloud.firestore {
               ])
             )
             ||
-            // Action 2: Archive non-primary store
             (
               incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt', 'updatedByUid'])
               && existing().isPrimary == false
@@ -679,7 +693,7 @@ service cloud.firestore {
         allow delete: if false;
       }
 
-      // Subcollection: roles/{roleId}
+      // Batch 1: roles/{roleId}
       match /roles/{roleId} {
         allow get: if isSignedIn()
           && isValidId(merchantId)
@@ -711,7 +725,7 @@ service cloud.firestore {
         allow delete: if false;
       }
 
-      // Subcollection: audit_logs/{logId} — strictly append-only & immutable
+      // Batch 1 + Batch 2: audit_logs/{logId} — strictly append-only & immutable
       match /audit_logs/{logId} {
         allow get: if isSignedIn()
           && isValidId(merchantId)
@@ -732,6 +746,410 @@ service cloud.firestore {
 
         allow update, delete: if false;
       }
+
+      // ---------------------------------------------------------------------
+      // Batch 2 Catalogue Group
+      // ---------------------------------------------------------------------
+      match /products/{productId} {
+        allow get: if isValidId(productId)
+          && hasAnyPermission(merchantId, 'product.view', 'products.view')
+          && resource.data.merchantId == merchantId
+          && hasProductScopeAccess(merchantId, resource.data);
+
+        allow list: if hasAnyPermission(merchantId, 'product.view', 'products.view')
+          && resource.data.merchantId == merchantId
+          && hasProductScopeAccess(merchantId, resource.data);
+
+        // Narrow draft create only (confirmed products, edits, archives go through server)
+        allow create: if isValidId(productId)
+          && hasAnyPermission(merchantId, 'product.create', 'products.manage')
+          && noFixtureFlag(incoming())
+          && incoming().keys().hasAll(['productId', 'merchantId', 'name', 'normalizedName', 'baseUnitId', 'defaultSaleUnitId', 'status', 'trackStock', 'storeScope', 'version', 'createdBy', 'createdAt', 'updatedAt'])
+          && incoming().keys().hasOnly(['productId', 'merchantId', 'name', 'normalizedName', 'categoryId', 'description', 'baseUnitId', 'defaultSaleUnitId', 'status', 'trackStock', 'storeScope', 'allowedStoreIds', 'searchTokens', 'version', 'createdBy', 'createdAt', 'updatedAt', 'source'])
+          && incoming().productId == productId
+          && incoming().merchantId == merchantId
+          && incoming().status == 'draft'
+          && incoming().version == 1
+          && incoming().createdBy == request.auth.uid
+          && isValidOptionalString(incoming().name, 1, 120)
+          && isValidCreatedTimestamps(incoming());
+
+        allow update, delete: if false;
+
+        match /revisions/{revisionId} {
+          allow read: if isValidId(productId)
+            && isValidId(revisionId)
+            && hasAnyPermission(merchantId, 'product.view', 'products.view')
+            && resource.data.merchantId == merchantId;
+          allow write: if false;
+        }
+      }
+
+      match /product_variants/{variantId} {
+        allow read: if isValidId(variantId)
+          && hasAnyPermission(merchantId, 'product.view', 'products.view')
+          && resource.data.merchantId == merchantId;
+        allow write: if false;
+      }
+
+      match /categories/{categoryId} {
+        allow read: if isValidId(categoryId)
+          && isActiveMember(merchantId)
+          && resource.data.merchantId == merchantId;
+        allow write: if false;
+      }
+
+      match /units/{unitId} {
+        allow read: if isValidId(unitId)
+          && isActiveMember(merchantId)
+          && resource.data.merchantId == merchantId;
+        allow write: if false;
+      }
+
+      match /product_aliases/{aliasId} {
+        allow read: if isValidId(aliasId)
+          && isActiveMember(merchantId)
+          && resource.data.merchantId == merchantId;
+
+        allow create: if isValidId(aliasId)
+          && hasAnyPermission(merchantId, 'product.edit', 'products.manage')
+          && noFixtureFlag(incoming())
+          && incoming().keys().hasAll(['aliasId', 'merchantId', 'productId', 'alias', 'normalizedAlias', 'status', 'createdBy', 'createdAt', 'updatedAt'])
+          && incoming().keys().hasOnly(['aliasId', 'merchantId', 'productId', 'variantId', 'alias', 'normalizedAlias', 'status', 'createdBy', 'createdAt', 'updatedAt'])
+          && incoming().aliasId == aliasId
+          && incoming().merchantId == merchantId
+          && incoming().createdBy == request.auth.uid
+          && isValidOptionalString(incoming().alias, 1, 120)
+          && incoming().status in ['active', 'archived']
+          && isValidCreatedTimestamps(incoming());
+
+        allow update: if isValidId(aliasId)
+          && hasAnyPermission(merchantId, 'product.edit', 'products.manage')
+          && noFixtureFlag(incoming())
+          && existing().merchantId == merchantId
+          && incoming().merchantId == merchantId
+          && incoming().aliasId == aliasId
+          && incoming().diff(existing()).affectedKeys().hasOnly(['alias', 'normalizedAlias', 'status', 'updatedAt'])
+          && isValidUpdatedTimestamp(incoming(), existing());
+
+        allow delete: if false;
+      }
+
+      // Unique uniqueness registries & internal guards — server/Admin SDK only
+      match /barcode_index/{codeId} {
+        allow read, write: if false;
+      }
+
+      match /sku_index/{codeId} {
+        allow read, write: if false;
+      }
+
+      match /movement_keys/{keyId} {
+        allow read, write: if false;
+      }
+
+      match /operations/{operationKey} {
+        allow read, write: if false;
+      }
+
+      match /counters/{counterId} {
+        allow read, write: if false;
+      }
+
+      // ---------------------------------------------------------------------
+      // Batch 2 Inventory Group — Ledger & Balances strictly server-written
+      // ---------------------------------------------------------------------
+      match /inventory_movements/{movementId} {
+        allow read: if isValidId(movementId)
+          && hasAnyPermission(merchantId, 'stock.view', 'inventory.view')
+          && resource.data.merchantId == merchantId
+          && isValidId(resource.data.storeId)
+          && hasStoreAccess(merchantId, resource.data.storeId);
+        allow write: if false;
+      }
+
+      match /stock_balances/{balanceId} {
+        allow read: if isValidId(balanceId)
+          && hasAnyPermission(merchantId, 'stock.view', 'inventory.view')
+          && resource.data.merchantId == merchantId
+          && isValidId(resource.data.storeId)
+          && hasStoreAccess(merchantId, resource.data.storeId);
+        allow write: if false;
+      }
+
+      match /stock_counts/{countId} {
+        allow read: if isValidId(countId)
+          && hasAnyPermission(merchantId, 'stock.view', 'inventory.view')
+          && resource.data.merchantId == merchantId
+          && isValidId(resource.data.storeId)
+          && hasStoreAccess(merchantId, resource.data.storeId);
+        allow write: if false;
+
+        match /count_lines/{lineId} {
+          allow read: if isValidId(countId)
+            && isValidId(lineId)
+            && hasAnyPermission(merchantId, 'stock.view', 'inventory.view')
+            && resource.data.merchantId == merchantId
+            && isValidId(resource.data.storeId)
+            && hasStoreAccess(merchantId, resource.data.storeId);
+          allow write: if false;
+        }
+      }
+
+      match /stock_adjustments/{adjustmentId} {
+        allow read: if isValidId(adjustmentId)
+          && hasAnyPermission(merchantId, 'stock.view', 'inventory.view')
+          && resource.data.merchantId == merchantId
+          && isValidId(resource.data.storeId)
+          && hasStoreAccess(merchantId, resource.data.storeId);
+        allow write: if false;
+      }
+
+      // ---------------------------------------------------------------------
+      // Batch 2 Sales, Returns & Payments Group
+      // ---------------------------------------------------------------------
+      match /sales/{saleId} {
+        allow get: if isValidId(saleId)
+          && hasAnyPermission(merchantId, 'sale.view', 'sales.view')
+          && resource.data.merchantId == merchantId
+          && isValidId(resource.data.storeId)
+          && hasStoreAccess(merchantId, resource.data.storeId)
+          && (
+            getMembership(merchantId).data.roleId != 'cashier'
+            || resource.data.createdBy == request.auth.uid
+            || hasPermission(merchantId, 'finance.view')
+          );
+
+        allow list: if hasAnyPermission(merchantId, 'sale.view', 'sales.view')
+          && resource.data.merchantId == merchantId
+          && isValidId(resource.data.storeId)
+          && hasStoreAccess(merchantId, resource.data.storeId)
+          && (
+            getMembership(merchantId).data.roleId != 'cashier'
+            || resource.data.createdBy == request.auth.uid
+            || hasPermission(merchantId, 'finance.view')
+          );
+
+        // Narrow draft create allowed (no saleNumber, zero money fields, status == draft, no fixture)
+        allow create: if isValidId(saleId)
+          && hasAnyPermission(merchantId, 'sale.create', 'sales.create')
+          && noFixtureFlag(incoming())
+          && incoming().merchantId == merchantId
+          && incoming().saleId == saleId
+          && isValidId(incoming().storeId)
+          && hasStoreAccess(merchantId, incoming().storeId)
+          && incoming().createdBy == request.auth.uid
+          && incoming().status == 'draft'
+          && !('saleNumber' in incoming())
+          && incoming().subtotalMinor == 0
+          && incoming().discountTotalMinor == 0
+          && incoming().totalMinor == 0
+          && incoming().paidMinor == 0
+          && incoming().balanceMinor == 0
+          && incoming().version == 1
+          && isValidCreatedTimestamps(incoming());
+
+        allow update, delete: if false;
+
+        match /receipts/{receiptId} {
+          allow read: if isValidId(saleId)
+            && isValidId(receiptId)
+            && hasAnyPermission(merchantId, 'sale.view', 'sales.view')
+            && resource.data.merchantId == merchantId
+            && isValidId(resource.data.storeId)
+            && hasStoreAccess(merchantId, resource.data.storeId);
+          allow write: if false;
+        }
+      }
+
+      // Raw sale_items contain costBasisMicroPerBase & cogsMinor -> finance.view required for direct Firestore read
+      match /sale_items/{itemId} {
+        allow read: if isValidId(itemId)
+          && hasAnyPermission(merchantId, 'sale.view', 'sales.view')
+          && hasPermission(merchantId, 'finance.view')
+          && resource.data.merchantId == merchantId
+          && isValidId(resource.data.storeId)
+          && hasStoreAccess(merchantId, resource.data.storeId);
+        allow write: if false;
+      }
+
+      match /payments/{paymentId} {
+        allow read: if isValidId(paymentId)
+          && (
+            hasPermission(merchantId, 'payment.view')
+            || hasAnyPermission(merchantId, 'finance.view', 'reports.view')
+          )
+          && resource.data.merchantId == merchantId
+          && (
+            !('storeId' in resource.data)
+            || resource.data.storeId == null
+            || hasStoreAccess(merchantId, resource.data.storeId)
+          );
+        allow write: if false;
+      }
+
+      match /returns/{returnId} {
+        allow read: if isValidId(returnId)
+          && hasAnyPermission(merchantId, 'sale.view', 'sales.view')
+          && resource.data.merchantId == merchantId
+          && isValidId(resource.data.storeId)
+          && hasStoreAccess(merchantId, resource.data.storeId);
+        allow write: if false;
+      }
+
+      match /unallocated_incomes/{recordId} {
+        allow read: if isValidId(recordId)
+          && hasAnyPermission(merchantId, 'finance.view', 'sale.view')
+          && resource.data.merchantId == merchantId
+          && isValidId(resource.data.storeId)
+          && hasStoreAccess(merchantId, resource.data.storeId);
+        allow write: if false;
+      }
+
+      match /cash_differences/{recordId} {
+        allow read: if isValidId(recordId)
+          && hasAnyPermission(merchantId, 'payment.view', 'payment.reconcile')
+          && resource.data.merchantId == merchantId
+          && isValidId(resource.data.storeId)
+          && hasStoreAccess(merchantId, resource.data.storeId);
+        allow write: if false;
+      }
+
+      // ---------------------------------------------------------------------
+      // Batch 2 Purchasing & Suppliers Group
+      // ---------------------------------------------------------------------
+      match /purchases/{purchaseId} {
+        allow read: if isValidId(purchaseId)
+          && hasAnyPermission(merchantId, 'purchase.view', 'purchases.manage')
+          && resource.data.merchantId == merchantId
+          && isValidId(resource.data.storeId)
+          && hasStoreAccess(merchantId, resource.data.storeId);
+        allow write: if false;
+      }
+
+      // Raw purchase_items contain cost fields -> finance.view required for direct Firestore read
+      match /purchase_items/{itemId} {
+        allow read: if isValidId(itemId)
+          && hasAnyPermission(merchantId, 'purchase.view', 'purchases.manage')
+          && hasPermission(merchantId, 'finance.view')
+          && resource.data.merchantId == merchantId
+          && isValidId(resource.data.storeId)
+          && hasStoreAccess(merchantId, resource.data.storeId);
+        allow write: if false;
+      }
+
+      match /goods_receipts/{receiptId} {
+        allow read: if isValidId(receiptId)
+          && hasAnyPermission(merchantId, 'purchase.view', 'purchases.manage')
+          && resource.data.merchantId == merchantId
+          && isValidId(resource.data.storeId)
+          && hasStoreAccess(merchantId, resource.data.storeId);
+        allow write: if false;
+      }
+
+      match /suppliers/{supplierId} {
+        allow read: if isValidId(supplierId)
+          && hasAnyPermission(merchantId, 'supplier.view', 'suppliers.manage')
+          && resource.data.merchantId == merchantId;
+        allow write: if false;
+
+        match /restricted_details/{docId} {
+          allow read: if isValidId(supplierId) && isValidId(docId) && isMerchantOwner(merchantId);
+          allow write: if false;
+        }
+      }
+
+      // ---------------------------------------------------------------------
+      // Batch 2 Expenses, Transfers, Summaries, Settings & Integrity
+      // ---------------------------------------------------------------------
+      match /expenses/{expenseId} {
+        allow read: if isValidId(expenseId)
+          && (
+            hasAnyPermission(merchantId, 'expense.view', 'expenses.manage')
+            || hasPermission(merchantId, 'finance.view')
+          )
+          && resource.data.merchantId == merchantId
+          && (
+            !('storeId' in resource.data)
+            || resource.data.storeId == null
+            || hasStoreAccess(merchantId, resource.data.storeId)
+          );
+        allow write: if false;
+
+        match /revisions/{revisionId} {
+          allow read: if isValidId(expenseId)
+            && isValidId(revisionId)
+            && (
+              hasAnyPermission(merchantId, 'expense.view', 'expenses.manage')
+              || hasPermission(merchantId, 'finance.view')
+            )
+            && resource.data.merchantId == merchantId;
+          allow write: if false;
+        }
+      }
+
+      match /expense_categories/{categoryId} {
+        allow read: if isValidId(categoryId)
+          && hasAnyPermission(merchantId, 'expense.view', 'expenses.manage')
+          && resource.data.merchantId == merchantId;
+        allow write: if false;
+      }
+
+      match /transfers/{transferId} {
+        allow read: if isValidId(transferId)
+          && hasPermission(merchantId, 'transfer.view')
+          && resource.data.merchantId == merchantId
+          && (
+            hasStoreAccess(merchantId, resource.data.fromStoreId)
+            || hasStoreAccess(merchantId, resource.data.toStoreId)
+          );
+        allow write: if false;
+      }
+
+      match /financial_summaries/{summaryId} {
+        allow read: if isValidId(summaryId)
+          && hasAnyPermission(merchantId, 'finance.view', 'reports.view')
+          && resource.data.merchantId == merchantId
+          && (
+            !('storeId' in resource.data)
+            || resource.data.storeId == null
+            || hasStoreAccess(merchantId, resource.data.storeId)
+          );
+        allow write: if false;
+      }
+
+      match /integrity_issues/{issueId} {
+        allow read: if isValidId(issueId)
+          && isActiveMember(merchantId)
+          && getMembership(merchantId).data.roleId in ['owner', 'administrator', 'manager']
+          && resource.data.merchantId == merchantId;
+        allow write: if false;
+      }
+
+      match /operational_settings/{settingId} {
+        allow read: if isValidId(settingId)
+          && isActiveMember(merchantId)
+          && resource.data.merchantId == merchantId;
+        allow write: if false;
+      }
+    }
+
+    // Collection Group Query Rules (Always tenant-isolated & permission-checked)
+    match /{path=**}/sale_items/{itemId} {
+      allow read: if resource.data.merchantId is string
+        && hasAnyPermission(resource.data.merchantId, 'sale.view', 'sales.view')
+        && hasPermission(resource.data.merchantId, 'finance.view')
+        && isValidId(resource.data.storeId)
+        && hasStoreAccess(resource.data.merchantId, resource.data.storeId);
+      allow write: if false;
+    }
+
+    match /{path=**}/inventory_movements/{movementId} {
+      allow read: if resource.data.merchantId is string
+        && hasAnyPermission(resource.data.merchantId, 'stock.view', 'inventory.view')
+        && isValidId(resource.data.storeId)
+        && hasStoreAccess(resource.data.merchantId, resource.data.storeId);
+      allow write: if false;
     }
 
     // -----------------------------------------------------------------------
@@ -757,7 +1175,6 @@ service cloud.firestore {
         && isValidCreatedTimestamps(incoming())
         && incoming().updatedByUid == request.auth.uid
         && (
-          // Path A: Initial owner bootstrap during createBusiness
           (
             incoming().uid == request.auth.uid
             && incoming().roleId == 'owner'
@@ -766,7 +1183,6 @@ service cloud.firestore {
             && getAfter(merchantPath(incoming().merchantId)).data.ownerUid == request.auth.uid
           )
           ||
-          // Path B: Accepting a verified, unexpired pending invitation for own email
           (
             incoming().uid == request.auth.uid
             && incoming().roleId != 'owner'
@@ -795,7 +1211,6 @@ service cloud.firestore {
         && incoming().uid == existing().uid
         && incoming().updatedByUid == request.auth.uid
         && (
-          // Action 1: Role / permission / store scope update (cannot modify self or overwrite owner unless transfer)
           (
             hasPermission(existing().merchantId, 'staff.manage')
             && existing().uid != request.auth.uid
@@ -812,7 +1227,6 @@ service cloud.firestore {
             ])
           )
           ||
-          // Action 2: Suspend / reinstate / remove non-owner staff
           (
             hasPermission(existing().merchantId, 'staff.manage')
             && existing().uid != request.auth.uid
@@ -821,7 +1235,6 @@ service cloud.firestore {
             && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt', 'updatedByUid'])
           )
           ||
-          // Action 3: Owner transfer atomic swap
           (
             isMerchantOwner(existing().merchantId)
             && incoming().diff(existing()).affectedKeys().hasOnly(['roleId', 'permissions', 'storeAccess', 'updatedAt', 'updatedByUid'])
@@ -865,14 +1278,12 @@ service cloud.firestore {
         && isValidUpdatedTimestamp(incoming(), existing())
         && existing().status == 'pending'
         && (
-          // Action 1: Inviter / Admin revokes pending invitation
           (
             hasPermission(existing().merchantId, 'staff.manage')
             && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
             && incoming().status == 'revoked'
           )
           ||
-          // Action 2: Invited verified user accepts unexpired invite and atomically creates own membership
           (
             existing().email == request.auth.token.email.lower()
             && existing().expiresAt > request.time

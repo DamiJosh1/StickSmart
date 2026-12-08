@@ -26,7 +26,21 @@ service firebase.storage {
     function isActiveMemberOf(merchantId) {
       return isVerifiedEmail()
         && isValidId(merchantId)
-        && membershipDoc(merchantId).data.status == 'active';
+        && membershipDoc(merchantId).data.status == 'active'
+        && membershipDoc(merchantId).data.merchantId == merchantId;
+    }
+
+    function hasPerm(merchantId, perm) {
+      let member = membershipDoc(merchantId).data;
+      return isActiveMemberOf(merchantId)
+        && (
+          member.roleId == 'owner'
+          || (member.permissions is list && perm in member.permissions)
+        );
+    }
+
+    function hasAnyPerm(merchantId, permA, permB) {
+      return hasPerm(merchantId, permA) || hasPerm(merchantId, permB);
     }
 
     function hasStoreAccess(merchantId, storeId) {
@@ -47,7 +61,79 @@ service firebase.storage {
       allow delete: if isSignedIn() && request.auth.uid == uid;
     }
 
-    // Store receipts & shelf images (max 10 MB, JPEG/PNG/WEBP)
+    // Batch 2 Product Images: merchants/{merchantId}/products/{productId}/{fileId}
+    match /merchants/{merchantId}/products/{productId}/{fileId} {
+      allow read: if isActiveMemberOf(merchantId) && isValidId(productId) && isValidId(fileId);
+      allow write: if isValidId(productId)
+        && isValidId(fileId)
+        && hasAnyPerm(merchantId, 'product.edit', 'products.manage')
+        && request.resource != null
+        && request.resource.size > 0
+        && request.resource.size <= 5 * 1024 * 1024
+        && request.resource.contentType.matches('image/(jpeg|png|webp)');
+      allow delete: if false;
+    }
+
+    // Batch 2 Expense Receipts: merchants/{merchantId}/expenses/{expenseId}/{fileId}
+    match /merchants/{merchantId}/expenses/{expenseId}/{fileId} {
+      allow read: if isValidId(expenseId)
+        && isValidId(fileId)
+        && (hasAnyPerm(merchantId, 'expense.view', 'expenses.manage') || hasPerm(merchantId, 'finance.view'));
+      allow write: if isValidId(expenseId)
+        && isValidId(fileId)
+        && hasAnyPerm(merchantId, 'expense.create', 'expenses.manage')
+        && request.resource != null
+        && request.resource.size > 0
+        && request.resource.size <= 10 * 1024 * 1024
+        && (
+          request.resource.contentType.matches('image/(jpeg|png|webp)')
+          || request.resource.contentType == 'application/pdf'
+        );
+      allow delete: if false;
+    }
+
+    // Batch 2 Supplier Invoices: merchants/{merchantId}/suppliers/{supplierId}/invoices/{fileId}
+    match /merchants/{merchantId}/suppliers/{supplierId}/invoices/{fileId} {
+      allow read: if isValidId(supplierId)
+        && isValidId(fileId)
+        && hasAnyPerm(merchantId, 'purchase.view', 'purchases.manage');
+      allow write: if isValidId(supplierId)
+        && isValidId(fileId)
+        && hasAnyPerm(merchantId, 'purchase.create', 'purchases.manage')
+        && request.resource != null
+        && request.resource.size > 0
+        && request.resource.size <= 20 * 1024 * 1024
+        && (
+          request.resource.contentType.matches('image/(jpeg|png|webp)')
+          || request.resource.contentType == 'application/pdf'
+        );
+      allow delete: if false;
+    }
+
+    // Batch 2 Delivery Evidence: merchants/{merchantId}/receipts/{receiptId}/{fileId}
+    match /merchants/{merchantId}/receipts/{receiptId}/{fileId} {
+      allow read: if isValidId(receiptId)
+        && isValidId(fileId)
+        && hasAnyPerm(merchantId, 'purchase.view', 'purchases.manage');
+      allow write: if isValidId(receiptId)
+        && isValidId(fileId)
+        && hasAnyPerm(merchantId, 'purchase.receive', 'purchases.manage')
+        && request.resource != null
+        && request.resource.size > 0
+        && request.resource.size <= 10 * 1024 * 1024
+        && (
+          request.resource.contentType.matches('image/(jpeg|png|webp)')
+          || request.resource.contentType == 'application/pdf'
+        );
+      allow delete: if false;
+    }
+
+    // Batch 2 Report Exports: merchants/{merchantId}/exports/{fileId} — server write only, short-lived signed URL
+    match /merchants/{merchantId}/exports/{fileId} {
+      allow read, write: if false;
+    }
+
+    // Batch 1 Store receipts & shelf images (preserved for continuity)
     match /merchants/{merchantId}/stores/{storeId}/{folder}/{fileId} {
       allow read: if isActiveMemberOf(merchantId)
         && isValidId(storeId)

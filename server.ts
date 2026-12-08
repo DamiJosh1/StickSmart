@@ -19,6 +19,8 @@ import {
   type AuthenticatedRequest,
 } from './backend/middleware';
 import { generateSecureInvitationToken, hashInvitationToken } from './backend/services/foundationHandlers';
+import { createFirestoreAdminOperationsRepository } from './backend/firestoreAdminOperationsRepository';
+import { StickSmartOperationsService } from './backend/services/batch2Service';
 import { executeDemoCleanupPlan, runDemoCleanupDryRun, type CleanupCandidateRecord } from './backend/domain/cleanup';
 import firebaseConfig from './firebase-applet-config.json';
 
@@ -30,12 +32,16 @@ export function createApp() {
   app.use(express.json({ limit: '512kb' }));
   app.use(attachReferenceId);
 
+  const operationsService = new StickSmartOperationsService(
+    createFirestoreAdminOperationsRepository()
+  );
+
   // Public health check (never exposes secrets or keys)
   app.get('/api/v1/health', (_req, res) => {
     res.json(
       okResponse({
-        service: 'StickSmart Backend Foundation',
-        batch: 1,
+        service: 'StickSmart Backend Operations',
+        batch: 2,
         projectId: firebaseConfig.projectId,
         databaseConfigured: Boolean(firebaseConfig.firestoreDatabaseId),
         timestamp: new Date().toISOString(),
@@ -168,6 +174,58 @@ export function createApp() {
             })
           )
         );
+      } catch (err) {
+        sendApiError(err, req, res);
+      }
+    }
+  );
+
+  // Server-side Gemini AI unstructured sale parser (never returns secrets, creates draft_ai with zero stock effect)
+  app.post(
+    '/api/v1/sales/parse-text',
+    requireFirebaseAuthMiddleware,
+    async (req: AuthenticatedRequest, res) => {
+      try {
+        const result = await operationsService.parseSaleText(
+          {
+            uid: req.authUser!.uid,
+            email: req.authUser!.email,
+            emailVerified: req.authUser!.emailVerified,
+            displayName: req.authUser!.displayName,
+            recentAuthTimestampMs: req.authUser!.recentAuthTimestampMs,
+            source: 'client',
+            requestId: req.referenceId,
+          },
+          req.body
+        );
+        res.json(okResponse(result));
+      } catch (err) {
+        sendApiError(err, req, res);
+      }
+    }
+  );
+
+  // Unified Batch 2 server operation endpoint (verified against Firebase Auth, membership, store & state)
+  app.post(
+    '/api/v1/ops/:operation',
+    requireFirebaseAuthMiddleware,
+    async (req: AuthenticatedRequest, res) => {
+      try {
+        const opName = String(req.params.operation || '');
+        const result = await operationsService.executeOperation(
+          opName,
+          {
+            uid: req.authUser!.uid,
+            email: req.authUser!.email,
+            emailVerified: req.authUser!.emailVerified,
+            displayName: req.authUser!.displayName,
+            recentAuthTimestampMs: req.authUser!.recentAuthTimestampMs,
+            source: 'client',
+            requestId: req.referenceId,
+          },
+          req.body
+        );
+        res.json(okResponse(result));
       } catch (err) {
         sendApiError(err, req, res);
       }

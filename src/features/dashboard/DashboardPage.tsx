@@ -272,7 +272,7 @@ export function DashboardPage() {
           leftIcon={<MessageSquareText className="h-4 w-4" />}
           onClick={() => navigate(ROUTES.ASSISTANT)}
         >
-          Ask StickSmart
+          Ask Sticksmartix
         </Button>
       </div>
 
@@ -287,7 +287,7 @@ export function DashboardPage() {
             <Badge variant="neutral">Data status: No records yet</Badge>
           </div>
           <p className="mt-1 text-[13px] leading-[19px] text-[var(--text-secondary)]">
-            No products, sales, stock receipts, or expenses have been recorded yet. StickSmart never displays estimated or sample totals before real entries are logged.
+            No products, sales, stock receipts, or expenses have been recorded yet. Sticksmartix never displays estimated or sample totals before real entries are logged.
           </p>
           <div className="mt-5 grid grid-cols-1 gap-3 md:grid-cols-2">
             {[

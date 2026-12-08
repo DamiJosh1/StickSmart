@@ -41,12 +41,14 @@ export function buildAuditLogEntry(params: {
   summary: string;
   before?: Record<string, unknown>;
   after?: Record<string, unknown>;
-  source: AuditLogDoc['source'];
+  source: AuditLogDoc['source'] | 'client' | 'job';
   requestId: string;
   createdAt: string;
 }): AuditLogDoc {
   const sanitizedBefore = sanitizeAuditRecord(params.before);
   const sanitizedAfter = sanitizeAuditRecord(params.after);
+  const normalizedSource: AuditLogDoc['source'] =
+    params.source === 'client' ? 'web' : params.source === 'job' ? 'function' : params.source;
 
   return {
     logId: params.logId ?? createReferenceId('log'),
@@ -68,7 +70,7 @@ export function buildAuditLogEntry(params: {
           },
         }
       : {}),
-    source: params.source,
+    source: normalizedSource,
     requestId: params.requestId,
     createdAt: params.createdAt,
   };

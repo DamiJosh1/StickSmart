@@ -58,13 +58,13 @@ export const USE_EMULATORS =
   readEnv('VITE_USE_EMULATORS') === 'true' && isLocalhost && APP_ENV === 'dev';
 
 export const firebaseConfig: FirebaseClientConfig = {
-  projectId: readEnv('VITE_FIREBASE_PROJECT_ID') || rawAppletConfig.projectId,
-  appId: readEnv('VITE_FIREBASE_APP_ID') || rawAppletConfig.appId,
-  apiKey: readEnv('VITE_FIREBASE_API_KEY') || rawAppletConfig.apiKey,
-  authDomain: readEnv('VITE_FIREBASE_AUTH_DOMAIN') || rawAppletConfig.authDomain,
+  projectId: rawAppletConfig.projectId || readEnv('VITE_FIREBASE_PROJECT_ID') || '',
+  appId: rawAppletConfig.appId || readEnv('VITE_FIREBASE_APP_ID') || '',
+  apiKey: rawAppletConfig.apiKey || readEnv('VITE_FIREBASE_API_KEY') || '',
+  authDomain: rawAppletConfig.authDomain || readEnv('VITE_FIREBASE_AUTH_DOMAIN') || '',
   firestoreDatabaseId:
-    readEnv('VITE_FIREBASE_DATABASE_ID') || rawAppletConfig.firestoreDatabaseId || '(default)',
-  storageBucket: readEnv('VITE_FIREBASE_STORAGE_BUCKET') || rawAppletConfig.storageBucket,
+    rawAppletConfig.firestoreDatabaseId || readEnv('VITE_FIREBASE_DATABASE_ID') || '(default)',
+  storageBucket: rawAppletConfig.storageBucket || readEnv('VITE_FIREBASE_STORAGE_BUCKET') || '',
   messagingSenderId: rawAppletConfig.messagingSenderId,
   measurementId: rawAppletConfig.measurementId || '',
   oAuthClientId: rawAppletConfig.oAuthClientId || '',

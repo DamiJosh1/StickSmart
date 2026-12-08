@@ -371,7 +371,7 @@ export function InvoiceScanPage() {
                   <div className="mb-4 flex items-center gap-2 rounded-[8px] border border-[var(--warning)]/40 bg-[var(--warning-bg)] px-3.5 py-2.5 text-[13px] text-[var(--warning)]">
                     <AlertCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
                     <span>
-                      {unresolvedLines.length} unmatched item(s) must be mapped to a StickSmart
+                      {unresolvedLines.length} unmatched item(s) must be mapped to a Sticksmartix
                       product, marked to create a new product, or skipped before confirming delivery.
                     </span>
                   </div>
@@ -434,7 +434,7 @@ export function InvoiceScanPage() {
                                 className="mb-2 min-h-[36px] w-full rounded-[6px] border border-[var(--border)] bg-[var(--app-bg)] px-2.5 text-[13px] font-medium text-[var(--text-primary)]"
                               />
                               <select
-                                aria-label="Matched StickSmart product"
+                                aria-label="Matched Sticksmartix product"
                                 value={
                                   createNewIds[item.id] ? '__create__' : item.matchedProductId ?? ''
                                 }
@@ -456,7 +456,7 @@ export function InvoiceScanPage() {
                                 }}
                                 className="min-h-[36px] w-full rounded-[6px] border border-[var(--border)] bg-[var(--surface)] px-2.5 text-[12px]"
                               >
-                                <option value="">Select StickSmart product to match...</option>
+                                <option value="">Select Sticksmartix product to match...</option>
                                 {merchantProducts.map((p) => (
                                   <option key={p.id} value={p.id}>
                                     {p.name} ({p.baseUnit})
@@ -603,7 +603,7 @@ export function InvoiceScanPage() {
                               htmlFor={`inv-match-mob-${item.id}`}
                               className="mb-1 block text-[12px] font-medium text-[var(--text-secondary)]"
                             >
-                              Matched StickSmart product
+                              Matched Sticksmartix product
                             </label>
                             <select
                               id={`inv-match-mob-${item.id}`}

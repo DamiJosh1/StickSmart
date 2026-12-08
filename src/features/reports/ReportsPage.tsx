@@ -244,7 +244,7 @@ export function ReportsPage() {
         <div className="flex items-start justify-between">
           <div>
             <p className="text-[11px] uppercase tracking-wide text-[#667085]">
-              StickSmart Operational Report
+              Sticksmartix Operational Report
             </p>
             <h1 className="text-[18px] font-bold text-[#17212F]">
               {activeMerchant.name} — {activeMeta.label}
@@ -1509,7 +1509,7 @@ export function ReportsPage() {
         <div className="flex items-center justify-between">
           <span>
             <Info className="mr-1 inline h-3 w-3" />
-            StickSmart • {activeMerchant.name} • Printed {generatedTimestamp}
+            Sticksmartix • {activeMerchant.name} • Printed {generatedTimestamp}
           </span>
           <span>Data completeness: {calculator.completeness.level}</span>
         </div>

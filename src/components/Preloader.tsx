@@ -7,7 +7,7 @@ export function Preloader() {
       className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-[var(--app-bg)] px-6"
       role="status"
       aria-live="polite"
-      aria-label="Loading StickSmart"
+      aria-label="Loading Sticksmartix"
     >
       <div className="flex flex-col items-center gap-4">
         <BrandWordmark size="lg" />

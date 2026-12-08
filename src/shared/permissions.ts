@@ -1,6 +1,7 @@
-// Batch 1 System Roles & Granular Permission Matrix (PDF Pages 25 & 35)
+// Batch 1 & Batch 2 System Roles & Granular Permission Matrix (Batch 2 PDF Page 43)
 
 export const PERMISSION_KEYS = {
+  // Batch 1 Foundation Permissions
   BUSINESS_VIEW: 'business.view',
   BUSINESS_MANAGE: 'business.manage',
   STORES_VIEW: 'stores.view',
@@ -23,6 +24,70 @@ export const PERMISSION_KEYS = {
   STAFF_MANAGE: 'staff.manage',
   AUDIT_VIEW: 'audit.view',
   BILLING_MANAGE: 'billing.manage',
+
+  // Batch 2 Catalogue Permissions
+  PRODUCT_VIEW: 'product.view',
+  PRODUCT_CREATE: 'product.create',
+  PRODUCT_EDIT: 'product.edit',
+  PRODUCT_PRICE_CHANGE: 'product.price.change',
+  PRODUCT_ARCHIVE: 'product.archive',
+  PRODUCT_DELETE: 'product.delete',
+  PRODUCT_MANAGE: 'product.manage',
+
+  // Batch 2 Inventory Permissions
+  STOCK_VIEW: 'stock.view',
+  STOCK_OPENING: 'stock.opening',
+  STOCK_ADJUST: 'stock.adjust',
+  STOCK_ADJUST_APPROVE: 'stock.adjust.approve',
+  STOCK_COUNT: 'stock.count',
+  STOCK_COUNT_COMPLETE: 'stock.count.complete',
+  STOCK_RECONCILE: 'stock.reconcile',
+
+  // Batch 2 Sales & Returns Permissions
+  SALE_VIEW: 'sale.view',
+  SALE_CREATE: 'sale.create',
+  SALE_DISCOUNT: 'sale.discount',
+  SALE_PRICE_OVERRIDE: 'sale.price.override',
+  SALE_BACKDATE: 'sale.backdate',
+  SALE_CATCHUP: 'sale.catchup',
+  SALE_RETURN: 'sale.return',
+  SALE_RETURN_APPROVE: 'sale.return.approve',
+  SALE_VOID: 'sale.void',
+
+  // Batch 2 Payments Permissions
+  PAYMENT_VIEW: 'payment.view',
+  PAYMENT_CREATE: 'payment.create',
+  PAYMENT_RECONCILE: 'payment.reconcile',
+
+  // Batch 2 Purchasing & Supplier Permissions
+  PURCHASE_VIEW: 'purchase.view',
+  PURCHASE_CREATE: 'purchase.create',
+  PURCHASE_RECEIVE: 'purchase.receive',
+  PURCHASE_RECEIVE_REVERSE: 'purchase.receive.reverse',
+  PURCHASE_MANAGE: 'purchase.manage',
+  PURCHASE_RETURN: 'purchase.return',
+  SUPPLIER_VIEW: 'supplier.view',
+  SUPPLIER_MANAGE: 'supplier.manage',
+  SUPPLIER_PAY: 'supplier.pay',
+
+  // Batch 2 Expenses Permissions
+  EXPENSE_VIEW: 'expense.view',
+  EXPENSE_CREATE: 'expense.create',
+  EXPENSE_EDIT: 'expense.edit',
+  EXPENSE_MANAGE: 'expense.manage',
+
+  // Batch 2 Transfers Permissions
+  TRANSFER_VIEW: 'transfer.view',
+  TRANSFER_CREATE: 'transfer.create',
+  TRANSFER_DISPATCH: 'transfer.dispatch',
+  TRANSFER_RECEIVE: 'transfer.receive',
+
+  // Batch 2 Finance, Settings & Owner Safeguards
+  FINANCE_VIEW: 'finance.view',
+  FINANCE_MANAGE: 'finance.manage',
+  SETTINGS_MANAGE: 'settings.manage',
+  PERIOD_LOCK: 'period.lock',
+  BALANCE_REBUILD: 'balance.rebuild',
 } as const;
 
 export type PermissionKey = (typeof PERMISSION_KEYS)[keyof typeof PERMISSION_KEYS];
@@ -34,16 +99,18 @@ export type SystemRoleId =
   | 'administrator'
   | 'manager'
   | 'cashier'
-  | 'inventory_staff';
+  | 'inventory_staff'
+  | 'viewer';
 
 export type MembershipRoleId = SystemRoleId | 'custom';
 
 export const ROLE_RANK: Record<SystemRoleId, number> = {
-  owner: 5,
-  administrator: 4,
-  manager: 3,
+  owner: 6,
+  administrator: 5,
+  manager: 4,
   cashier: 2,
   inventory_staff: 2,
+  viewer: 1,
 };
 
 export const ROLE_DISPLAY_NAMES: Record<MembershipRoleId, string> = {
@@ -52,14 +119,21 @@ export const ROLE_DISPLAY_NAMES: Record<MembershipRoleId, string> = {
   manager: 'Manager',
   cashier: 'Cashier',
   inventory_staff: 'Inventory Staff',
+  viewer: 'Viewer',
   custom: 'Custom Role',
 };
 
+const OWNER_ONLY_PERMISSIONS = new Set<PermissionKey>([
+  PERMISSION_KEYS.BILLING_MANAGE,
+  PERMISSION_KEYS.SETTINGS_MANAGE,
+  PERMISSION_KEYS.PERIOD_LOCK,
+  PERMISSION_KEYS.BALANCE_REBUILD,
+  PERMISSION_KEYS.FINANCE_MANAGE,
+]);
+
 export const SYSTEM_ROLE_PERMISSIONS: Record<SystemRoleId, readonly PermissionKey[]> = {
   owner: [...ALL_PERMISSION_KEYS],
-  administrator: ALL_PERMISSION_KEYS.filter(
-    (perm) => perm !== PERMISSION_KEYS.BILLING_MANAGE
-  ),
+  administrator: ALL_PERMISSION_KEYS.filter((perm) => !OWNER_ONLY_PERMISSIONS.has(perm)),
   manager: [
     PERMISSION_KEYS.BUSINESS_VIEW,
     PERMISSION_KEYS.STORES_VIEW,
@@ -80,6 +154,50 @@ export const SYSTEM_ROLE_PERMISSIONS: Record<SystemRoleId, readonly PermissionKe
     PERMISSION_KEYS.AI_USE,
     PERMISSION_KEYS.STAFF_VIEW,
     PERMISSION_KEYS.AUDIT_VIEW,
+
+    // Batch 2 Manager defaults (finance.view & owner settings excluded by default per PDF p.43)
+    PERMISSION_KEYS.PRODUCT_VIEW,
+    PERMISSION_KEYS.PRODUCT_CREATE,
+    PERMISSION_KEYS.PRODUCT_EDIT,
+    PERMISSION_KEYS.PRODUCT_PRICE_CHANGE,
+    PERMISSION_KEYS.PRODUCT_ARCHIVE,
+    PERMISSION_KEYS.PRODUCT_MANAGE,
+    PERMISSION_KEYS.STOCK_VIEW,
+    PERMISSION_KEYS.STOCK_OPENING,
+    PERMISSION_KEYS.STOCK_ADJUST,
+    PERMISSION_KEYS.STOCK_ADJUST_APPROVE,
+    PERMISSION_KEYS.STOCK_COUNT,
+    PERMISSION_KEYS.STOCK_COUNT_COMPLETE,
+    PERMISSION_KEYS.STOCK_RECONCILE,
+    PERMISSION_KEYS.SALE_VIEW,
+    PERMISSION_KEYS.SALE_CREATE,
+    PERMISSION_KEYS.SALE_DISCOUNT,
+    PERMISSION_KEYS.SALE_PRICE_OVERRIDE,
+    PERMISSION_KEYS.SALE_BACKDATE,
+    PERMISSION_KEYS.SALE_CATCHUP,
+    PERMISSION_KEYS.SALE_RETURN,
+    PERMISSION_KEYS.SALE_RETURN_APPROVE,
+    PERMISSION_KEYS.SALE_VOID,
+    PERMISSION_KEYS.PAYMENT_VIEW,
+    PERMISSION_KEYS.PAYMENT_CREATE,
+    PERMISSION_KEYS.PAYMENT_RECONCILE,
+    PERMISSION_KEYS.PURCHASE_VIEW,
+    PERMISSION_KEYS.PURCHASE_CREATE,
+    PERMISSION_KEYS.PURCHASE_RECEIVE,
+    PERMISSION_KEYS.PURCHASE_RECEIVE_REVERSE,
+    PERMISSION_KEYS.PURCHASE_MANAGE,
+    PERMISSION_KEYS.PURCHASE_RETURN,
+    PERMISSION_KEYS.SUPPLIER_VIEW,
+    PERMISSION_KEYS.SUPPLIER_MANAGE,
+    PERMISSION_KEYS.SUPPLIER_PAY,
+    PERMISSION_KEYS.EXPENSE_VIEW,
+    PERMISSION_KEYS.EXPENSE_CREATE,
+    PERMISSION_KEYS.EXPENSE_EDIT,
+    PERMISSION_KEYS.EXPENSE_MANAGE,
+    PERMISSION_KEYS.TRANSFER_VIEW,
+    PERMISSION_KEYS.TRANSFER_CREATE,
+    PERMISSION_KEYS.TRANSFER_DISPATCH,
+    PERMISSION_KEYS.TRANSFER_RECEIVE,
   ],
   cashier: [
     PERMISSION_KEYS.BUSINESS_VIEW,
@@ -88,8 +206,19 @@ export const SYSTEM_ROLE_PERMISSIONS: Record<SystemRoleId, readonly PermissionKe
     PERMISSION_KEYS.INVENTORY_VIEW,
     PERMISSION_KEYS.SALES_CREATE,
     PERMISSION_KEYS.SALES_VIEW,
-    PERMISSION_KEYS.EXPENSES_MANAGE,
     PERMISSION_KEYS.AI_USE,
+    // Batch 2 Cashier defaults (no void, no price change, no approval, no finance.view per PDF p.43)
+    PERMISSION_KEYS.PRODUCT_VIEW,
+    PERMISSION_KEYS.STOCK_VIEW,
+    PERMISSION_KEYS.STOCK_ADJUST,
+    PERMISSION_KEYS.STOCK_COUNT,
+    PERMISSION_KEYS.SALE_VIEW,
+    PERMISSION_KEYS.SALE_CREATE,
+    PERMISSION_KEYS.SALE_DISCOUNT,
+    PERMISSION_KEYS.SALE_RETURN,
+    PERMISSION_KEYS.PAYMENT_VIEW,
+    PERMISSION_KEYS.PAYMENT_CREATE,
+    PERMISSION_KEYS.TRANSFER_VIEW,
   ],
   inventory_staff: [
     PERMISSION_KEYS.BUSINESS_VIEW,
@@ -101,6 +230,34 @@ export const SYSTEM_ROLE_PERMISSIONS: Record<SystemRoleId, readonly PermissionKe
     PERMISSION_KEYS.PURCHASES_MANAGE,
     PERMISSION_KEYS.STOCKTAKE_MANAGE,
     PERMISSION_KEYS.AI_USE,
+    // Batch 2 Inventory Staff defaults
+    PERMISSION_KEYS.PRODUCT_VIEW,
+    PERMISSION_KEYS.PRODUCT_CREATE,
+    PERMISSION_KEYS.PRODUCT_EDIT,
+    PERMISSION_KEYS.PRODUCT_MANAGE,
+    PERMISSION_KEYS.STOCK_VIEW,
+    PERMISSION_KEYS.STOCK_OPENING,
+    PERMISSION_KEYS.STOCK_ADJUST,
+    PERMISSION_KEYS.STOCK_COUNT,
+    PERMISSION_KEYS.STOCK_COUNT_COMPLETE,
+    PERMISSION_KEYS.PURCHASE_VIEW,
+    PERMISSION_KEYS.PURCHASE_CREATE,
+    PERMISSION_KEYS.PURCHASE_RECEIVE,
+    PERMISSION_KEYS.SUPPLIER_VIEW,
+    PERMISSION_KEYS.TRANSFER_VIEW,
+    PERMISSION_KEYS.TRANSFER_CREATE,
+    PERMISSION_KEYS.TRANSFER_DISPATCH,
+    PERMISSION_KEYS.TRANSFER_RECEIVE,
+  ],
+  viewer: [
+    PERMISSION_KEYS.BUSINESS_VIEW,
+    PERMISSION_KEYS.STORES_VIEW,
+    PERMISSION_KEYS.PRODUCTS_VIEW,
+    PERMISSION_KEYS.PRODUCT_VIEW,
+    PERMISSION_KEYS.INVENTORY_VIEW,
+    PERMISSION_KEYS.STOCK_VIEW,
+    PERMISSION_KEYS.SALES_VIEW,
+    PERMISSION_KEYS.SALE_VIEW,
   ],
 };
 
@@ -113,25 +270,19 @@ export function isValidPermissionKey(key: string): key is PermissionKey {
   return (ALL_PERMISSION_KEYS as readonly string[]).includes(key);
 }
 
-/**
- * Resolves effective permission keys server-side or in deterministic shared logic.
- * Owner always receives full permissions.
- */
 export function resolvePermissions(
   roleId: MembershipRoleId,
   basePermissions?: readonly string[],
   overrides?: PermissionOverrides
 ): PermissionKey[] {
-  const base =
-    roleId === 'owner'
-      ? SYSTEM_ROLE_PERMISSIONS.owner
-      : roleId === 'custom'
-      ? (basePermissions ?? []).filter(isValidPermissionKey)
-      : SYSTEM_ROLE_PERMISSIONS[roleId];
-
   if (roleId === 'owner') {
     return [...SYSTEM_ROLE_PERMISSIONS.owner];
   }
+
+  const base =
+    roleId === 'custom'
+      ? (basePermissions ?? []).filter(isValidPermissionKey)
+      : SYSTEM_ROLE_PERMISSIONS[roleId];
 
   const set = new Set<PermissionKey>(base);
   for (const g of overrides?.grant ?? []) {
@@ -143,12 +294,6 @@ export function resolvePermissions(
   return Array.from(set);
 }
 
-/**
- * Enforces privilege-escalation ceiling:
- * - No one can invite/assign `owner` directly (must use explicit transferOwnership)
- * - Actor must have `staff.manage` (checked separately) and strictly higher rank than target role,
- *   except owners who can assign `administrator`.
- */
 export function canAssignRole(
   actorRoleId: MembershipRoleId,
   targetRoleId: SystemRoleId,
@@ -178,7 +323,6 @@ export function canAssignRole(
     return { allowed: true };
   }
 
-  // Custom / other roles holding staff.manage cannot grant permissions they do not themselves hold
   if (actorRoleId === 'custom' && actorEffectivePermissions) {
     const missing = targetPerms.filter((p) => !actorPerms.has(p));
     if (missing.length > 0) {
@@ -206,9 +350,17 @@ export function hasEffectivePermission(
   return Array.isArray(permissions) && permissions.includes(required);
 }
 
-/**
- * Compatibility bridge between Batch 1 5-role system and existing 3-tier UI shell ('Owner' | 'Manager' | 'Staff').
- */
+export function hasAnyEffectivePermission(
+  roleId: MembershipRoleId | undefined,
+  permissions: readonly string[] | undefined,
+  requiredAny: readonly PermissionKey[]
+): boolean {
+  if (!roleId) return false;
+  if (roleId === 'owner') return true;
+  if (!Array.isArray(permissions)) return false;
+  return requiredAny.some((p) => permissions.includes(p));
+}
+
 export function mapSystemRoleToUiRole(roleId: MembershipRoleId): 'Owner' | 'Manager' | 'Staff' {
   if (roleId === 'owner' || roleId === 'administrator') return 'Owner';
   if (roleId === 'manager') return 'Manager';

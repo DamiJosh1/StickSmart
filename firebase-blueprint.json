@@ -5,710 +5,815 @@
       "description": "Private user account and onboarding progress document stored at /users/{uid}. Never stores roles or business records.",
       "type": "object",
       "properties": {
-        "uid": {
-          "type": "string",
-          "description": "Firebase Auth UID matching the document ID.",
-          "pattern": "^[a-zA-Z0-9_\\-]+$",
-          "minLength": 1,
-          "maxLength": 128
-        },
-        "email": {
-          "type": "string",
-          "format": "email",
-          "description": "Lowercase normalized account email.",
-          "maxLength": 254
-        },
-        "displayName": {
-          "type": "string",
-          "description": "Full display name for the user.",
-          "minLength": 1,
-          "maxLength": 100
-        },
-        "phone": {
-          "type": "string",
-          "description": "Optional contact phone number.",
-          "maxLength": 32
-        },
-        "status": {
-          "type": "string",
-          "enum": ["active", "deactivated", "pending_deletion"],
-          "description": "Lifecycle status of the user account."
-        },
-        "emailVerified": {
-          "type": "boolean",
-          "description": "Whether email ownership has been verified."
-        },
-        "activeMerchantId": {
-          "type": "string",
-          "description": "Currently selected merchant workspace ID or empty when none exists.",
-          "pattern": "^[a-zA-Z0-9_\\-]*$",
-          "maxLength": 128
-        },
-        "onboarding": {
-          "type": "object",
-          "description": "Business setup progress state and saved draft fields."
-        },
-        "locale": {
-          "type": "string",
-          "description": "BCP-47 locale preference.",
-          "maxLength": 16
-        },
-        "timezone": {
-          "type": "string",
-          "description": "IANA timezone preference.",
-          "maxLength": 64
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time",
-          "description": "Server creation timestamp."
-        },
-        "updatedAt": {
-          "type": "string",
-          "format": "date-time",
-          "description": "Server last-updated timestamp."
-        },
-        "lastLoginAt": {
-          "type": "string",
-          "format": "date-time",
-          "description": "Server last sign-in timestamp."
-        }
+        "uid": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "minLength": 1, "maxLength": 128 },
+        "email": { "type": "string", "format": "email", "maxLength": 254 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "phone": { "type": "string", "maxLength": 32 },
+        "status": { "type": "string", "enum": ["active", "deactivated", "pending_deletion"] },
+        "emailVerified": { "type": "boolean" },
+        "activeMerchantId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]*$", "maxLength": 128 },
+        "onboarding": { "type": "object" },
+        "locale": { "type": "string", "maxLength": 16 },
+        "timezone": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "lastLoginAt": { "type": "string", "format": "date-time" }
       },
-      "required": [
-        "uid",
-        "email",
-        "displayName",
-        "status",
-        "emailVerified",
-        "onboarding",
-        "createdAt",
-        "updatedAt"
-      ]
+      "required": ["uid", "email", "displayName", "status", "emailVerified", "onboarding", "createdAt", "updatedAt"]
     },
     "Merchant": {
       "title": "Merchant",
       "description": "Business tenant root document stored at /merchants/{merchantId}.",
       "type": "object",
       "properties": {
-        "merchantId": {
-          "type": "string",
-          "pattern": "^[a-zA-Z0-9_\\-]+$",
-          "minLength": 1,
-          "maxLength": 128
-        },
-        "businessName": {
-          "type": "string",
-          "minLength": 2,
-          "maxLength": 120
-        },
-        "businessNameNormalized": {
-          "type": "string",
-          "minLength": 2,
-          "maxLength": 120
-        },
-        "category": {
-          "type": "string",
-          "enum": ["retail", "wholesale", "pharmacy", "restaurant", "other"]
-        },
-        "currency": {
-          "type": "string",
-          "pattern": "^[A-Z]{3}$",
-          "minLength": 3,
-          "maxLength": 3
-        },
-        "currencyMinorUnits": {
-          "type": "integer"
-        },
-        "country": {
-          "type": "string",
-          "minLength": 2,
-          "maxLength": 80
-        },
-        "timezone": {
-          "type": "string",
-          "minLength": 2,
-          "maxLength": 64
-        },
-        "operatingMode": {
-          "type": "string",
-          "enum": ["simple_shop", "growing_business", "advanced_retail"]
-        },
-        "contact": {
-          "type": "object"
-        },
-        "ownerUid": {
-          "type": "string",
-          "pattern": "^[a-zA-Z0-9_\\-]+$",
-          "minLength": 1,
-          "maxLength": 128
-        },
-        "status": {
-          "type": "string",
-          "enum": ["active", "suspended", "archived"]
-        },
-        "onboardingComplete": {
-          "type": "boolean"
-        },
-        "primaryStoreId": {
-          "type": "string",
-          "pattern": "^[a-zA-Z0-9_\\-]+$",
-          "maxLength": 128
-        },
-        "counters": {
-          "type": "object"
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time"
-        },
-        "updatedAt": {
-          "type": "string",
-          "format": "date-time"
-        },
-        "schemaVersion": {
-          "type": "integer"
-        }
+        "merchantId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "minLength": 1, "maxLength": 128 },
+        "businessName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "businessNameNormalized": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "category": { "type": "string", "enum": ["retail", "wholesale", "pharmacy", "restaurant", "other"] },
+        "currency": { "type": "string", "pattern": "^[A-Z]{3}$", "minLength": 3, "maxLength": 3 },
+        "currencyMinorUnits": { "type": "integer" },
+        "country": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "timezone": { "type": "string", "minLength": 2, "maxLength": 64 },
+        "operatingMode": { "type": "string", "enum": ["simple_shop", "growing_business", "advanced_retail"] },
+        "contact": { "type": "object" },
+        "ownerUid": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "minLength": 1, "maxLength": 128 },
+        "status": { "type": "string", "enum": ["active", "suspended", "archived"] },
+        "onboardingComplete": { "type": "boolean" },
+        "primaryStoreId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "counters": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "schemaVersion": { "type": "integer" }
       },
-      "required": [
-        "merchantId",
-        "businessName",
-        "businessNameNormalized",
-        "category",
-        "currency",
-        "currencyMinorUnits",
-        "country",
-        "timezone",
-        "ownerUid",
-        "status",
-        "onboardingComplete",
-        "counters",
-        "createdAt",
-        "updatedAt",
-        "schemaVersion"
-      ]
+      "required": ["merchantId", "businessName", "businessNameNormalized", "category", "currency", "currencyMinorUnits", "country", "timezone", "ownerUid", "status", "onboardingComplete", "counters", "createdAt", "updatedAt", "schemaVersion"]
     },
     "Store": {
       "title": "Store",
       "description": "Physical store or branch subcollection document stored at /merchants/{merchantId}/stores/{storeId}.",
       "type": "object",
       "properties": {
-        "storeId": {
-          "type": "string",
-          "pattern": "^[a-zA-Z0-9_\\-]+$",
-          "minLength": 1,
-          "maxLength": 128
-        },
-        "merchantId": {
-          "type": "string",
-          "pattern": "^[a-zA-Z0-9_\\-]+$",
-          "minLength": 1,
-          "maxLength": 128
-        },
-        "name": {
-          "type": "string",
-          "minLength": 2,
-          "maxLength": 100
-        },
-        "nameNormalized": {
-          "type": "string",
-          "minLength": 2,
-          "maxLength": 100
-        },
-        "code": {
-          "type": "string",
-          "maxLength": 24
-        },
-        "address": {
-          "type": "string",
-          "maxLength": 240
-        },
-        "phone": {
-          "type": "string",
-          "maxLength": 32
-        },
-        "isPrimary": {
-          "type": "boolean"
-        },
-        "status": {
-          "type": "string",
-          "enum": ["active", "archived"]
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time"
-        },
-        "updatedAt": {
-          "type": "string",
-          "format": "date-time"
-        },
-        "createdByUid": {
-          "type": "string",
-          "pattern": "^[a-zA-Z0-9_\\-]+$",
-          "minLength": 1,
-          "maxLength": 128
-        },
-        "updatedByUid": {
-          "type": "string",
-          "pattern": "^[a-zA-Z0-9_\\-]+$",
-          "minLength": 1,
-          "maxLength": 128
-        }
+        "storeId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "minLength": 1, "maxLength": 128 },
+        "merchantId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "minLength": 1, "maxLength": 128 },
+        "name": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "nameNormalized": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "code": { "type": "string", "maxLength": 24 },
+        "address": { "type": "string", "maxLength": 240 },
+        "phone": { "type": "string", "maxLength": 32 },
+        "isPrimary": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["active", "archived"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "createdByUid": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "minLength": 1, "maxLength": 128 },
+        "updatedByUid": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "minLength": 1, "maxLength": 128 }
       },
-      "required": [
-        "storeId",
-        "merchantId",
-        "name",
-        "nameNormalized",
-        "isPrimary",
-        "status",
-        "createdAt",
-        "updatedAt",
-        "createdByUid",
-        "updatedByUid"
-      ]
+      "required": ["storeId", "merchantId", "name", "nameNormalized", "isPrimary", "status", "createdAt", "updatedAt", "createdByUid", "updatedByUid"]
     },
     "CustomRole": {
       "title": "CustomRole",
       "description": "Merchant-defined role template stored at /merchants/{merchantId}/roles/{roleId}.",
       "type": "object",
       "properties": {
-        "roleId": {
-          "type": "string",
-          "pattern": "^[a-zA-Z0-9_\\-]+$",
-          "minLength": 1,
-          "maxLength": 128
-        },
-        "merchantId": {
-          "type": "string",
-          "pattern": "^[a-zA-Z0-9_\\-]+$",
-          "minLength": 1,
-          "maxLength": 128
-        },
-        "name": {
-          "type": "string",
-          "minLength": 2,
-          "maxLength": 60
-        },
-        "basedOn": {
-          "type": "string",
-          "enum": ["administrator", "manager", "cashier", "inventory_staff"]
-        },
-        "permissions": {
-          "type": "array"
-        },
-        "status": {
-          "type": "string",
-          "enum": ["active", "archived"]
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time"
-        },
-        "updatedAt": {
-          "type": "string",
-          "format": "date-time"
-        },
-        "createdByUid": {
-          "type": "string",
-          "pattern": "^[a-zA-Z0-9_\\-]+$",
-          "minLength": 1,
-          "maxLength": 128
-        }
+        "roleId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "minLength": 1, "maxLength": 128 },
+        "merchantId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "minLength": 1, "maxLength": 128 },
+        "name": { "type": "string", "minLength": 2, "maxLength": 60 },
+        "basedOn": { "type": "string", "enum": ["administrator", "manager", "cashier", "inventory_staff", "viewer"] },
+        "permissions": { "type": "array" },
+        "status": { "type": "string", "enum": ["active", "archived"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "createdByUid": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "minLength": 1, "maxLength": 128 }
       },
-      "required": [
-        "roleId",
-        "merchantId",
-        "name",
-        "basedOn",
-        "permissions",
-        "status",
-        "createdAt",
-        "createdByUid"
-      ]
+      "required": ["roleId", "merchantId", "name", "basedOn", "permissions", "status", "createdAt", "createdByUid"]
     },
     "AuditLog": {
       "title": "AuditLog",
-      "description": "Append-only immutable security and structural audit record at /merchants/{merchantId}/audit_logs/{logId}.",
+      "description": "Append-only immutable audit log at /merchants/{merchantId}/audit_logs/{logId}.",
       "type": "object",
       "properties": {
-        "logId": {
-          "type": "string",
-          "pattern": "^[a-zA-Z0-9_\\-]+$",
-          "minLength": 1,
-          "maxLength": 128
-        },
-        "merchantId": {
-          "type": "string",
-          "pattern": "^[a-zA-Z0-9_\\-]+$",
-          "minLength": 1,
-          "maxLength": 128
-        },
-        "storeId": {
-          "type": "string",
-          "pattern": "^[a-zA-Z0-9_\\-]*$",
-          "maxLength": 128
-        },
-        "actorUid": {
-          "type": "string",
-          "pattern": "^[a-zA-Z0-9_\\-]+$",
-          "minLength": 1,
-          "maxLength": 128
-        },
-        "actorRoleId": {
-          "type": "string",
-          "maxLength": 64
-        },
-        "action": {
-          "type": "string",
-          "minLength": 2,
-          "maxLength": 80
-        },
-        "target": {
-          "type": "object"
-        },
-        "summary": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 280
-        },
-        "changes": {
-          "type": "object"
-        },
-        "source": {
-          "type": "string",
-          "enum": ["web", "server", "function", "migration"]
-        },
-        "requestId": {
-          "type": "string",
-          "maxLength": 128
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time"
-        }
+        "logId": { "type": "string" },
+        "merchantId": { "type": "string" },
+        "storeId": { "type": "string" },
+        "actorUid": { "type": "string" },
+        "actorRoleId": { "type": "string" },
+        "action": { "type": "string" },
+        "target": { "type": "object" },
+        "targetId": { "type": "string" },
+        "summary": { "type": "string" },
+        "changes": { "type": "object" },
+        "source": { "type": "string", "enum": ["web", "server", "function", "migration"] },
+        "requestId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "recordedAt": { "type": "string", "format": "date-time" }
       },
-      "required": [
-        "logId",
-        "merchantId",
-        "actorUid",
-        "actorRoleId",
-        "action",
-        "target",
-        "summary",
-        "source",
-        "requestId",
-        "createdAt"
-      ]
+      "required": ["logId", "merchantId", "actorUid", "actorRoleId", "action", "target", "summary", "source", "requestId", "createdAt"]
     },
     "Membership": {
       "title": "Membership",
       "description": "Deterministic tenant RBAC binding stored at /memberships/{merchantId}_{uid}.",
       "type": "object",
       "properties": {
-        "membershipId": {
-          "type": "string",
-          "pattern": "^[a-zA-Z0-9_\\-]+$",
-          "minLength": 3,
-          "maxLength": 260
-        },
-        "merchantId": {
-          "type": "string",
-          "pattern": "^[a-zA-Z0-9_\\-]+$",
-          "minLength": 1,
-          "maxLength": 128
-        },
-        "uid": {
-          "type": "string",
-          "pattern": "^[a-zA-Z0-9_\\-]+$",
-          "minLength": 1,
-          "maxLength": 128
-        },
-        "roleId": {
-          "type": "string",
-          "enum": ["owner", "administrator", "manager", "cashier", "inventory_staff", "custom"]
-        },
-        "permissions": {
-          "type": "array"
-        },
-        "permissionOverrides": {
-          "type": "object"
-        },
-        "storeAccess": {
-          "type": "string",
-          "enum": ["all", "selected"]
-        },
-        "storeIds": {
-          "type": "array"
-        },
-        "status": {
-          "type": "string",
-          "enum": ["active", "suspended", "removed"]
-        },
-        "displayName": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 100
-        },
-        "email": {
-          "type": "string",
-          "format": "email",
-          "maxLength": 254
-        },
-        "invitedByUid": {
-          "type": "string",
-          "maxLength": 128
-        },
-        "invitationId": {
-          "type": "string",
-          "pattern": "^[a-zA-Z0-9_\\-]+$",
-          "maxLength": 128
-        },
-        "joinedAt": {
-          "type": "string",
-          "format": "date-time"
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time"
-        },
-        "updatedAt": {
-          "type": "string",
-          "format": "date-time"
-        },
-        "updatedByUid": {
-          "type": "string",
-          "pattern": "^[a-zA-Z0-9_\\-]+$",
-          "minLength": 1,
-          "maxLength": 128
-        }
+        "membershipId": { "type": "string" },
+        "merchantId": { "type": "string" },
+        "uid": { "type": "string" },
+        "roleId": { "type": "string", "enum": ["owner", "administrator", "manager", "cashier", "inventory_staff", "viewer", "custom"] },
+        "permissions": { "type": "array" },
+        "permissionOverrides": { "type": "object" },
+        "storeAccess": { "type": "string", "enum": ["all", "selected"] },
+        "storeIds": { "type": "array" },
+        "status": { "type": "string", "enum": ["active", "suspended", "removed"] },
+        "displayName": { "type": "string" },
+        "email": { "type": "string", "format": "email" },
+        "invitedByUid": { "type": "string" },
+        "invitationId": { "type": "string" },
+        "joinedAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedByUid": { "type": "string" }
       },
-      "required": [
-        "membershipId",
-        "merchantId",
-        "uid",
-        "roleId",
-        "permissions",
-        "storeAccess",
-        "storeIds",
-        "status",
-        "displayName",
-        "email",
-        "createdAt",
-        "updatedAt",
-        "updatedByUid"
-      ]
+      "required": ["membershipId", "merchantId", "uid", "roleId", "permissions", "storeAccess", "storeIds", "status", "displayName", "email", "createdAt", "updatedAt", "updatedByUid"]
     },
     "Invitation": {
       "title": "Invitation",
       "description": "Staff onboarding invitation stored at /invitations/{invitationId}. Stores SHA-256 tokenHash only.",
       "type": "object",
       "properties": {
-        "invitationId": {
-          "type": "string",
-          "pattern": "^[a-zA-Z0-9_\\-]+$",
-          "minLength": 1,
-          "maxLength": 128
-        },
-        "merchantId": {
-          "type": "string",
-          "pattern": "^[a-zA-Z0-9_\\-]+$",
-          "minLength": 1,
-          "maxLength": 128
-        },
-        "merchantName": {
-          "type": "string",
-          "minLength": 2,
-          "maxLength": 120
-        },
-        "email": {
-          "type": "string",
-          "format": "email",
-          "maxLength": 254
-        },
-        "roleId": {
-          "type": "string",
-          "enum": ["administrator", "manager", "cashier", "inventory_staff"]
-        },
-        "storeAccess": {
-          "type": "string",
-          "enum": ["all", "selected"]
-        },
-        "storeIds": {
-          "type": "array"
-        },
-        "tokenHash": {
-          "type": "string",
-          "pattern": "^[a-f0-9]{64}$",
-          "minLength": 64,
-          "maxLength": 64
-        },
-        "status": {
-          "type": "string",
-          "enum": ["pending", "accepted", "revoked", "expired"]
-        },
-        "note": {
-          "type": "string",
-          "maxLength": 200
-        },
-        "expiresAt": {
-          "type": "string",
-          "format": "date-time"
-        },
-        "invitedByUid": {
-          "type": "string",
-          "pattern": "^[a-zA-Z0-9_\\-]+$",
-          "minLength": 1,
-          "maxLength": 128
-        },
-        "acceptedByUid": {
-          "type": "string",
-          "maxLength": 128
-        },
-        "acceptedAt": {
-          "type": "string",
-          "format": "date-time"
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time"
-        },
-        "updatedAt": {
-          "type": "string",
-          "format": "date-time"
-        }
+        "invitationId": { "type": "string" },
+        "merchantId": { "type": "string" },
+        "merchantName": { "type": "string" },
+        "email": { "type": "string", "format": "email" },
+        "roleId": { "type": "string", "enum": ["administrator", "manager", "cashier", "inventory_staff", "viewer"] },
+        "storeAccess": { "type": "string", "enum": ["all", "selected"] },
+        "storeIds": { "type": "array" },
+        "tokenHash": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+        "status": { "type": "string", "enum": ["pending", "accepted", "revoked", "expired"] },
+        "note": { "type": "string" },
+        "expiresAt": { "type": "string", "format": "date-time" },
+        "invitedByUid": { "type": "string" },
+        "acceptedByUid": { "type": "string" },
+        "acceptedAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
       },
-      "required": [
-        "invitationId",
-        "merchantId",
-        "merchantName",
-        "email",
-        "roleId",
-        "storeAccess",
-        "storeIds",
-        "tokenHash",
-        "status",
-        "expiresAt",
-        "invitedByUid",
-        "createdAt",
-        "updatedAt"
-      ]
+      "required": ["invitationId", "merchantId", "merchantName", "email", "roleId", "storeAccess", "storeIds", "tokenHash", "status", "expiresAt", "invitedByUid", "createdAt", "updatedAt"]
     },
     "IdempotencyKey": {
       "title": "IdempotencyKey",
       "description": "Deduplication record stored at /idempotency_keys/{keyId}.",
       "type": "object",
       "properties": {
-        "keyId": {
-          "type": "string",
-          "pattern": "^[a-zA-Z0-9_\\-]+$",
-          "minLength": 3,
-          "maxLength": 256
-        },
-        "scope": {
-          "type": "string",
-          "enum": ["onboarding", "store", "invitation", "membership", "account"]
-        },
-        "uid": {
-          "type": "string",
-          "pattern": "^[a-zA-Z0-9_\\-]+$",
-          "minLength": 1,
-          "maxLength": 128
-        },
-        "clientRequestId": {
-          "type": "string",
-          "minLength": 8,
-          "maxLength": 128
-        },
-        "status": {
-          "type": "string",
-          "enum": ["completed", "in_progress"]
-        },
-        "result": {
-          "type": "object"
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time"
-        },
-        "expiresAt": {
-          "type": "string",
-          "format": "date-time"
-        }
+        "keyId": { "type": "string" },
+        "scope": { "type": "string", "enum": ["onboarding", "store", "invitation", "membership", "account"] },
+        "uid": { "type": "string" },
+        "clientRequestId": { "type": "string" },
+        "status": { "type": "string", "enum": ["completed", "in_progress"] },
+        "result": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "expiresAt": { "type": "string", "format": "date-time" }
       },
-      "required": [
-        "keyId",
-        "scope",
-        "uid",
-        "clientRequestId",
-        "status",
-        "result",
-        "createdAt",
-        "expiresAt"
-      ]
+      "required": ["keyId", "scope", "uid", "clientRequestId", "status", "result", "createdAt", "expiresAt"]
     },
     "AppSetting": {
       "title": "AppSetting",
       "description": "Global application limits and feature configuration stored at /app_settings/{settingId}.",
       "type": "object",
       "properties": {
-        "settingId": {
-          "type": "string",
-          "pattern": "^[a-zA-Z0-9_\\-]+$",
-          "maxLength": 64
-        },
-        "limits": {
-          "type": "object"
-        },
-        "features": {
-          "type": "object"
-        },
-        "systemRoles": {
-          "type": "object"
-        },
-        "updatedAt": {
-          "type": "string",
-          "format": "date-time"
-        }
+        "settingId": { "type": "string" },
+        "limits": { "type": "object" },
+        "features": { "type": "object" },
+        "systemRoles": { "type": "object" },
+        "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["settingId", "limits", "features", "systemRoles", "updatedAt"]
+    },
+    "Product": {
+      "title": "Product",
+      "description": "Merchant-level product family stored at /merchants/{merchantId}/products/{productId}.",
+      "type": "object",
+      "properties": {
+        "productId": { "type": "string" },
+        "merchantId": { "type": "string" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "normalizedName": { "type": "string" },
+        "categoryId": { "type": "string" },
+        "description": { "type": "string", "maxLength": 1000 },
+        "imagePaths": { "type": "array" },
+        "sku": { "type": "string" },
+        "barcode": { "type": "string" },
+        "baseUnitId": { "type": "string" },
+        "defaultSaleUnitId": { "type": "string" },
+        "sellingPriceMinor": { "type": "integer" },
+        "purchaseCostMinor": { "type": "integer" },
+        "costSource": { "type": "string", "enum": ["unknown", "merchant_entered", "from_receipt", "estimated"] },
+        "reorderThresholdBase": { "type": "integer" },
+        "status": { "type": "string", "enum": ["draft", "active", "archived"] },
+        "trackStock": { "type": "boolean" },
+        "storeScope": { "type": "string", "enum": ["all_stores", "selected_stores"] },
+        "allowedStoreIds": { "type": "array" },
+        "optionGroups": { "type": "array" },
+        "searchTokens": { "type": "array" },
+        "version": { "type": "integer" },
+        "createdBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "source": { "type": "string" }
+      },
+      "required": ["productId", "merchantId", "name", "normalizedName", "baseUnitId", "defaultSaleUnitId", "costSource", "status", "trackStock", "storeScope", "searchTokens", "version", "createdBy", "createdAt", "updatedAt"]
+    },
+    "ProductRevision": {
+      "title": "ProductRevision",
+      "description": "Append-only revision entry stored at /merchants/{merchantId}/products/{productId}/revisions/{revisionId}.",
+      "type": "object",
+      "properties": {
+        "revisionId": { "type": "string" },
+        "merchantId": { "type": "string" },
+        "productId": { "type": "string" },
+        "version": { "type": "integer" },
+        "changedFields": { "type": "array" },
+        "before": { "type": "object" },
+        "after": { "type": "object" },
+        "actorId": { "type": "string" },
+        "source": { "type": "string" },
+        "recordedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["revisionId", "merchantId", "productId", "version", "changedFields", "before", "after", "actorId", "source", "recordedAt"]
+    },
+    "ProductVariant": {
+      "title": "ProductVariant",
+      "description": "Sellable and stockable variant at /merchants/{merchantId}/product_variants/{variantId}.",
+      "type": "object",
+      "properties": {
+        "variantId": { "type": "string" },
+        "merchantId": { "type": "string" },
+        "productId": { "type": "string" },
+        "optionValues": { "type": "object" },
+        "label": { "type": "string" },
+        "sku": { "type": "string" },
+        "barcode": { "type": "string" },
+        "baseUnitId": { "type": "string" },
+        "defaultSaleUnitId": { "type": "string" },
+        "sellingPriceMinor": { "type": "integer" },
+        "purchaseCostMinor": { "type": "integer" },
+        "unitPrices": { "type": "object" },
+        "reorderThresholdBase": { "type": "integer" },
+        "unitConversions": { "type": "array" },
+        "storeOverrides": { "type": "object" },
+        "isDefault": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["active", "archived"] },
+        "version": { "type": "integer" },
+        "createdBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["variantId", "merchantId", "productId", "optionValues", "label", "baseUnitId", "unitConversions", "isDefault", "status", "version", "createdBy", "createdAt", "updatedAt"]
+    },
+    "Category": {
+      "title": "Category",
+      "description": "Merchant product category at /merchants/{merchantId}/categories/{categoryId}.",
+      "type": "object",
+      "properties": {
+        "categoryId": { "type": "string" },
+        "merchantId": { "type": "string" },
+        "name": { "type": "string" },
+        "normalizedName": { "type": "string" },
+        "parentId": { "type": "string" },
+        "sortOrder": { "type": "integer" },
+        "status": { "type": "string", "enum": ["active", "archived"] },
+        "source": { "type": "string" },
+        "createdBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["categoryId", "merchantId", "name", "normalizedName", "sortOrder", "status", "createdBy", "createdAt", "updatedAt"]
+    },
+    "Unit": {
+      "title": "Unit",
+      "description": "Merchant unit name catalogue (no factors) at /merchants/{merchantId}/units/{unitId}.",
+      "type": "object",
+      "properties": {
+        "unitId": { "type": "string" },
+        "merchantId": { "type": "string" },
+        "name": { "type": "string" },
+        "normalizedName": { "type": "string" },
+        "symbol": { "type": "string" },
+        "kind": { "type": "string", "enum": ["count", "weight", "volume", "length", "other"] },
+        "status": { "type": "string", "enum": ["active", "archived"] },
+        "createdBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["unitId", "merchantId", "name", "normalizedName", "symbol", "kind", "status", "createdBy", "createdAt", "updatedAt"]
+    },
+    "ProductAlias": {
+      "title": "ProductAlias",
+      "description": "Alternative names for catalogue search and AI matching at /merchants/{merchantId}/product_aliases/{aliasId}.",
+      "type": "object",
+      "properties": {
+        "aliasId": { "type": "string" },
+        "merchantId": { "type": "string" },
+        "productId": { "type": "string" },
+        "variantId": { "type": "string" },
+        "alias": { "type": "string" },
+        "normalizedAlias": { "type": "string" },
+        "status": { "type": "string", "enum": ["active", "archived"] },
+        "createdBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["aliasId", "merchantId", "productId", "alias", "normalizedAlias", "status", "createdBy", "createdAt", "updatedAt"]
+    },
+    "InventoryMovement": {
+      "title": "InventoryMovement",
+      "description": "Append-only immutable stock movement ledger entry at /merchants/{merchantId}/inventory_movements/{movementId}.",
+      "type": "object",
+      "properties": {
+        "movementId": { "type": "string" },
+        "merchantId": { "type": "string" },
+        "storeId": { "type": "string" },
+        "productId": { "type": "string" },
+        "variantId": { "type": "string" },
+        "movementType": { "type": "string" },
+        "quantityBaseSigned": { "type": "integer" },
+        "unitCostMicroPerBase": { "type": "integer" },
+        "costStatus": { "type": "string", "enum": ["known", "estimated", "unknown"] },
+        "valueMinor": { "type": "integer" },
+        "referenceType": { "type": "string" },
+        "referenceId": { "type": "string" },
+        "referenceLineId": { "type": "string" },
+        "reversesMovementId": { "type": "string" },
+        "reversedBy": { "type": "string" },
+        "actorId": { "type": "string" },
+        "source": { "type": "string" },
+        "clientOperationId": { "type": "string" },
+        "idempotencyKey": { "type": "string" },
+        "occurredAt": { "type": "string", "format": "date-time" },
+        "recordedAt": { "type": "string", "format": "date-time" },
+        "businessDate": { "type": "string" },
+        "timezone": { "type": "string" },
+        "confidenceLevel": { "type": "string", "enum": ["unknown", "estimated", "verified"] },
+        "reasonCode": { "type": "string" },
+        "notes": { "type": "string" },
+        "sequence": { "type": "integer" }
+      },
+      "required": ["movementId", "merchantId", "storeId", "productId", "variantId", "movementType", "quantityBaseSigned", "costStatus", "actorId", "source", "clientOperationId", "idempotencyKey", "occurredAt", "recordedAt", "businessDate", "timezone", "sequence"]
+    },
+    "StockBalance": {
+      "title": "StockBalance",
+      "description": "Cached balance derived from movements at /merchants/{merchantId}/stock_balances/{storeId}_{variantId}.",
+      "type": "object",
+      "properties": {
+        "balanceId": { "type": "string" },
+        "merchantId": { "type": "string" },
+        "storeId": { "type": "string" },
+        "productId": { "type": "string" },
+        "variantId": { "type": "string" },
+        "quantityBase": { "type": "integer" },
+        "state": { "type": "string", "enum": ["unknown", "estimated", "verified", "mixed", "negative"] },
+        "lastVerifiedAt": { "type": "string", "format": "date-time" },
+        "lastVerifiedBy": { "type": "string" },
+        "lastVerificationMethod": { "type": "string" },
+        "avgCostMicroPerBase": { "type": "integer" },
+        "costStatus": { "type": "string", "enum": ["known", "estimated", "unknown"] },
+        "valueMinor": { "type": "integer" },
+        "reorderThresholdBase": { "type": "integer" },
+        "belowThreshold": { "type": "boolean" },
+        "requiresReview": { "type": "boolean" },
+        "lastSequence": { "type": "integer" },
+        "lastMovementId": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["balanceId", "merchantId", "storeId", "productId", "variantId", "state", "costStatus", "belowThreshold", "requiresReview", "lastSequence", "updatedAt"]
+    },
+    "StockCount": {
+      "title": "StockCount",
+      "description": "Physical stock count session at /merchants/{merchantId}/stock_counts/{countId}.",
+      "type": "object",
+      "properties": {
+        "countId": { "type": "string" },
+        "merchantId": { "type": "string" },
+        "storeId": { "type": "string" },
+        "scope": { "type": "object" },
+        "status": { "type": "string", "enum": ["open", "processing", "completed", "cancelled"] },
+        "startedBy": { "type": "string" },
+        "startedAt": { "type": "string", "format": "date-time" },
+        "completedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["countId", "merchantId", "storeId", "scope", "status", "startedBy", "startedAt"]
+    },
+    "StockCountLine": {
+      "title": "StockCountLine",
+      "description": "Physical count line at /merchants/{merchantId}/stock_counts/{countId}/count_lines/{lineId}.",
+      "type": "object",
+      "properties": {
+        "lineId": { "type": "string" },
+        "countId": { "type": "string" },
+        "merchantId": { "type": "string" },
+        "storeId": { "type": "string" },
+        "productId": { "type": "string" },
+        "variantId": { "type": "string" },
+        "expectedBase": { "type": "integer" },
+        "expectedAt": { "type": "string", "format": "date-time" },
+        "countedBase": { "type": "integer" },
+        "countedAt": { "type": "string", "format": "date-time" },
+        "unitEnteredId": { "type": "string" },
+        "differenceBase": { "type": "integer" },
+        "status": { "type": "string" }
+      },
+      "required": ["lineId", "countId", "merchantId", "storeId", "productId", "variantId", "expectedBase", "expectedAt"]
+    },
+    "StockAdjustment": {
+      "title": "StockAdjustment",
+      "description": "Stock discrepancy/adjustment request at /merchants/{merchantId}/stock_adjustments/{adjustmentId}.",
+      "type": "object",
+      "properties": {
+        "adjustmentId": { "type": "string" },
+        "merchantId": { "type": "string" },
+        "storeId": { "type": "string" },
+        "status": { "type": "string", "enum": ["pending_approval", "approved", "rejected", "applied"] },
+        "reasonCode": { "type": "string" },
+        "lines": { "type": "array" },
+        "notes": { "type": "string" },
+        "evidencePaths": { "type": "array" },
+        "requestedBy": { "type": "string" },
+        "requestedAt": { "type": "string", "format": "date-time" },
+        "approvedBy": { "type": "string" },
+        "approvedAt": { "type": "string", "format": "date-time" },
+        "rejectedReason": { "type": "string" },
+        "appliedAt": { "type": "string", "format": "date-time" },
+        "idempotencyKey": { "type": "string" },
+        "movementIds": { "type": "array" }
+      },
+      "required": ["adjustmentId", "merchantId", "storeId", "status", "reasonCode", "lines", "requestedBy", "requestedAt", "idempotencyKey", "movementIds"]
+    },
+    "Sale": {
+      "title": "Sale",
+      "description": "Sale header at /merchants/{merchantId}/sales/{saleId}.",
+      "type": "object",
+      "properties": {
+        "saleId": { "type": "string" },
+        "saleNumber": { "type": "string" },
+        "merchantId": { "type": "string" },
+        "storeId": { "type": "string" },
+        "status": { "type": "string", "enum": ["draft", "draft_ai", "processing", "confirmed", "partially_returned", "returned", "voided", "cancelled", "abandoned"] },
+        "occurredAt": { "type": "string", "format": "date-time" },
+        "recordedAt": { "type": "string", "format": "date-time" },
+        "businessDate": { "type": "string" },
+        "currency": { "type": "string" },
+        "subtotalMinor": { "type": "integer" },
+        "discountTotalMinor": { "type": "integer" },
+        "taxTotalMinor": { "type": "integer" },
+        "totalMinor": { "type": "integer" },
+        "paidMinor": { "type": "integer" },
+        "balanceMinor": { "type": "integer" },
+        "paymentStatus": { "type": "string", "enum": ["unpaid", "partial", "paid"] },
+        "customer": { "type": "object" },
+        "itemCount": { "type": "integer" },
+        "backdated": { "type": "boolean" },
+        "source": { "type": "string" },
+        "sourceType": { "type": "string" },
+        "sourceText": { "type": "string" },
+        "createdBy": { "type": "string" },
+        "confirmedBy": { "type": "string" },
+        "confirmedAt": { "type": "string", "format": "date-time" },
+        "idempotencyKey": { "type": "string" },
+        "version": { "type": "integer" }
+      },
+      "required": ["saleId", "merchantId", "storeId", "status", "occurredAt", "businessDate", "currency", "subtotalMinor", "discountTotalMinor", "totalMinor", "paidMinor", "balanceMinor", "paymentStatus", "itemCount", "createdBy", "idempotencyKey", "version"]
+    },
+    "SaleItem": {
+      "title": "SaleItem",
+      "description": "Immutable sale line with snapshots at /merchants/{merchantId}/sale_items/{itemId}.",
+      "type": "object",
+      "properties": {
+        "itemId": { "type": "string" },
+        "merchantId": { "type": "string" },
+        "saleId": { "type": "string" },
+        "storeId": { "type": "string" },
+        "businessDate": { "type": "string" },
+        "productId": { "type": "string" },
+        "variantId": { "type": "string" },
+        "nameSnapshot": { "type": "string" },
+        "variantLabelSnapshot": { "type": "string" },
+        "categorySnapshot": { "type": "string" },
+        "quantityEntered": { "type": "number" },
+        "unitEnteredId": { "type": "string" },
+        "conversionFactorSnapshot": { "type": "integer" },
+        "quantityBase": { "type": "integer" },
+        "unitPriceMinor": { "type": "integer" },
+        "discountMinor": { "type": "integer" },
+        "lineTotalMinor": { "type": "integer" },
+        "costBasisMicroPerBase": { "type": "integer" },
+        "cogsMinor": { "type": "integer" },
+        "costStatus": { "type": "string", "enum": ["known", "estimated", "unknown"] },
+        "returnedQuantityBase": { "type": "integer" }
+      },
+      "required": ["itemId", "merchantId", "saleId", "storeId", "businessDate", "productId", "variantId", "nameSnapshot", "variantLabelSnapshot", "quantityEntered", "unitEnteredId", "conversionFactorSnapshot", "quantityBase", "unitPriceMinor", "discountMinor", "lineTotalMinor", "costStatus", "returnedQuantityBase"]
+    },
+    "SaleReceipt": {
+      "title": "SaleReceipt",
+      "description": "Immutable receipt snapshot at /merchants/{merchantId}/sales/{saleId}/receipts/{receiptId}.",
+      "type": "object",
+      "properties": {
+        "receiptId": { "type": "string" },
+        "merchantId": { "type": "string" },
+        "storeId": { "type": "string" },
+        "saleId": { "type": "string" },
+        "saleNumber": { "type": "string" },
+        "businessNameSnapshot": { "type": "string" },
+        "storeNameSnapshot": { "type": "string" },
+        "lines": { "type": "array" },
+        "totalMinor": { "type": "integer" },
+        "paidMinor": { "type": "integer" },
+        "balanceMinor": { "type": "integer" },
+        "currency": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["receiptId", "merchantId", "storeId", "saleId", "saleNumber", "lines", "totalMinor", "paidMinor", "balanceMinor", "currency", "createdAt"]
+    },
+    "Return": {
+      "title": "Return",
+      "description": "Customer or purchase return at /merchants/{merchantId}/returns/{returnId}.",
+      "type": "object",
+      "properties": {
+        "returnId": { "type": "string" },
+        "kind": { "type": "string", "enum": ["sale", "purchase"] },
+        "merchantId": { "type": "string" },
+        "storeId": { "type": "string" },
+        "saleId": { "type": "string" },
+        "purchaseId": { "type": "string" },
+        "status": { "type": "string", "enum": ["posted", "reversed"] },
+        "occurredAt": { "type": "string", "format": "date-time" },
+        "recordedAt": { "type": "string", "format": "date-time" },
+        "businessDate": { "type": "string" },
+        "reasonCode": { "type": "string" },
+        "lines": { "type": "array" },
+        "creditMinor": { "type": "integer" },
+        "refundMinor": { "type": "integer" },
+        "createdBy": { "type": "string" },
+        "idempotencyKey": { "type": "string" }
+      },
+      "required": ["returnId", "kind", "merchantId", "storeId", "status", "occurredAt", "recordedAt", "businessDate", "reasonCode", "lines", "creditMinor", "createdBy", "idempotencyKey"]
+    },
+    "Payment": {
+      "title": "Payment",
+      "description": "Cash/bank/card payment or refund at /merchants/{merchantId}/payments/{paymentId}.",
+      "type": "object",
+      "properties": {
+        "paymentId": { "type": "string" },
+        "merchantId": { "type": "string" },
+        "storeId": { "type": "string" },
+        "direction": { "type": "string", "enum": ["in", "out"] },
+        "subtype": { "type": "string", "enum": ["sale_payment", "customer_refund", "supplier_payment", "supplier_refund", "expense_payment"] },
+        "method": { "type": "string" },
+        "amountMinor": { "type": "integer" },
+        "currency": { "type": "string" },
+        "occurredAt": { "type": "string", "format": "date-time" },
+        "recordedAt": { "type": "string", "format": "date-time" },
+        "businessDate": { "type": "string" },
+        "allocations": { "type": "array" },
+        "allocationIds": { "type": "array" },
+        "supplierId": { "type": "string" },
+        "reference": { "type": "string" },
+        "status": { "type": "string", "enum": ["posted", "reversed"] },
+        "idempotencyKey": { "type": "string" }
+      },
+      "required": ["paymentId", "merchantId", "direction", "subtype", "method", "amountMinor", "currency", "occurredAt", "recordedAt", "businessDate", "allocations", "status", "idempotencyKey"]
+    },
+    "Purchase": {
+      "title": "Purchase",
+      "description": "Purchase order / invoice at /merchants/{merchantId}/purchases/{purchaseId}.",
+      "type": "object",
+      "properties": {
+        "purchaseId": { "type": "string" },
+        "purchaseNumber": { "type": "string" },
+        "merchantId": { "type": "string" },
+        "storeId": { "type": "string" },
+        "supplierId": { "type": "string" },
+        "supplierName": { "type": "string" },
+        "status": { "type": "string", "enum": ["draft", "ordered", "partially_received", "received", "cancelled", "closed"] },
+        "receivedStatus": { "type": "string" },
+        "paymentStatus": { "type": "string" },
+        "currency": { "type": "string" },
+        "subtotalMinor": { "type": "integer" },
+        "discountMinor": { "type": "integer" },
+        "additionalCostsMinor": { "type": "integer" },
+        "totalMinor": { "type": "integer" },
+        "paidMinor": { "type": "integer" },
+        "balanceMinor": { "type": "integer" },
+        "occurredAt": { "type": "string", "format": "date-time" },
+        "businessDate": { "type": "string" },
+        "invoiceNumber": { "type": "string" },
+        "createdBy": { "type": "string" },
+        "version": { "type": "integer" }
+      },
+      "required": ["purchaseId", "purchaseNumber", "merchantId", "storeId", "supplierName", "status", "receivedStatus", "paymentStatus", "currency", "subtotalMinor", "discountMinor", "additionalCostsMinor", "totalMinor", "paidMinor", "balanceMinor", "occurredAt", "businessDate", "createdBy", "version"]
+    },
+    "PurchaseItem": {
+      "title": "PurchaseItem",
+      "description": "Purchase line at /merchants/{merchantId}/purchase_items/{itemId}.",
+      "type": "object",
+      "properties": {
+        "itemId": { "type": "string" },
+        "merchantId": { "type": "string" },
+        "purchaseId": { "type": "string" },
+        "storeId": { "type": "string" },
+        "productId": { "type": "string" },
+        "variantId": { "type": "string" },
+        "quantityOrderedBase": { "type": "integer" },
+        "quantityReceivedBase": { "type": "integer" },
+        "quantityReturnedBase": { "type": "integer" },
+        "unitCostMinor": { "type": "integer" },
+        "lineTotalMinor": { "type": "integer" },
+        "allocatedAdditionalCostMinor": { "type": "integer" },
+        "effectiveCostMicroPerBase": { "type": "integer" },
+        "receivedStatus": { "type": "string" },
+        "occurredAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["itemId", "merchantId", "purchaseId", "storeId", "productId", "variantId", "quantityOrderedBase", "quantityReceivedBase", "quantityReturnedBase", "unitCostMinor", "lineTotalMinor", "allocatedAdditionalCostMinor", "receivedStatus", "occurredAt"]
+    },
+    "GoodsReceipt": {
+      "title": "GoodsReceipt",
+      "description": "Posted stock delivery receipt at /merchants/{merchantId}/goods_receipts/{receiptId}.",
+      "type": "object",
+      "properties": {
+        "receiptId": { "type": "string" },
+        "merchantId": { "type": "string" },
+        "storeId": { "type": "string" },
+        "purchaseId": { "type": "string" },
+        "supplierId": { "type": "string" },
+        "status": { "type": "string", "enum": ["posted", "reversed"] },
+        "lines": { "type": "array" },
+        "receivedAt": { "type": "string", "format": "date-time" },
+        "recordedAt": { "type": "string", "format": "date-time" },
+        "businessDate": { "type": "string" },
+        "receivedBy": { "type": "string" },
+        "idempotencyKey": { "type": "string" }
+      },
+      "required": ["receiptId", "merchantId", "storeId", "status", "lines", "receivedAt", "recordedAt", "businessDate", "receivedBy", "idempotencyKey"]
+    },
+    "Supplier": {
+      "title": "Supplier",
+      "description": "Supplier counterparty at /merchants/{merchantId}/suppliers/{supplierId}.",
+      "type": "object",
+      "properties": {
+        "supplierId": { "type": "string" },
+        "merchantId": { "type": "string" },
+        "name": { "type": "string" },
+        "normalizedName": { "type": "string" },
+        "status": { "type": "string", "enum": ["active", "archived"] },
+        "balanceMinor": { "type": "integer" },
+        "purchaseCount": { "type": "integer" },
+        "lastPurchaseAt": { "type": "string", "format": "date-time" },
+        "version": { "type": "integer" },
+        "createdBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["supplierId", "merchantId", "name", "normalizedName", "status", "balanceMinor", "purchaseCount", "version", "createdBy", "createdAt", "updatedAt"]
+    },
+    "Expense": {
+      "title": "Expense",
+      "description": "Operating expense record at /merchants/{merchantId}/expenses/{expenseId}.",
+      "type": "object",
+      "properties": {
+        "expenseId": { "type": "string" },
+        "merchantId": { "type": "string" },
+        "storeId": { "type": "string" },
+        "categoryId": { "type": "string" },
+        "categoryKind": { "type": "string", "enum": ["operating", "owner_withdrawal", "other"] },
+        "categoryNameSnapshot": { "type": "string" },
+        "amountMinor": { "type": "integer" },
+        "currency": { "type": "string" },
+        "occurredAt": { "type": "string", "format": "date-time" },
+        "recordedAt": { "type": "string", "format": "date-time" },
+        "businessDate": { "type": "string" },
+        "paymentMethod": { "type": "string" },
+        "description": { "type": "string" },
+        "receiptPaths": { "type": "array" },
+        "status": { "type": "string", "enum": ["posted", "reversed", "archived"] },
+        "version": { "type": "integer" }
+      },
+      "required": ["expenseId", "merchantId", "categoryId", "categoryKind", "categoryNameSnapshot", "amountMinor", "currency", "occurredAt", "recordedAt", "businessDate", "paymentMethod", "status", "version"]
+    },
+    "ExpenseCategory": {
+      "title": "ExpenseCategory",
+      "description": "Merchant expense category at /merchants/{merchantId}/expense_categories/{categoryId}.",
+      "type": "object",
+      "properties": {
+        "categoryId": { "type": "string" },
+        "merchantId": { "type": "string" },
+        "name": { "type": "string" },
+        "normalizedName": { "type": "string" },
+        "kind": { "type": "string", "enum": ["operating", "owner_withdrawal", "other"] },
+        "status": { "type": "string", "enum": ["active", "archived"] }
+      },
+      "required": ["categoryId", "merchantId", "name", "normalizedName", "kind", "status"]
+    },
+    "Transfer": {
+      "title": "Transfer",
+      "description": "Branch-to-branch stock transfer at /merchants/{merchantId}/transfers/{transferId}.",
+      "type": "object",
+      "properties": {
+        "transferId": { "type": "string" },
+        "transferNumber": { "type": "string" },
+        "merchantId": { "type": "string" },
+        "fromStoreId": { "type": "string" },
+        "toStoreId": { "type": "string" },
+        "status": { "type": "string", "enum": ["draft", "dispatched", "partially_received", "received", "discrepancy", "cancelled"] },
+        "lines": { "type": "array" },
+        "statusHistory": { "type": "array" },
+        "idempotencyKey": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["transferId", "transferNumber", "merchantId", "fromStoreId", "toStoreId", "status", "lines", "statusHistory", "idempotencyKey", "createdAt"]
+    },
+    "FinancialSummary": {
+      "title": "FinancialSummary",
+      "description": "Rebuildable per-store per-day cache at /merchants/{merchantId}/financial_summaries/{storeId}_{businessDate}.",
+      "type": "object",
+      "properties": {
+        "summaryId": { "type": "string" },
+        "merchantId": { "type": "string" },
+        "storeId": { "type": "string" },
+        "businessDate": { "type": "string" },
+        "salesMinor": { "type": "integer" },
+        "returnsMinor": { "type": "integer" },
+        "cogsMinor": { "type": "integer" },
+        "expensesMinor": { "type": "integer" },
+        "cashInMinor": { "type": "integer" },
+        "cashOutMinor": { "type": "integer" },
+        "goodsReceivedValueMinor": { "type": "integer" },
+        "unitsSold": { "type": "integer" },
+        "sourceVersion": { "type": "integer" },
+        "computedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["summaryId", "merchantId", "storeId", "businessDate", "salesMinor", "returnsMinor", "expensesMinor", "cashInMinor", "cashOutMinor", "goodsReceivedValueMinor", "unitsSold", "sourceVersion", "computedAt"]
+    },
+    "OperationJournal": {
+      "title": "OperationJournal",
+      "description": "Idempotency & chunked recovery journal at /merchants/{merchantId}/operations/{operationKey}.",
+      "type": "object",
+      "properties": {
+        "operationKey": { "type": "string" },
+        "idempotencyKey": { "type": "string" },
+        "merchantId": { "type": "string" },
+        "operationType": { "type": "string" },
+        "status": { "type": "string", "enum": ["in_progress", "completed", "failed", "partially_applied", "compensated"] },
+        "requestHash": { "type": "string" },
+        "actorId": { "type": "string" },
+        "startedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["operationKey", "idempotencyKey", "merchantId", "operationType", "status", "requestHash", "actorId", "startedAt"]
+    },
+    "IntegrityIssue": {
+      "title": "IntegrityIssue",
+      "description": "Balance/invariant mismatch report at /merchants/{merchantId}/integrity_issues/{issueId}.",
+      "type": "object",
+      "properties": {
+        "issueId": { "type": "string" },
+        "merchantId": { "type": "string" },
+        "storeId": { "type": "string" },
+        "issueType": { "type": "string" },
+        "status": { "type": "string", "enum": ["open", "resolved"] },
+        "detectedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["issueId", "merchantId", "issueType", "status", "detectedAt"]
     }
   },
   "firestore": {
-    "/users/{uid}": {
-      "schema": { "$ref": "#/entities/UserProfile" },
-      "description": "User account metadata, verified email mirror, and onboarding draft state."
-    },
-    "/merchants/{merchantId}": {
-      "schema": { "$ref": "#/entities/Merchant" },
-      "description": "Tenant root document representing a business workspace."
-    },
-    "/merchants/{merchantId}/stores/{storeId}": {
-      "schema": { "$ref": "#/entities/Store" },
-      "description": "Physical store or branch belonging to a merchant."
-    },
-    "/merchants/{merchantId}/roles/{roleId}": {
-      "schema": { "$ref": "#/entities/CustomRole" },
-      "description": "Custom roles scoped to a merchant."
-    },
-    "/merchants/{merchantId}/audit_logs/{logId}": {
-      "schema": { "$ref": "#/entities/AuditLog" },
-      "description": "Immutable append-only audit log of sensitive merchant operations."
-    },
-    "/memberships/{membershipId}": {
-      "schema": { "$ref": "#/entities/Membership" },
-      "description": "Deterministic {merchantId}_{uid} RBAC binding and store access policy."
-    },
-    "/invitations/{invitationId}": {
-      "schema": { "$ref": "#/entities/Invitation" },
-      "description": "Pending and historical staff invitations with SHA-256 token hashes."
-    },
-    "/idempotency_keys/{keyId}": {
-      "schema": { "$ref": "#/entities/IdempotencyKey" },
-      "description": "Idempotency keys preventing duplicate onboarding or mutation writes."
-    },
-    "/app_settings/{settingId}": {
-      "schema": { "$ref": "#/entities/AppSetting" },
-      "description": "Read-only signed-in platform defaults and role matrix."
-    }
+    "/users/{uid}": { "schema": { "$ref": "#/entities/UserProfile" }, "description": "User account metadata." },
+    "/merchants/{merchantId}": { "schema": { "$ref": "#/entities/Merchant" }, "description": "Tenant root document." },
+    "/merchants/{merchantId}/stores/{storeId}": { "schema": { "$ref": "#/entities/Store" }, "description": "Physical store or branch." },
+    "/merchants/{merchantId}/roles/{roleId}": { "schema": { "$ref": "#/entities/CustomRole" }, "description": "Custom roles scoped to merchant." },
+    "/merchants/{merchantId}/audit_logs/{logId}": { "schema": { "$ref": "#/entities/AuditLog" }, "description": "Immutable append-only audit log." },
+    "/merchants/{merchantId}/products/{productId}": { "schema": { "$ref": "#/entities/Product" }, "description": "Merchant products." },
+    "/merchants/{merchantId}/products/{productId}/revisions/{revisionId}": { "schema": { "$ref": "#/entities/ProductRevision" }, "description": "Append-only product edit revisions." },
+    "/merchants/{merchantId}/product_variants/{variantId}": { "schema": { "$ref": "#/entities/ProductVariant" }, "description": "Sellable and stockable variants." },
+    "/merchants/{merchantId}/categories/{categoryId}": { "schema": { "$ref": "#/entities/Category" }, "description": "Merchant product categories." },
+    "/merchants/{merchantId}/units/{unitId}": { "schema": { "$ref": "#/entities/Unit" }, "description": "Merchant unit catalogue." },
+    "/merchants/{merchantId}/product_aliases/{aliasId}": { "schema": { "$ref": "#/entities/ProductAlias" }, "description": "Product search aliases." },
+    "/merchants/{merchantId}/inventory_movements/{movementId}": { "schema": { "$ref": "#/entities/InventoryMovement" }, "description": "Append-only inventory ledger." },
+    "/merchants/{merchantId}/stock_balances/{balanceId}": { "schema": { "$ref": "#/entities/StockBalance" }, "description": "Derived cached stock balance per store & variant." },
+    "/merchants/{merchantId}/stock_counts/{countId}": { "schema": { "$ref": "#/entities/StockCount" }, "description": "Physical stock count sessions." },
+    "/merchants/{merchantId}/stock_counts/{countId}/count_lines/{lineId}": { "schema": { "$ref": "#/entities/StockCountLine" }, "description": "Physical count lines." },
+    "/merchants/{merchantId}/stock_adjustments/{adjustmentId}": { "schema": { "$ref": "#/entities/StockAdjustment" }, "description": "Stock discrepancy adjustments." },
+    "/merchants/{merchantId}/sales/{saleId}": { "schema": { "$ref": "#/entities/Sale" }, "description": "Sales headers." },
+    "/merchants/{merchantId}/sales/{saleId}/receipts/{receiptId}": { "schema": { "$ref": "#/entities/SaleReceipt" }, "description": "Immutable sale receipts." },
+    "/merchants/{merchantId}/sale_items/{itemId}": { "schema": { "$ref": "#/entities/SaleItem" }, "description": "Top-level sale items with cost & price snapshots." },
+    "/merchants/{merchantId}/payments/{paymentId}": { "schema": { "$ref": "#/entities/Payment" }, "description": "Customer and supplier payments and refunds." },
+    "/merchants/{merchantId}/returns/{returnId}": { "schema": { "$ref": "#/entities/Return" }, "description": "Sale and purchase returns." },
+    "/merchants/{merchantId}/purchases/{purchaseId}": { "schema": { "$ref": "#/entities/Purchase" }, "description": "Purchase orders & invoices." },
+    "/merchants/{merchantId}/purchase_items/{itemId}": { "schema": { "$ref": "#/entities/PurchaseItem" }, "description": "Top-level purchase lines." },
+    "/merchants/{merchantId}/goods_receipts/{receiptId}": { "schema": { "$ref": "#/entities/GoodsReceipt" }, "description": "Immutable goods receipt deliveries." },
+    "/merchants/{merchantId}/suppliers/{supplierId}": { "schema": { "$ref": "#/entities/Supplier" }, "description": "Merchant suppliers." },
+    "/merchants/{merchantId}/expenses/{expenseId}": { "schema": { "$ref": "#/entities/Expense" }, "description": "Operating expenses and owner withdrawals." },
+    "/merchants/{merchantId}/expense_categories/{categoryId}": { "schema": { "$ref": "#/entities/ExpenseCategory" }, "description": "Merchant expense categories." },
+    "/merchants/{merchantId}/transfers/{transferId}": { "schema": { "$ref": "#/entities/Transfer" }, "description": "Branch-to-branch stock transfers." },
+    "/merchants/{merchantId}/financial_summaries/{summaryId}": { "schema": { "$ref": "#/entities/FinancialSummary" }, "description": "Rebuildable daily financial summary cache." },
+    "/merchants/{merchantId}/operations/{operationKey}": { "schema": { "$ref": "#/entities/OperationJournal" }, "description": "Server idempotency & chunked operation journal." },
+    "/merchants/{merchantId}/integrity_issues/{issueId}": { "schema": { "$ref": "#/entities/IntegrityIssue" }, "description": "Ledger vs balance integrity issues." },
+    "/memberships/{membershipId}": { "schema": { "$ref": "#/entities/Membership" }, "description": "Deterministic {merchantId}_{uid} RBAC binding." },
+    "/invitations/{invitationId}": { "schema": { "$ref": "#/entities/Invitation" }, "description": "Pending and historical staff invitations." },
+    "/idempotency_keys/{keyId}": { "schema": { "$ref": "#/entities/IdempotencyKey" }, "description": "Batch 1 idempotency keys." },
+    "/app_settings/{settingId}": { "schema": { "$ref": "#/entities/AppSetting" }, "description": "Read-only signed-in platform defaults." }
   }
 }
