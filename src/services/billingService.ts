@@ -21,6 +21,7 @@ import {
   DEFAULT_PLATFORM_SETTINGS,
   DEFAULT_PLANS,
   evaluateSubscriptionEntitlement,
+  FULL_TRIAL_LIMITS,
   getCurrentUsageMonth,
   getPlanPriceMinor,
   normalizeEmail,
@@ -168,18 +169,37 @@ function mapFirestoreSubscription(raw: Record<string, unknown>): MerchantSubscri
 export const billingService = {
   async syncServerClockAndStatus(): Promise<void> {
     try {
-      const res = await fetch('/api/v1/billing/status');
-      if (!res.ok) return;
-      const json = (await res.json()) as {
-        ok?: boolean;
-        data?: {
-          serverTimeIso?: string;
-          plans?: PlanDoc[];
+      const res = await fetch('/api/v1/billing/status', { cache: 'no-store' });
+      if (res.ok) {
+        const json = (await res.json()) as {
+          ok?: boolean;
+          data?: {
+            serverTimeIso?: string;
+            plans?: PlanDoc[];
+          };
         };
-      };
-      const serverIso = json.data?.serverTimeIso;
-      if (serverIso) {
-        const parsed = Date.parse(serverIso);
+        const serverIso = json.data?.serverTimeIso;
+        if (serverIso) {
+          const parsed = Date.parse(serverIso);
+          if (!Number.isNaN(parsed)) {
+            setStoreState((prev) => ({
+              ...prev,
+              serverTimeOffsetMs: parsed - Date.now(),
+            }));
+            return;
+          }
+        }
+      }
+    } catch {
+      // Fall through to same-origin HTTP Date header sync
+    }
+
+    // Works on static hosting (e.g., Vercel) where /api/v1/billing/status may not exist
+    try {
+      const headRes = await fetch('/', { method: 'HEAD', cache: 'no-store' });
+      const dateHeader = headRes.headers.get('date');
+      if (dateHeader) {
+        const parsed = Date.parse(dateHeader);
         if (!Number.isNaN(parsed)) {
           setStoreState((prev) => ({
             ...prev,
@@ -188,7 +208,7 @@ export const billingService = {
         }
       }
     } catch {
-      // Non-blocking clock sync
+      // Non-blocking fallback when offline
     }
   },
 
@@ -376,8 +396,8 @@ export const billingService = {
         const sub = mapFirestoreSubscription(snap.data() as Record<string, unknown>);
         setStoreState((prev) => ({ ...prev, merchantSubscription: sub }));
       },
-      () => {
-        // Handled cleanly via local default until rules sync
+      (error) => {
+        console.warn('[billingService] Unable to read merchant subscription:', error.message);
       }
     );
 
@@ -500,16 +520,18 @@ export const billingService = {
       const alreadyUsedTrial = Boolean(userData?.trialUsedMerchantId);
       const merchantCurrency = state.merchants.find((m) => m.id === merchantId)?.currency;
       const preferredCurrency: BillingCurrency = merchantCurrency === 'USD' ? 'USD' : 'NGN';
+      await this.syncServerClockAndStatus();
+      const serverNowMs = getServerNowMs(getStoreState());
       const starterLimits = DEFAULT_PLANS[0].limits;
-      const usageMonth = getCurrentUsageMonth(getServerNowMs(state));
+      const usageMonth = getCurrentUsageMonth(serverNowMs);
 
       if (!alreadyUsedTrial) {
-        const trialExpiry = Timestamp.fromMillis(Date.now() + 7 * 24 * 60 * 60 * 1000);
+        const trialExpiry = Timestamp.fromMillis(serverNowMs + 7 * 24 * 60 * 60 * 1000);
         await setDoc(subRef, {
           merchantId,
-          planId: 'starter',
+          planId: 'business',
           planVersion: 1,
-          planNameSnapshot: 'Starter',
+          planNameSnapshot: '7-Day Free Trial',
           state: 'trialing',
           preferredCurrency,
           preferredInterval: 'monthly',
@@ -517,7 +539,7 @@ export const billingService = {
           trialStartedAt: serverTimestamp(),
           trialExpiresAt: trialExpiry,
           cancelAtPeriodEnd: false,
-          lockedLimits: starterLimits,
+          lockedLimits: { ...FULL_TRIAL_LIMITS },
           aiUsageMonth: usageMonth,
           aiScansUsedThisMonth: 0,
           createdByUid: fbUser.uid,

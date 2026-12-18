@@ -1,7 +1,8 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { useAppStore } from '../hooks/useAppStore';
 import { ROUTES } from '../routes/routes';
+import { siteAnalyticsService } from '../services/siteAnalyticsService';
 import { AppShell } from '../layouts/AppShell';
 import { PermissionDenied } from '../components/PermissionDenied';
 import { Preloader } from '../components/Preloader';
@@ -56,6 +57,20 @@ import { BillingPage } from '../features/billing/BillingPage';
 import { SuperAdminPage } from '../features/admin/SuperAdminPage';
 import { NotFoundPage } from '../features/not-found/NotFoundPage';
 
+function SiteAnalyticsTracker() {
+  const location = useLocation();
+
+  useEffect(() => {
+    return siteAnalyticsService.installGlobalClickListeners();
+  }, []);
+
+  useEffect(() => {
+    void siteAnalyticsService.trackRouteVisit(location.pathname);
+  }, [location.pathname]);
+
+  return null;
+}
+
 function HomeRedirect() {
   const { authReady, user, isPlatformAdmin } = useAppStore();
   if (!authReady) {
@@ -96,11 +111,14 @@ function AuthenticatedShellRoute({
   allowedRoles?: UserRole[];
   permission?: PermissionKey;
 }) {
-  const { user, hasWorkspace, activeMerchant, isPlatformAdmin, can } = useAppStore();
+  const { user, workspacesLoaded, hasWorkspace, activeMerchant, isPlatformAdmin, can } =
+    useAppStore();
 
   return (
     <RequireAuth>
-      {!hasWorkspace || !activeMerchant ? (
+      {!workspacesLoaded ? (
+        <Preloader />
+      ) : !hasWorkspace || !activeMerchant ? (
         user?.emailVerified && isPlatformAdmin ? (
           <Navigate to={ROUTES.ADMIN} replace />
         ) : (
@@ -159,6 +177,7 @@ function PlatformAdminRoute({ children }: { children: React.ReactNode }) {
 export function AppRouter() {
   return (
     <BrowserRouter>
+      <SiteAnalyticsTracker />
       <Routes>
         {/* Root redirect */}
         <Route path="/" element={<HomeRedirect />} />

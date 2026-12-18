@@ -9,9 +9,15 @@ import {
   AppDomainError,
   DEFAULT_PLATFORM_SETTINGS,
   DEFAULT_PLANS,
+  FULL_TRIAL_LIMITS,
+  buildTargetId,
+  computeTrialCountdown,
   evaluateSubscriptionEntitlement,
   getCurrentUsageMonth,
   getPlanPriceMinor,
+  normalizeAnalyticsRoute,
+  sanitizeClickLabel,
+  summarizeSiteAnalytics,
   type MerchantSubscriptionDoc,
 } from '../../src/shared';
 import {
@@ -198,6 +204,76 @@ async function runTests(): Promise<void> {
     assert.equal(grandfathered.storeLimitReached, false);
     assert.equal(grandfathered.staffLimitReached, false);
     assert.equal(grandfathered.aiLimitReached, false);
+
+    // Real-time countdown helper tracks Day X of 7 & hours/minutes accurately
+    const startIso = new Date(baseMs).toISOString();
+    const day1Cd = computeTrialCountdown(startIso, trialExpiresIso, baseMs + 2 * 3600_000);
+    assert.ok(day1Cd);
+    assert.equal(day1Cd.isExpired, false);
+    assert.equal(day1Cd.currentDay, 1);
+    assert.equal(day1Cd.totalDays, 7);
+    assert.equal(day1Cd.daysLeft, 6);
+    assert.equal(day1Cd.hoursLeft, 22);
+    assert.equal(day1Cd.label, '6d 22h left');
+
+    const finalHoursCd = computeTrialCountdown(
+      startIso,
+      trialExpiresIso,
+      Date.parse(trialExpiresIso) - (4 * 60 + 15) * 60_000
+    );
+    assert.ok(finalHoursCd);
+    assert.equal(finalHoursCd.currentDay, 7);
+    assert.equal(finalHoursCd.label, '4h 15m left');
+
+    const expiredCd = computeTrialCountdown(
+      startIso,
+      trialExpiresIso,
+      Date.parse(trialExpiresIso) + 5000
+    );
+    assert.ok(expiredCd);
+    assert.equal(expiredCd.isExpired, true);
+    assert.equal(expiredCd.label, 'Expired');
+
+    // Full-access 7-day trial allows multi-store, team & Sticksmartix testing without Starter caps
+    const fullTrial = evaluateSubscriptionEntitlement(
+      {
+        ...sub,
+        planId: 'business',
+        planNameSnapshot: '7-Day Free Trial',
+        lockedLimits: { ...FULL_TRIAL_LIMITS },
+        aiScansUsedThisMonth: 25,
+      },
+      DEFAULT_PLANS,
+      DEFAULT_PLATFORM_SETTINGS,
+      { storeCount: 3, staffCount: 5, productCount: 600, aiScansUsedThisMonth: 25 },
+      'active',
+      baseMs + 3600_000
+    );
+    assert.equal(fullTrial.isTrialing, true);
+    assert.equal(fullTrial.storeLimitReached, false);
+    assert.equal(fullTrial.staffLimitReached, false);
+    assert.equal(fullTrial.productLimitReached, false);
+    assert.equal(fullTrial.aiLimitReached, false);
+    assert.equal(fullTrial.aiScansRemaining, 275);
+
+    // Incomplete workspace (already used trial on another shop) does NOT say "trial has ended"
+    const incompleteSub = evaluateSubscriptionEntitlement(
+      {
+        ...sub,
+        state: 'incomplete',
+        trialStartedAt: undefined,
+        trialExpiresAt: undefined,
+      },
+      DEFAULT_PLANS,
+      DEFAULT_PLATFORM_SETTINGS,
+      { storeCount: 1, staffCount: 1, productCount: 0, aiScansUsedThisMonth: 0 },
+      'active',
+      baseMs
+    );
+    assert.equal(incompleteSub.isReadOnly, true);
+    assert.equal(incompleteSub.reasonCode, 'SUBSCRIPTION_REQUIRED');
+    assert.ok(incompleteSub.reasonMessage?.includes('already used its 7-day free trial'));
+    assert.equal(incompleteSub.reasonMessage?.includes('has ended'), false);
   }
 
   // -------------------------------------------------------------------------
@@ -659,6 +735,75 @@ async function runTests(): Promise<void> {
       false,
       'Starter Tier backend must not invoke setCustomUserClaims()'
     );
+
+    assert.ok(
+      rulesText.includes('allow list: if isPlatformAdmin()'),
+      'Platform admins must be allowed to list registered users in /users'
+    );
+    assert.ok(
+      rulesText.includes('site_analytics_daily') && rulesText.includes('site_click_targets'),
+      'Exact site visit and click telemetry collections must exist in firestore.rules'
+    );
+  }
+
+  // -------------------------------------------------------------------------
+  // 5. Real Site Analytics Route Normalization, PII Sanitization & Exact Totals
+  // -------------------------------------------------------------------------
+  {
+    assert.equal(normalizeAnalyticsRoute('/inventory/prod_123/edit?tab=stock'), '/inventory/:id/edit');
+    assert.equal(normalizeAnalyticsRoute('/sales/sale_999'), '/sales/:id');
+    assert.equal(normalizeAnalyticsRoute('/sales/new'), '/sales/new');
+    assert.equal(normalizeAnalyticsRoute('/login/'), '/login');
+
+    assert.equal(
+      sanitizeClickLabel('  Contact owner@shop.ng or 08012345678  '),
+      'Contact or'
+    );
+    assert.ok(/^[a-z0-9_\-]+$/.test(buildTargetId('click', '/login', 'Sign in with Google')));
+
+    const emptySummary = summarizeSiteAnalytics([], [], Date.parse('2026-12-18T12:00:00.000Z'));
+    assert.equal(emptySummary.totalVisits, 0);
+    assert.equal(emptySummary.totalClicks, 0);
+    assert.equal(emptySummary.uniqueVisitors, 0);
+
+    const exactSummary = summarizeSiteAnalytics(
+      [
+        {
+          dateKey: '2026-12-17',
+          visits: 12,
+          sessions: 5,
+          newVisitors: 4,
+          clicks: 38,
+          updatedAt: '2026-12-17T23:00:00.000Z',
+        },
+        {
+          dateKey: '2026-12-18',
+          visits: 7,
+          sessions: 3,
+          newVisitors: 2,
+          clicks: 19,
+          updatedAt: '2026-12-18T11:00:00.000Z',
+        },
+      ],
+      [
+        {
+          targetId: 'rt_login_page_visit_12345678',
+          routeKey: '/login',
+          label: 'Page visit',
+          kind: 'route',
+          visits: 19,
+          clicks: 57,
+          lastSeenAt: '2026-12-18T11:00:00.000Z',
+        },
+      ],
+      Date.parse('2026-12-18T12:00:00.000Z')
+    );
+    assert.equal(exactSummary.totalVisits, 19);
+    assert.equal(exactSummary.totalSessions, 8);
+    assert.equal(exactSummary.uniqueVisitors, 6);
+    assert.equal(exactSummary.totalClicks, 57);
+    assert.equal(exactSummary.todayVisits, 7);
+    assert.equal(exactSummary.todayClicks, 19);
   }
 
   console.log('All monetization, trial, Paystack webhook, Super Admin, and security rules checks passed.');

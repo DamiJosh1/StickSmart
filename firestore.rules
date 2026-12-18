@@ -601,8 +601,8 @@ service cloud.firestore {
     // 1. /users/{uid} — Strict PII Isolation, Zero Self-Granted Privileges
     // -----------------------------------------------------------------------
     match /users/{uid} {
-      allow get: if isSignedIn() && isValidId(uid) && isOwner(uid);
-      allow list: if false;
+      allow get: if isSignedIn() && isValidId(uid) && (isOwner(uid) || isPlatformAdmin());
+      allow list: if isPlatformAdmin();
 
       allow create: if isSignedIn()
         && isValidId(uid)
@@ -1772,15 +1772,26 @@ service cloud.firestore {
           (
             (isActiveMember(merchantId) || existsAfter(membershipAfterPath(merchantId, request.auth.uid)))
             && incoming().provider == 'none'
-            && incoming().planId == 'starter'
-            && incoming().lockedLimits.maxStores == 1
-            && incoming().lockedLimits.maxStaff == 2
-            && incoming().lockedLimits.maxProducts == 500
-            && incoming().lockedLimits.aiScansPerMonth == 20
             && incoming().cancelAtPeriodEnd == false
             && (
               (
                 incoming().state == 'trialing'
+                && (
+                  (
+                    incoming().planId == 'starter'
+                    && incoming().lockedLimits.maxStores == 1
+                    && incoming().lockedLimits.maxStaff == 2
+                    && incoming().lockedLimits.maxProducts == 500
+                    && incoming().lockedLimits.aiScansPerMonth == 20
+                  )
+                  || (
+                    incoming().planId == 'business'
+                    && incoming().lockedLimits.maxStores == 10
+                    && incoming().lockedLimits.maxStaff == 25
+                    && incoming().lockedLimits.maxProducts == 10000
+                    && incoming().lockedLimits.aiScansPerMonth == 300
+                  )
+                )
                 && incoming().trialStartedAt == request.time
                 && incoming().trialExpiresAt is timestamp
                 && incoming().trialExpiresAt >= request.time + duration.value(6, 'd')
@@ -1793,6 +1804,11 @@ service cloud.firestore {
               ||
               (
                 incoming().state == 'incomplete'
+                && incoming().planId == 'starter'
+                && incoming().lockedLimits.maxStores == 1
+                && incoming().lockedLimits.maxStaff == 2
+                && incoming().lockedLimits.maxProducts == 500
+                && incoming().lockedLimits.aiScansPerMonth == 20
               )
             )
           )
@@ -1960,6 +1976,76 @@ service cloud.firestore {
         );
 
       allow update, delete: if false;
+    }
+
+    // -----------------------------------------------------------------------
+    // 16. /site_analytics_daily/{dateKey} — Exact Public & Authenticated Visit/Click Counters
+    // -----------------------------------------------------------------------
+    match /site_analytics_daily/{dateKey} {
+      allow get, list: if isPlatformAdmin();
+
+      allow create: if isValidId(dateKey)
+        && dateKey.matches('^20[2-9][0-9]-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$')
+        && noFixtureFlag(incoming())
+        && incoming().keys().hasAll(['dateKey', 'visits', 'sessions', 'newVisitors', 'clicks', 'updatedAt'])
+        && incoming().keys().hasOnly(['dateKey', 'visits', 'sessions', 'newVisitors', 'clicks', 'updatedAt'])
+        && incoming().dateKey == dateKey
+        && incoming().visits is int && incoming().visits >= 0 && incoming().visits <= 10
+        && incoming().sessions is int && incoming().sessions >= 0 && incoming().sessions <= 5
+        && incoming().newVisitors is int && incoming().newVisitors >= 0 && incoming().newVisitors <= 5
+        && incoming().clicks is int && incoming().clicks >= 0 && incoming().clicks <= 100
+        && incoming().updatedAt is timestamp
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(dateKey)
+        && dateKey.matches('^20[2-9][0-9]-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$')
+        && noFixtureFlag(incoming())
+        && incoming().keys().hasAll(['dateKey', 'visits', 'sessions', 'newVisitors', 'clicks', 'updatedAt'])
+        && incoming().keys().hasOnly(['dateKey', 'visits', 'sessions', 'newVisitors', 'clicks', 'updatedAt'])
+        && incoming().dateKey == existing().dateKey
+        && incoming().visits is int && incoming().visits >= existing().visits && incoming().visits <= existing().visits + 10
+        && incoming().sessions is int && incoming().sessions >= existing().sessions && incoming().sessions <= existing().sessions + 5
+        && incoming().newVisitors is int && incoming().newVisitors >= existing().newVisitors && incoming().newVisitors <= existing().newVisitors + 5
+        && incoming().clicks is int && incoming().clicks >= existing().clicks && incoming().clicks <= existing().clicks + 100
+        && incoming().updatedAt is timestamp
+        && incoming().updatedAt == request.time;
+
+      allow delete: if false;
+    }
+
+    // -----------------------------------------------------------------------
+    // 17. /site_click_targets/{targetId} — Per-Route Visits & Control Click Totals
+    // -----------------------------------------------------------------------
+    match /site_click_targets/{targetId} {
+      allow get, list: if isPlatformAdmin();
+
+      allow create: if isValidId(targetId)
+        && noFixtureFlag(incoming())
+        && incoming().keys().hasAll(['targetId', 'routeKey', 'label', 'kind', 'visits', 'clicks', 'lastSeenAt'])
+        && incoming().keys().hasOnly(['targetId', 'routeKey', 'label', 'kind', 'visits', 'clicks', 'lastSeenAt'])
+        && incoming().targetId == targetId
+        && isValidOptionalString(incoming().routeKey, 1, 64)
+        && isValidOptionalString(incoming().label, 1, 80)
+        && incoming().kind in ['route', 'click']
+        && incoming().visits is int && incoming().visits >= 0 && incoming().visits <= 10
+        && incoming().clicks is int && incoming().clicks >= 0 && incoming().clicks <= 100
+        && incoming().lastSeenAt is timestamp
+        && incoming().lastSeenAt == request.time;
+
+      allow update: if isValidId(targetId)
+        && noFixtureFlag(incoming())
+        && incoming().keys().hasAll(['targetId', 'routeKey', 'label', 'kind', 'visits', 'clicks', 'lastSeenAt'])
+        && incoming().keys().hasOnly(['targetId', 'routeKey', 'label', 'kind', 'visits', 'clicks', 'lastSeenAt'])
+        && incoming().targetId == existing().targetId
+        && incoming().routeKey == existing().routeKey
+        && incoming().kind == existing().kind
+        && isValidOptionalString(incoming().label, 1, 80)
+        && incoming().visits is int && incoming().visits >= existing().visits && incoming().visits <= existing().visits + 10
+        && incoming().clicks is int && incoming().clicks >= existing().clicks && incoming().clicks <= existing().clicks + 100
+        && incoming().lastSeenAt is timestamp
+        && incoming().lastSeenAt == request.time;
+
+      allow delete: if false;
     }
   }
 }

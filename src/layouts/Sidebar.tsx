@@ -29,7 +29,9 @@ import { BrandWordmark } from '../components/BrandWordmark';
 import { IconButton } from '../components/IconButton';
 import { ROUTES, SIDEBAR_NAV_ITEMS, type NavGroupKey, type NavItemConfig } from '../routes/routes';
 import { useAppStore } from '../hooks/useAppStore';
+import { useLiveNow } from '../hooks/useLiveNow';
 import { authService } from '../services/authService';
+import { computeTrialCountdown } from '../shared';
 
 const iconMap: Record<NavItemConfig['iconName'], React.ComponentType<{ className?: string }>> = {
   LayoutDashboard,
@@ -73,11 +75,23 @@ export function Sidebar({
     activeMerchant,
     merchantStores,
     activeStore,
+    effectiveSubscription,
     entitlement,
+    platformSettings,
+    serverTimeOffsetMs,
     isDemoMode,
     isPlatformAdmin,
     can,
   } = useAppStore();
+  const liveNowMs = useLiveNow(serverTimeOffsetMs);
+  const trialCountdown = entitlement.isTrialing
+    ? computeTrialCountdown(
+        effectiveSubscription?.trialStartedAt,
+        effectiveSubscription?.trialExpiresAt,
+        liveNowMs,
+        platformSettings.trialDays
+      )
+    : null;
   const navigate = useNavigate();
   const currentRole = user?.role ?? 'Owner';
   const activeStores = merchantStores.filter((s) => s.status === 'active');
@@ -337,7 +351,9 @@ export function Sidebar({
                   <div className="min-w-0">
                     <p className="truncate text-[12px] font-semibold text-[var(--text-primary)]">
                       {entitlement.isTrialing
-                        ? `${entitlement.trialDaysRemaining ?? 0}d left in trial`
+                        ? trialCountdown
+                          ? `Day ${trialCountdown.currentDay}/${trialCountdown.totalDays} · ${trialCountdown.label}`
+                          : `${entitlement.trialDaysRemaining ?? 0}d left in trial`
                         : entitlement.isPaidActive
                         ? `${entitlement.planName} Plan`
                         : 'Restore workspace'}

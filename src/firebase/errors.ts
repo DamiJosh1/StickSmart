@@ -115,17 +115,39 @@ export function mapFirebaseAuthError(error: unknown, context: AuthErrorContext =
       return 'Sign-in was cancelled before completion.';
 
     case 'auth/popup-blocked':
-      return 'Your browser blocked the sign-in window. Allow pop-ups for this site and try again.';
+      return 'Pop-up sign-in was blocked by your browser. Redirecting or allow pop-ups for this site and try again.';
+
+    case 'auth/operation-not-supported-in-this-environment':
+      return 'Google pop-up sign-in is not supported in this browser view. Try opening the site directly in Safari or Chrome.';
+
+    case 'auth/unauthorized-domain': {
+      const host =
+        typeof window !== 'undefined' && window.location?.hostname
+          ? window.location.hostname
+          : 'this domain';
+      return `This domain (${host}) is not authorized for sign-in in Firebase yet. Add "${host}" under Firebase Console → Authentication → Settings → Authorized domains.`;
+    }
+
+    case 'auth/account-exists-with-different-credential':
+      return 'An account already exists with this email using a different sign-in method. Sign in with your email and password instead.';
 
     case 'auth/operation-not-allowed':
-      return 'Email/password sign-in is not yet enabled on this Firebase project. Use Google sign-in or enable Email/Password in Firebase Authentication.';
+      if (context === 'oauth') {
+        return 'Google sign-in is not enabled on this Firebase project yet. Enable Google under Firebase Console → Authentication → Sign-in method.';
+      }
+      return 'Email/password sign-in is not yet enabled on this Firebase project. Use Google sign-in or enable Email/Password under Firebase Console → Authentication → Sign-in method.';
 
     case 'auth/expired-action-code':
     case 'auth/invalid-action-code':
       return 'This verification or reset link has expired or already been used. Request a new link.';
 
     default:
-      if (error instanceof Error && error.message && !error.message.includes('auth/')) {
+      if (
+        error instanceof Error &&
+        error.message &&
+        !error.message.includes('auth/') &&
+        !error.message.trim().startsWith('{')
+      ) {
         return error.message;
       }
       if (context === 'register') {

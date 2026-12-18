@@ -68,6 +68,8 @@ export function persistSessionCalculatorRange(range: CalculatorDateRange): void 
 
 export interface AppStateSnapshot {
   authReady: boolean;
+  workspacesLoaded: boolean;
+  authError: string | null;
   isDemoMode: boolean;
   user: AuthUser | null;
   userProfile: UserProfileDoc | null;
@@ -147,6 +149,8 @@ export interface AppStateSnapshot {
 export function createCleanInitialState(authReady = false): AppStateSnapshot {
   return {
     authReady,
+    workspacesLoaded: authReady,
+    authError: null,
     isDemoMode: false,
     user: null,
     userProfile: null,

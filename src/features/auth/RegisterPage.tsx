@@ -1,11 +1,13 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { Check, Eye, EyeOff } from 'lucide-react';
 import { AuthLayout } from '../../layouts/AuthLayout';
 import { Input } from '../../components/Input';
 import { Button } from '../../components/Button';
 import { IconButton } from '../../components/IconButton';
+import { useAppStore } from '../../hooks/useAppStore';
 import { authService } from '../../services/authService';
+import { getStoreState } from '../../services/dataStore';
 import { ROUTES } from '../../routes/routes';
 
 function GoogleLogoSvg() {
@@ -36,6 +38,8 @@ export function RegisterPage() {
   const [searchParams] = useSearchParams();
   const redirectParam = searchParams.get('redirect');
   const nextRoute = redirectParam || ROUTES.ONBOARDING;
+  const { authReady, workspacesLoaded, user, isPlatformAdmin, hasWorkspace, authError } =
+    useAppStore();
 
   const loginHref = redirectParam
     ? `${ROUTES.LOGIN}?redirect=${encodeURIComponent(redirectParam)}`
@@ -53,6 +57,36 @@ export function RegisterPage() {
   const hasMinLength = password.length >= 8;
   const hasLetterAndNumber = /[A-Za-z]/.test(password) && /\d/.test(password);
 
+  useEffect(() => {
+    if (authError) {
+      setFormError(authError);
+    }
+  }, [authError]);
+
+  useEffect(() => {
+    if (!authReady || !user) return;
+    if (isPlatformAdmin && user.emailVerified) {
+      navigate(ROUTES.ADMIN, { replace: true });
+      return;
+    }
+    if (!isPlatformAdmin && workspacesLoaded) {
+      if (redirectParam) {
+        navigate(redirectParam, { replace: true });
+      } else {
+        navigate(hasWorkspace ? ROUTES.DASHBOARD : nextRoute, { replace: true });
+      }
+    }
+  }, [
+    authReady,
+    workspacesLoaded,
+    user,
+    isPlatformAdmin,
+    hasWorkspace,
+    redirectParam,
+    nextRoute,
+    navigate,
+  ]);
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const nextErrors: { name?: string; email?: string; password?: string } = {};
@@ -66,7 +100,12 @@ export function RegisterPage() {
     setLoading(true);
     try {
       await authService.register(name, email, password);
-      navigate(nextRoute, { replace: true });
+      const latest = getStoreState();
+      if (latest.isPlatformAdmin && latest.user?.emailVerified) {
+        navigate(ROUTES.ADMIN, { replace: true });
+      } else {
+        navigate(nextRoute, { replace: true });
+      }
     } catch (err) {
       setFormError(err instanceof Error ? err.message : 'Could not create your account.');
     } finally {
@@ -78,8 +117,18 @@ export function RegisterPage() {
     setFormError('');
     setGoogleLoading(true);
     try {
-      await authService.loginWithGoogle(true);
-      navigate(nextRoute, { replace: true });
+      const outcome = await authService.loginWithGoogle(true);
+      if (outcome === 'REDIRECT_PENDING') {
+        return;
+      }
+      const latest = getStoreState();
+      if (latest.isPlatformAdmin && latest.user?.emailVerified) {
+        navigate(ROUTES.ADMIN, { replace: true });
+      } else if (latest.workspacesLoaded) {
+        navigate(latest.merchants.length > 0 && !redirectParam ? ROUTES.DASHBOARD : nextRoute, {
+          replace: true,
+        });
+      }
     } catch (err) {
       setFormError(err instanceof Error ? err.message : 'Could not continue with Google.');
     } finally {

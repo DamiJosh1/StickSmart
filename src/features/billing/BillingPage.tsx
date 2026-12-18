@@ -18,9 +18,11 @@ import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { Modal } from '../../components/Modal';
 import { PageHeader } from '../../components/PageHeader';
 import { useAppStore } from '../../hooks/useAppStore';
+import { useLiveNow } from '../../hooks/useLiveNow';
 import { ROUTES } from '../../routes/routes';
 import { billingService } from '../../services/billingService';
 import {
+  computeTrialCountdown,
   formatMinorCurrency,
   getPlanPriceMinor,
   type BillingCurrency,
@@ -59,6 +61,11 @@ function getStateLabel(state: string): { label: string; toneClass: string } {
         label: 'Suspended (read-only)',
         toneClass: 'bg-[var(--danger-bg)] text-[var(--danger)] border-[var(--danger)]/30',
       };
+    case 'incomplete':
+      return {
+        label: 'Subscription required (read-only)',
+        toneClass: 'bg-[var(--danger-bg)] text-[var(--danger)] border-[var(--danger)]/30',
+      };
     default:
       return {
         label: 'Read-only (expired)',
@@ -78,10 +85,20 @@ export function BillingPage() {
     effectiveSubscription,
     usageSnapshot,
     entitlement,
+    serverTimeOffsetMs,
     paymentTransactions,
     subscriptionInvoices,
     isDemoMode,
   } = useAppStore();
+  const liveNowMs = useLiveNow(serverTimeOffsetMs);
+  const trialCountdown = entitlement.isTrialing
+    ? computeTrialCountdown(
+        effectiveSubscription?.trialStartedAt,
+        effectiveSubscription?.trialExpiresAt,
+        liveNowMs,
+        platformSettings.trialDays
+      )
+    : null;
 
   const [currency, setCurrency] = useState<BillingCurrency>(
     effectiveSubscription?.preferredCurrency ??
@@ -359,6 +376,8 @@ export function BillingPage() {
               <p className="font-semibold">
                 {entitlement.isSuspended
                   ? 'Account suspended — Read-only mode active'
+                  : entitlement.reasonCode === 'SUBSCRIPTION_REQUIRED'
+                  ? 'Subscription required for this workspace — Read-only mode active'
                   : 'Trial or subscription expired — Read-only mode active'}
               </p>
               <p className="mt-1 text-[var(--text-primary)]">
@@ -405,22 +424,24 @@ export function BillingPage() {
             </div>
 
             {effectiveSubscription?.trialStartedAt && (
-              <div className="flex items-center justify-between py-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2 py-2.5">
                 <dt className="text-[var(--text-secondary)]">Free trial window</dt>
-                <dd className="font-medium tabular-nums text-[var(--text-primary)]">
-                  {formatDate(effectiveSubscription.trialStartedAt)} →{' '}
+                <dd className="text-right font-medium tabular-nums text-[var(--text-primary)]">
+                  {formatDateTime(effectiveSubscription.trialStartedAt)} →{' '}
                   {effectiveSubscription.trialExpiresAt
-                    ? formatDate(effectiveSubscription.trialExpiresAt)
+                    ? formatDateTime(effectiveSubscription.trialExpiresAt)
                     : '—'}
                 </dd>
               </div>
             )}
 
-            {entitlement.isTrialing && entitlement.trialDaysRemaining !== null && (
-              <div className="flex items-center justify-between py-2.5">
+            {entitlement.isTrialing && (trialCountdown || entitlement.trialDaysRemaining !== null) && (
+              <div className="flex flex-wrap items-center justify-between gap-2 py-2.5">
                 <dt className="text-[var(--text-secondary)]">Trial time remaining</dt>
                 <dd className="font-semibold tabular-nums text-[var(--accent)]">
-                  {entitlement.trialDaysRemaining} day(s) remaining (no card required)
+                  {trialCountdown
+                    ? `Day ${trialCountdown.currentDay} of ${trialCountdown.totalDays} · ${trialCountdown.label} (no card required)`
+                    : `${entitlement.trialDaysRemaining} day(s) remaining (no card required)`}
                 </dd>
               </div>
             )}

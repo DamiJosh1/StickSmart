@@ -1,6 +1,7 @@
 import {
   createUserWithEmailAndPassword,
   EmailAuthProvider,
+  getRedirectResult,
   GoogleAuthProvider,
   onAuthStateChanged,
   reauthenticateWithCredential,
@@ -9,6 +10,7 @@ import {
   sendPasswordResetEmail,
   signInWithEmailAndPassword,
   signInWithPopup,
+  signInWithRedirect,
   signOut,
   updatePassword,
   updateProfile,
@@ -48,6 +50,7 @@ import {
   CreateBusinessInputSchema,
   createReferenceId,
   DEFAULT_PLANS,
+  FULL_TRIAL_LIMITS,
   getCurrencyMinorUnits,
   getCurrentUsageMonth,
   mapSystemRoleToUiRole,
@@ -355,14 +358,19 @@ function subscribeMerchantWorkspaceResources(merchantId: string, uid: string): v
   billingService.subscribeMerchantBilling(merchantId);
 }
 
-async function ensureUserProfileDoc(fbUser: User, explicitDisplayName?: string): Promise<void> {
+const pendingProfileEnsures = new Map<string, Promise<void>>();
+const pendingDisplayNamesByUid = new Map<string, string>();
+
+async function runEnsureUserProfileDoc(fbUser: User, explicitDisplayName?: string): Promise<void> {
   const userPath = `users/${fbUser.uid}`;
   const ref = doc(db, 'users', fbUser.uid);
+  const resolvedExplicitName =
+    explicitDisplayName?.trim() || pendingDisplayNamesByUid.get(fbUser.uid) || '';
   try {
     const snap = await getDoc(ref);
     if (!snap.exists()) {
       const displayName =
-        explicitDisplayName?.trim() ||
+        resolvedExplicitName ||
         fbUser.displayName?.trim() ||
         fbUser.email?.split('@')[0] ||
         'Sticksmartix User';
@@ -403,16 +411,45 @@ async function ensureUserProfileDoc(fbUser: User, explicitDisplayName?: string):
   }
 }
 
+async function ensureUserProfileDoc(fbUser: User, explicitDisplayName?: string): Promise<void> {
+  if (explicitDisplayName?.trim()) {
+    pendingDisplayNamesByUid.set(fbUser.uid, explicitDisplayName.trim());
+  }
+  const existing = pendingProfileEnsures.get(fbUser.uid);
+  if (existing) {
+    await existing;
+    return;
+  }
+  const promise = runEnsureUserProfileDoc(fbUser, explicitDisplayName).finally(() => {
+    pendingProfileEnsures.delete(fbUser.uid);
+    pendingDisplayNamesByUid.delete(fbUser.uid);
+  });
+  pendingProfileEnsures.set(fbUser.uid, promise);
+  await promise;
+}
+
 export function initAuthListener(): () => void {
   if (activeAuthUnsub) return activeAuthUnsub;
 
   void testConnection();
 
+  void getRedirectResult(auth).catch((error) => {
+    const code =
+      typeof error === 'object' && error !== null && 'code' in error
+        ? String((error as { code?: unknown }).code ?? '')
+        : '';
+    if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+      return;
+    }
+    const friendly = mapFirebaseAuthError(error, 'oauth');
+    setStoreState((prev) => ({ ...prev, authError: friendly }));
+  });
+
   const authFailsafe =
     typeof window !== 'undefined'
       ? window.setTimeout(() => {
           if (!getStoreState().authReady) {
-            setStoreState((prev) => ({ ...prev, authReady: true }));
+            setStoreState((prev) => ({ ...prev, authReady: true, workspacesLoaded: true }));
           }
         }, 1800)
       : null;
@@ -439,6 +476,8 @@ export function initAuthListener(): () => void {
     setStoreState((prev) => ({
       ...prev,
       authReady: true,
+      workspacesLoaded: false,
+      authError: null,
       isDemoMode: false,
       ...(isBootstrapAdmin ? { isPlatformAdmin: true } : {}),
       user: {
@@ -454,8 +493,12 @@ export function initAuthListener(): () => void {
 
     try {
       await ensureUserProfileDoc(fbUser);
-    } catch {
-      return;
+    } catch (err) {
+      if (err instanceof Error && err.message.includes('deactivated')) {
+        setStoreState((prev) => ({ ...prev, workspacesLoaded: true, authError: err.message }));
+        return;
+      }
+      // Continue loading memberships/admin state even if user doc sync hit a transient rule/network issue
     }
 
     billingService.subscribeGlobalBillingConfig(uid, email);
@@ -543,6 +586,7 @@ export function initAuthListener(): () => void {
 
         setStoreState((prev) => ({
           ...prev,
+          workspacesLoaded: true,
           memberships: myMemberships,
           merchants: loadedMerchants,
           activeMerchantId: resolvedActiveId,
@@ -564,6 +608,7 @@ export function initAuthListener(): () => void {
         }
       },
       (error) => {
+        setStoreState((prev) => ({ ...prev, workspacesLoaded: true }));
         handleFirestoreError(error, OperationType.LIST, 'memberships', auth);
       }
     );
@@ -667,13 +712,25 @@ export const authService = {
     }
   },
 
-  async loginWithGoogle(rememberMe = true): Promise<AuthUser> {
+  async loginWithGoogle(rememberMe = true): Promise<AuthUser | 'REDIRECT_PENDING'> {
+    const provider = new GoogleAuthProvider();
+    provider.setCustomParameters({ prompt: 'select_account' });
+    setStoreState((prev) => ({ ...prev, authError: null }));
+
     try {
-      await applyAuthPersistence(rememberMe);
-      const provider = new GoogleAuthProvider();
-      provider.setCustomParameters({ prompt: 'select_account' });
+      // Trigger signInWithPopup synchronously in the user gesture (no preceding async awaits)
+      // so Safari, iOS Chrome, and mobile browsers do not block the Google sign-in window.
       const cred = await signInWithPopup(auth, provider);
-      await ensureUserProfileDoc(cred.user);
+      if (!rememberMe) {
+        void applyAuthPersistence(false).catch(() => {});
+      }
+      try {
+        await ensureUserProfileDoc(cred.user);
+      } catch (err) {
+        if (err instanceof Error && err.message.includes('deactivated')) {
+          throw err;
+        }
+      }
       const displayName = cred.user.displayName || cred.user.email?.split('@')[0] || 'Merchant';
       const email = normalizeEmail(cred.user.email || '');
       const adminAccess = await resolvePlatformAdminAccess(cred.user.uid, email, displayName);
@@ -690,12 +747,28 @@ export const authService = {
         ...prev,
         isDemoMode: false,
         authReady: true,
+        authError: null,
         user: mapped,
         isPlatformAdmin: adminAccess.isPlatformAdmin,
         platformAdminProfile: adminAccess.platformAdminProfile ?? prev.platformAdminProfile,
       }));
       return mapped;
     } catch (error) {
+      const code =
+        typeof error === 'object' && error !== null && 'code' in error
+          ? String((error as { code?: unknown }).code ?? '')
+          : '';
+      if (
+        code === 'auth/popup-blocked' ||
+        code === 'auth/operation-not-supported-in-this-environment'
+      ) {
+        try {
+          await signInWithRedirect(auth, provider);
+          return 'REDIRECT_PENDING';
+        } catch (redirectError) {
+          throw new Error(mapFirebaseAuthError(redirectError, 'oauth'));
+        }
+      }
       throw new Error(mapFirebaseAuthError(error, 'oauth'));
     }
   },
@@ -707,14 +780,26 @@ export const authService = {
       );
     }
     try {
+      setStoreState((prev) => ({ ...prev, authError: null }));
       const cred = await createUserWithEmailAndPassword(auth, email.trim(), password);
-      await updateProfile(cred.user, { displayName: name.trim() });
+      pendingDisplayNamesByUid.set(cred.user.uid, name.trim());
+      try {
+        await updateProfile(cred.user, { displayName: name.trim() });
+      } catch {
+        // Non-blocking profile display name update
+      }
       try {
         await sendEmailVerification(cred.user);
       } catch {
         // Verification email delivery issues shouldn't crash user profile creation
       }
-      await ensureUserProfileDoc(cred.user, name.trim());
+      try {
+        await ensureUserProfileDoc(cred.user, name.trim());
+      } catch (err) {
+        if (err instanceof Error && err.message.includes('deactivated')) {
+          throw err;
+        }
+      }
 
       const mapped: AuthUser = {
         id: cred.user.uid,
@@ -729,6 +814,8 @@ export const authService = {
         ...prev,
         isDemoMode: false,
         authReady: true,
+        workspacesLoaded: true,
+        authError: null,
         user: mapped,
         merchants: [],
         activeMerchantId: '',
@@ -986,6 +1073,9 @@ export const authService = {
     const keyId = `onboarding_${uid}_${payload.clientRequestId}`;
     const reqRef = createReferenceId('req');
 
+    // Sync device clock against server time (works on both Express & static Vercel)
+    await billingService.syncServerClockAndStatus();
+
     try {
       const createdMerchant = await runTransaction(db, async (tx) => {
         const idempRef = doc(db, 'idempotency_keys', keyId);
@@ -999,6 +1089,11 @@ export const authService = {
             }
           }
         }
+
+        // Read user doc inside the transaction so trialUsedMerchantId is never stale
+        const userSnap = await tx.get(doc(db, 'users', uid));
+        const userData = userSnap.data() as { trialUsedMerchantId?: string | null } | undefined;
+        const alreadyUsedTrial = Boolean(userData?.trialUsedMerchantId);
 
         const merchantId = createReferenceId('mer');
         const storeId = createReferenceId('str');
@@ -1058,12 +1153,12 @@ export const authService = {
           updatedByUid: uid,
         };
 
-        const alreadyUsedTrial = Boolean(state.userProfile?.trialUsedMerchantId);
         const starterLimits =
           state.plans.find((p) => p.planId === 'starter')?.limits ?? DEFAULT_PLANS[0].limits;
         const preferredCurrency = payload.currency === 'USD' ? 'USD' : 'NGN';
-        const trialExpiryTs = Timestamp.fromMillis(Date.now() + 7 * 24 * 60 * 60 * 1000);
-        const usageMonth = getCurrentUsageMonth();
+        const serverNowMs = Date.now() + (getStoreState().serverTimeOffsetMs || 0);
+        const trialExpiryTs = Timestamp.fromMillis(serverNowMs + 7 * 24 * 60 * 60 * 1000);
+        const usageMonth = getCurrentUsageMonth(serverNowMs);
 
         tx.set(doc(db, 'merchants', merchantId), merchantDocData);
         tx.set(doc(db, `merchants/${merchantId}/stores`, storeId), storeDocData);
@@ -1091,9 +1186,9 @@ export const authService = {
               }
             : {
                 merchantId,
-                planId: 'starter',
+                planId: 'business',
                 planVersion: 1,
-                planNameSnapshot: 'Starter',
+                planNameSnapshot: '7-Day Free Trial',
                 state: 'trialing',
                 preferredCurrency,
                 preferredInterval: 'monthly',
@@ -1101,7 +1196,7 @@ export const authService = {
                 trialStartedAt: serverTimestamp(),
                 trialExpiresAt: trialExpiryTs,
                 cancelAtPeriodEnd: false,
-                lockedLimits: starterLimits,
+                lockedLimits: { ...FULL_TRIAL_LIMITS },
                 aiUsageMonth: usageMonth,
                 aiScansUsedThisMonth: 0,
                 createdByUid: uid,
@@ -1120,7 +1215,7 @@ export const authService = {
           title: alreadyUsedTrial ? 'Subscription required' : '7-day free trial started',
           message: alreadyUsedTrial
             ? 'Your account previously used its 7-day free trial on another workspace. Choose a package on Billing to unlock paid operations.'
-            : 'Your 7-day free trial of StickSmart is active with no card required.',
+            : 'Your 7-day free trial of StickSmart is active with full testing access (up to 10 stores, 25 staff seats, 10,000 products, and 300 Sticksmartix scans). No card required.',
           deliveryStatus: 'sent',
           dedupeKey: `trial_start_${merchantId}`,
           createdAt: serverTimestamp(),

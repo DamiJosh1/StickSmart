@@ -494,6 +494,23 @@ export function getCurrentUsageMonth(nowMs = Date.now()): string {
   return new Date(nowMs).toISOString().slice(0, 7);
 }
 
+export const FULL_TRIAL_LIMITS: PlanLimits = {
+  maxStores: 10,
+  maxStaff: 25,
+  maxProducts: 10000,
+  aiScansPerMonth: 300,
+};
+
+export interface TrialCountdown {
+  isExpired: boolean;
+  daysLeft: number;
+  hoursLeft: number;
+  minutesLeft: number;
+  currentDay: number;
+  totalDays: number;
+  label: string;
+}
+
 export function computeDaysRemaining(targetIso: string | undefined, nowMs: number): number | null {
   if (!targetIso) return null;
   const targetMs = Date.parse(targetIso);
@@ -501,6 +518,63 @@ export function computeDaysRemaining(targetIso: string | undefined, nowMs: numbe
   const diff = targetMs - nowMs;
   if (diff <= 0) return 0;
   return Math.ceil(diff / (24 * 60 * 60 * 1000));
+}
+
+export function computeTrialCountdown(
+  trialStartedAtIso: string | undefined,
+  trialExpiresAtIso: string | undefined,
+  nowMs: number,
+  fallbackTotalDays = 7
+): TrialCountdown | null {
+  if (!trialExpiresAtIso) return null;
+  const endMs = Date.parse(trialExpiresAtIso);
+  if (Number.isNaN(endMs)) return null;
+
+  const startMsRaw = trialStartedAtIso ? Date.parse(trialStartedAtIso) : NaN;
+  const totalMs =
+    !Number.isNaN(startMsRaw) && endMs > startMsRaw
+      ? endMs - startMsRaw
+      : Math.max(1, fallbackTotalDays) * 24 * 60 * 60 * 1000;
+  const totalDays = Math.max(1, Math.round(totalMs / (24 * 60 * 60 * 1000)));
+  const effectiveStartMs = !Number.isNaN(startMsRaw) ? startMsRaw : endMs - totalMs;
+
+  const remainingMs = endMs - nowMs;
+  if (remainingMs <= 0) {
+    return {
+      isExpired: true,
+      daysLeft: 0,
+      hoursLeft: 0,
+      minutesLeft: 0,
+      currentDay: totalDays,
+      totalDays,
+      label: 'Expired',
+    };
+  }
+
+  const totalMinutes = Math.ceil(remainingMs / 60_000);
+  const daysLeft = Math.floor(totalMinutes / (24 * 60));
+  const hoursLeft = Math.floor((totalMinutes % (24 * 60)) / 60);
+  const minutesLeft = totalMinutes % 60;
+
+  const elapsedMs = Math.max(0, nowMs - effectiveStartMs);
+  const currentDay = Math.min(totalDays, Math.floor(elapsedMs / (24 * 60 * 60 * 1000)) + 1);
+
+  const label =
+    daysLeft > 0
+      ? `${daysLeft}d ${hoursLeft}h left`
+      : hoursLeft > 0
+      ? `${hoursLeft}h ${minutesLeft}m left`
+      : `${Math.max(1, minutesLeft)}m left`;
+
+  return {
+    isExpired: false,
+    daysLeft,
+    hoursLeft,
+    minutesLeft,
+    currentDay,
+    totalDays,
+    label,
+  };
 }
 
 export function evaluateSubscriptionEntitlement(
@@ -635,7 +709,9 @@ export function evaluateSubscriptionEntitlement(
     effectiveState === 'grace_period' || effectiveState === 'past_due'
       ? 'Your renewal payment is past due. Renew before the grace period ends to avoid read-only mode.'
       : isReadOnly
-      ? 'Your 7-day free trial or subscription period has ended. Your business is in read-only mode — your records are preserved and CSV exports remain available. Renew or subscribe to continue recording sales, purchases, and expenses.'
+      ? subscription.state === 'incomplete'
+        ? 'This workspace does not have an active free trial because your account already used its 7-day free trial on another workspace. Choose a package on Billing to unlock writing — your existing records and CSV exports remain available.'
+        : 'Your 7-day free trial or subscription period has ended. Your business is in read-only mode — your records are preserved and CSV exports remain available. Renew or subscribe to continue recording sales, purchases, and expenses.'
       : undefined;
 
   return {

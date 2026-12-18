@@ -15,10 +15,12 @@ import {
 import { Sidebar } from './Sidebar';
 import { Topbar } from './Topbar';
 import { useAppStore } from '../hooks/useAppStore';
+import { useLiveNow } from '../hooks/useLiveNow';
 import { settingsService } from '../services/settingsService';
 import { Button } from '../components/Button';
 import { ROUTES } from '../routes/routes';
 import { useToast } from '../app/ToastContext';
+import { computeTrialCountdown } from '../shared';
 
 const SIDEBAR_STORAGE_KEY = 'sticksmart_sidebar_collapsed';
 
@@ -44,10 +46,22 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     refunds,
     stockLosses,
     activeMerchant,
+    effectiveSubscription,
     entitlement,
+    platformSettings,
+    serverTimeOffsetMs,
     isReadOnly,
     isDemoMode,
   } = useAppStore();
+  const liveNowMs = useLiveNow(serverTimeOffsetMs);
+  const trialCountdown = entitlement.isTrialing
+    ? computeTrialCountdown(
+        effectiveSubscription?.trialStartedAt,
+        effectiveSubscription?.trialExpiresAt,
+        liveNowMs,
+        platformSettings.trialDays
+      )
+    : null;
   const { showToast } = useToast();
 
   useEffect(() => {
@@ -232,8 +246,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <div className="flex items-center gap-2">
               <Clock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
               <span className="tabular-nums">
-                7-day free trial (no card required):{' '}
-                <strong>{entitlement.trialDaysRemaining} day(s)</strong> remaining.
+                7-day free trial (full access, no card required):{' '}
+                <strong>
+                  {trialCountdown
+                    ? `Day ${trialCountdown.currentDay} of ${trialCountdown.totalDays} · ${trialCountdown.label}`
+                    : `${entitlement.trialDaysRemaining ?? platformSettings.trialDays} day(s) remaining`}
+                </strong>
+                .
               </span>
             </div>
             <Link to={ROUTES.BILLING} className="font-semibold underline hover:opacity-80">

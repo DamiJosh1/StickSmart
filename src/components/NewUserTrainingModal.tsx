@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   ArrowLeft,
@@ -118,6 +118,7 @@ export function NewUserTrainingModal({
   onNavigateRoute,
 }: NewUserTrainingModalProps) {
   const [stepIndex, setStepIndex] = useState(0);
+  const dialogRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (open) {
@@ -125,13 +126,92 @@ export function NewUserTrainingModal({
     }
   }, [open]);
 
+  // Freeze background completely on desktop and mobile (including iOS Safari) until closed
   useEffect(() => {
-    if (!open) return;
+    if (!open || typeof document === 'undefined' || typeof window === 'undefined') return;
+
+    const html = document.documentElement;
+    const body = document.body;
+    const scrollY = window.scrollY;
+    const scrollbarWidth = window.innerWidth - html.clientWidth;
+
+    const prevHtmlOverflow = html.style.overflow;
+    const prevHtmlOverscroll = html.style.overscrollBehavior;
+    const prevBodyOverflow = body.style.overflow;
+    const prevBodyOverscroll = body.style.overscrollBehavior;
+    const prevBodyPosition = body.style.position;
+    const prevBodyTop = body.style.top;
+    const prevBodyLeft = body.style.left;
+    const prevBodyRight = body.style.right;
+    const prevBodyWidth = body.style.width;
+    const prevBodyPaddingRight = body.style.paddingRight;
+    const prevFocused = document.activeElement as HTMLElement | null;
+
+    html.style.overflow = 'hidden';
+    html.style.overscrollBehavior = 'none';
+    body.style.overflow = 'hidden';
+    body.style.overscrollBehavior = 'none';
+    body.style.position = 'fixed';
+    body.style.top = `-${scrollY}px`;
+    body.style.left = '0';
+    body.style.right = '0';
+    body.style.width = '100%';
+    if (scrollbarWidth > 0) {
+      body.style.paddingRight = `${scrollbarWidth}px`;
+    }
+
+    dialogRef.current?.focus({ preventScroll: true });
+
+    const scrollKeys = new Set([
+      'ArrowUp',
+      'ArrowDown',
+      'PageUp',
+      'PageDown',
+      'Home',
+      'End',
+      ' ',
+    ]);
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') {
+        onClose();
+        return;
+      }
+      if (scrollKeys.has(e.key)) {
+        const target = e.target as HTMLElement | null;
+        const isInteractive =
+          target?.tagName === 'BUTTON' ||
+          target?.tagName === 'A' ||
+          target?.tagName === 'INPUT' ||
+          target?.tagName === 'TEXTAREA';
+        if (e.key === ' ' && isInteractive) return;
+        if (!dialogRef.current?.contains(target)) {
+          e.preventDefault();
+        } else if (e.key === 'PageUp' || e.key === 'PageDown' || e.key === 'Home' || e.key === 'End') {
+          // Allow scrolling inside dialog body only if it actually overflows
+          const bodyEl = dialogRef.current.querySelector('[data-training-scroll]');
+          if (!bodyEl || bodyEl.scrollHeight <= bodyEl.clientHeight) {
+            e.preventDefault();
+          }
+        }
+      }
     };
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      html.style.overflow = prevHtmlOverflow;
+      html.style.overscrollBehavior = prevHtmlOverscroll;
+      body.style.overflow = prevBodyOverflow;
+      body.style.overscrollBehavior = prevBodyOverscroll;
+      body.style.position = prevBodyPosition;
+      body.style.top = prevBodyTop;
+      body.style.left = prevBodyLeft;
+      body.style.right = prevBodyRight;
+      body.style.width = prevBodyWidth;
+      body.style.paddingRight = prevBodyPaddingRight;
+      window.scrollTo({ top: scrollY, left: 0, behavior: 'auto' });
+      prevFocused?.focus?.({ preventScroll: true });
+    };
   }, [open, onClose]);
 
   if (!open || typeof document === 'undefined') return null;
@@ -144,20 +224,25 @@ export function NewUserTrainingModal({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center p-3 sm:items-center sm:p-4"
+      className="fixed inset-0 z-50 flex items-end justify-center overflow-hidden overscroll-none p-3 sm:items-center sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="training-modal-title"
     >
       <div
-        className="animate-overlay-in fixed inset-0 bg-[#17212F]/45"
+        className="animate-overlay-in fixed inset-0 touch-none bg-[#17212F]/55 backdrop-blur-[1px]"
         aria-hidden="true"
-        onClick={onClose}
+        onWheel={(e) => e.preventDefault()}
+        onTouchMove={(e) => e.preventDefault()}
       />
 
-      <div className="animate-dialog-in relative z-10 flex w-full max-w-[540px] flex-col overflow-hidden rounded-[14px] border border-[var(--border)] bg-[var(--surface)] shadow-[var(--shadow-elevated)]">
+      <div
+        ref={dialogRef}
+        tabIndex={-1}
+        className="animate-dialog-in relative z-10 flex max-h-[calc(100dvh-1.5rem)] w-full max-w-[540px] flex-col overflow-hidden rounded-[14px] border border-[var(--border)] bg-[var(--surface)] shadow-[var(--shadow-elevated)] outline-none sm:max-h-[calc(100dvh-2rem)]"
+      >
         {/* Top progress header */}
-        <div className="bg-gradient-to-r from-[#147D73] to-[#0F625A] px-5 py-4 text-white sm:px-6">
+        <div className="shrink-0 bg-gradient-to-r from-[#147D73] to-[#0F625A] px-5 py-4 text-white sm:px-6">
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
               <p className="text-[11px] font-semibold tracking-[0.06em] uppercase text-white/80">
@@ -202,7 +287,7 @@ export function NewUserTrainingModal({
         </div>
 
         {/* Body */}
-        <div className="px-5 py-5 sm:px-6">
+        <div data-training-scroll className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-5 sm:px-6">
           <div className="flex items-start gap-3.5">
             <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[10px] bg-[var(--accent-pale)] text-[var(--accent)]">
               <StepIcon className="h-5 w-5" aria-hidden="true" />
@@ -248,7 +333,7 @@ export function NewUserTrainingModal({
         </div>
 
         {/* Footer controls */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-subtle)] bg-[var(--surface-muted)]/40 px-5 py-3.5 sm:px-6">
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-[var(--border-subtle)] bg-[var(--surface-muted)]/40 px-5 py-3.5 sm:px-6">
           <button
             type="button"
             onClick={onClose}

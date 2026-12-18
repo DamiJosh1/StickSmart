@@ -40,7 +40,8 @@ export function LoginPage() {
   const redirectParam = searchParams.get('redirect');
   const from =
     (location.state as { from?: string } | null)?.from ?? redirectParam ?? ROUTES.DASHBOARD;
-  const { authReady, user, isPlatformAdmin } = useAppStore();
+  const { authReady, workspacesLoaded, user, isPlatformAdmin, hasWorkspace, authError } =
+    useAppStore();
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -58,11 +59,36 @@ export function LoginPage() {
     : ROUTES.REGISTER;
 
   useEffect(() => {
-    if (!authReady || !user) return;
-    if (isPlatformAdmin && user.emailVerified) {
-      navigate(ROUTES.ADMIN, { replace: true });
+    if (authError) {
+      setFormError(authError);
     }
-  }, [authReady, user, isPlatformAdmin, navigate]);
+  }, [authError]);
+
+  useEffect(() => {
+    if (!authReady || !user) return;
+    if (isPlatformAdmin) {
+      if (user.emailVerified) {
+        navigate(ROUTES.ADMIN, { replace: true });
+      }
+      return;
+    }
+    if (!workspacesLoaded) return;
+    if (redirectParam || (location.state as { from?: string } | null)?.from) {
+      navigate(from, { replace: true });
+    } else {
+      navigate(hasWorkspace ? from : ROUTES.ONBOARDING, { replace: true });
+    }
+  }, [
+    authReady,
+    workspacesLoaded,
+    user,
+    isPlatformAdmin,
+    hasWorkspace,
+    from,
+    redirectParam,
+    location.state,
+    navigate,
+  ]);
 
   const navigateAfterAuth = () => {
     const latest = getStoreState();
@@ -72,7 +98,9 @@ export function LoginPage() {
       }
       return;
     }
-    navigate(from, { replace: true });
+    if (latest.workspacesLoaded) {
+      navigate(from, { replace: true });
+    }
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -109,7 +137,10 @@ export function LoginPage() {
     setInfoMsg('');
     setGoogleLoading(true);
     try {
-      await authService.loginWithGoogle(rememberMe);
+      const outcome = await authService.loginWithGoogle(rememberMe);
+      if (outcome === 'REDIRECT_PENDING') {
+        return;
+      }
       navigateAfterAuth();
     } catch (err) {
       setFormError(err instanceof Error ? err.message : 'Unable to sign in with Google right now.');

@@ -954,6 +954,35 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["notifId", "merchantId", "type", "channel", "title", "message", "deliveryStatus", "dedupeKey", "createdAt"]
+    },
+    "SiteAnalyticsDaily": {
+      "title": "SiteAnalyticsDaily",
+      "description": "Daily exact site visits, sessions, unique visitors, and real clicks at /site_analytics_daily/{dateKey}.",
+      "type": "object",
+      "properties": {
+        "dateKey": { "type": "string", "pattern": "^20[2-9][0-9]-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$" },
+        "visits": { "type": "integer" },
+        "sessions": { "type": "integer" },
+        "newVisitors": { "type": "integer" },
+        "clicks": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["dateKey", "visits", "sessions", "newVisitors", "clicks", "updatedAt"]
+    },
+    "SiteClickTarget": {
+      "title": "SiteClickTarget",
+      "description": "Per-route visits and real interactive control click totals at /site_click_targets/{targetId}.",
+      "type": "object",
+      "properties": {
+        "targetId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "minLength": 1, "maxLength": 128 },
+        "routeKey": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "label": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "kind": { "type": "string", "enum": ["route", "click"] },
+        "visits": { "type": "integer" },
+        "clicks": { "type": "integer" },
+        "lastSeenAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["targetId", "routeKey", "label", "kind", "visits", "clicks", "lastSeenAt"]
     }
   },
   "firestore": {
@@ -1017,6 +1046,8 @@
     "/payment_transactions/{txId}": { "schema": { "$ref": "#/entities/PaymentTransaction" }, "description": "Paystack payment transaction records." },
     "/webhook_events/{eventId}": { "schema": { "$ref": "#/entities/WebhookEvent" }, "description": "Paystack webhook verification & idempotency events." },
     "/subscription_invoices/{invoiceId}": { "schema": { "$ref": "#/entities/SubscriptionInvoice" }, "description": "Subscription invoices and receipts." },
-    "/billing_notifications/{notifId}": { "schema": { "$ref": "#/entities/BillingNotification" }, "description": "Billing & trial lifecycle notifications." }
+    "/billing_notifications/{notifId}": { "schema": { "$ref": "#/entities/BillingNotification" }, "description": "Billing & trial lifecycle notifications." },
+    "/site_analytics_daily/{dateKey}": { "schema": { "$ref": "#/entities/SiteAnalyticsDaily" }, "description": "Daily exact site visit, session, unique visitor, and real click totals." },
+    "/site_click_targets/{targetId}": { "schema": { "$ref": "#/entities/SiteClickTarget" }, "description": "Per-route visit and real click target counters." }
   }
 }

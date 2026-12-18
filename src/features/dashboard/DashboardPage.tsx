@@ -29,8 +29,10 @@ import {
   StockQuantityIndicator,
 } from '../../components/StatusIndicator';
 import { useAppStore } from '../../hooks/useAppStore';
+import { useLiveNow } from '../../hooks/useLiveNow';
 import { buildInventoryDetailRoute, ROUTES } from '../../routes/routes';
 import { buildMerchantTimeline } from '../../services/timelineService';
+import { computeTrialCountdown } from '../../shared';
 import {
   formatCurrency,
   formatDate,
@@ -80,7 +82,10 @@ export function DashboardPage() {
     user,
     activeMerchant,
     activeStore,
+    effectiveSubscription,
     entitlement,
+    platformSettings,
+    serverTimeOffsetMs,
     isDemoMode,
     can,
     products,
@@ -96,6 +101,15 @@ export function DashboardPage() {
     reconciliations,
     closeouts,
   } = useAppStore();
+  const liveNowMs = useLiveNow(serverTimeOffsetMs);
+  const trialCountdown = entitlement.isTrialing
+    ? computeTrialCountdown(
+        effectiveSubscription?.trialStartedAt,
+        effectiveSubscription?.trialExpiresAt,
+        liveNowMs,
+        platformSettings.trialDays
+      )
+    : null;
 
   const [dateRange, setDateRange] = useState<DateRangeOption>('7d');
   const [trendView, setTrendView] = useState<'chart' | 'table'>('chart');
@@ -1158,9 +1172,13 @@ export function DashboardPage() {
                   <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold tracking-[0.06em] uppercase text-[#6EE2D6]">
                     <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
                     {entitlement.isTrialing
-                      ? `Trial · ${entitlement.trialDaysRemaining ?? 0}d remaining`
+                      ? trialCountdown
+                        ? `Trial · Day ${trialCountdown.currentDay}/${trialCountdown.totalDays} · ${trialCountdown.label}`
+                        : `Trial · ${entitlement.trialDaysRemaining ?? 0}d remaining`
                       : entitlement.isPaidActive
                       ? `${entitlement.planName} Active`
+                      : entitlement.reasonCode === 'SUBSCRIPTION_REQUIRED'
+                      ? 'Subscription Required'
                       : 'Subscription Needed'}
                   </span>
                   <h3

@@ -41,9 +41,14 @@ import {
   type PlatformAdminRole,
   type PlatformAuditLogDoc,
   type PlatformSettingDoc,
+  type SiteAnalyticsDailyDoc,
+  type SiteAnalyticsSummary,
+  type SiteClickTargetDoc,
   type StoreDoc,
   type SubscriptionInvoiceDoc,
+  type UserProfileDoc,
   type WebhookEventDoc,
+  summarizeSiteAnalytics,
 } from '../shared';
 import { getAuthIdToken, tsToIso } from './authService';
 import { getStoreState, setStoreState } from './dataStore';
@@ -51,6 +56,8 @@ import { getStoreState, setStoreState } from './dataStore';
 export interface PlatformSnapshot {
   serverTimeIso: string;
   paystackStatus: { configured: boolean; mode: 'test' | 'live'; webhookSecretConfigured?: boolean };
+  registeredUsers: UserProfileDoc[];
+  siteAnalytics: SiteAnalyticsSummary;
   merchants: MerchantDoc[];
   storesByMerchant: Record<string, StoreDoc[]>;
   memberships: MembershipDoc[];
@@ -274,6 +281,9 @@ export const superAdminService = {
     await this.ensureBootstrapRecordsSeeded();
 
     const [
+      usersSnap,
+      analyticsDailySnap,
+      clickTargetsSnap,
       merchantsSnap,
       membershipsSnap,
       subsSnap,
@@ -287,6 +297,11 @@ export const superAdminService = {
       auditSnap,
       backendLedger,
     ] = await Promise.all([
+      getDocs(query(collection(db, 'users'), orderBy('createdAt', 'desc'))).catch(() => null),
+      getDocs(query(collection(db, 'site_analytics_daily'), orderBy('dateKey', 'desc'))).catch(
+        () => null
+      ),
+      getDocs(collection(db, 'site_click_targets')).catch(() => null),
       getDocs(query(collection(db, 'merchants'), orderBy('createdAt', 'desc'))),
       getDocs(collection(db, 'memberships')),
       getDocs(collection(db, 'merchant_subscriptions')),
@@ -319,6 +334,51 @@ export const superAdminService = {
         auditLogs: PlatformAuditLogDoc[];
       }>('/api/v1/admin/ledger').catch(() => null),
     ]);
+
+    const registeredUsers: UserProfileDoc[] = (usersSnap?.docs ?? []).map((d) => {
+      const raw = d.data() as Record<string, unknown>;
+      const onboardingRaw = (raw.onboarding as Record<string, unknown> | undefined) ?? {};
+      return {
+        ...(raw as unknown as UserProfileDoc),
+        createdAt: tsToIso(raw.createdAt),
+        updatedAt: tsToIso(raw.updatedAt),
+        ...(raw.lastLoginAt ? { lastLoginAt: tsToIso(raw.lastLoginAt) } : {}),
+        onboarding: {
+          state: (onboardingRaw.state as UserProfileDoc['onboarding']['state']) ?? 'not_started',
+          ...(onboardingRaw.merchantId
+            ? { merchantId: String(onboardingRaw.merchantId) }
+            : {}),
+          updatedAt: tsToIso(onboardingRaw.updatedAt),
+        },
+      };
+    });
+
+    const dailyDocs: SiteAnalyticsDailyDoc[] = (analyticsDailySnap?.docs ?? []).map((d) => {
+      const raw = d.data() as Record<string, unknown>;
+      return {
+        dateKey: String(raw.dateKey || d.id),
+        visits: Number(raw.visits) || 0,
+        sessions: Number(raw.sessions) || 0,
+        newVisitors: Number(raw.newVisitors) || 0,
+        clicks: Number(raw.clicks) || 0,
+        updatedAt: tsToIso(raw.updatedAt),
+      };
+    });
+
+    const targetDocs: SiteClickTargetDoc[] = (clickTargetsSnap?.docs ?? []).map((d) => {
+      const raw = d.data() as Record<string, unknown>;
+      return {
+        targetId: String(raw.targetId || d.id),
+        routeKey: String(raw.routeKey || '/'),
+        label: String(raw.label || 'Interactive control'),
+        kind: raw.kind === 'click' ? 'click' : 'route',
+        visits: Number(raw.visits) || 0,
+        clicks: Number(raw.clicks) || 0,
+        lastSeenAt: tsToIso(raw.lastSeenAt),
+      };
+    });
+
+    const siteAnalytics = summarizeSiteAnalytics(dailyDocs, targetDocs);
 
     const merchants: MerchantDoc[] = merchantsSnap.docs.map((d) => {
       const raw = d.data() as Record<string, unknown>;
@@ -580,6 +640,8 @@ export const superAdminService = {
     return {
       serverTimeIso: backendLedger?.serverTimeIso ?? new Date().toISOString(),
       paystackStatus: backendLedger?.paystack ?? { configured: false, mode: 'test' },
+      registeredUsers,
+      siteAnalytics,
       merchants,
       storesByMerchant,
       memberships,

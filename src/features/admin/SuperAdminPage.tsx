@@ -12,13 +12,16 @@ import {
   CreditCard,
   Eye,
   FileCheck2,
+  Globe,
   Layers,
   LogOut,
+  MousePointerClick,
   Plus,
   RefreshCw,
   Search,
   Settings,
   Shield,
+  UserCheck,
   Users,
 } from 'lucide-react';
 import { useToast } from '../../app/ToastContext';
@@ -36,6 +39,7 @@ import { authService } from '../../services/authService';
 import { superAdminService, type PlatformSnapshot } from '../../services/superAdminService';
 import {
   APPROVED_BOOTSTRAP_SUPER_ADMIN_EMAIL,
+  computeTrialCountdown,
   evaluateSubscriptionEntitlement,
   formatMinorCurrency,
   hasPlatformPermission,
@@ -53,6 +57,7 @@ import { formatDate, formatDateTime } from '../../utils/formatters';
 
 type AdminTab =
   | 'overview'
+  | 'users'
   | 'merchants'
   | 'packages'
   | 'subscriptions'
@@ -65,6 +70,7 @@ type AdminTab =
 
 const TAB_ITEMS: { id: AdminTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
   { id: 'overview', label: 'Overview & Revenue', icon: Activity },
+  { id: 'users', label: 'Registered Users', icon: UserCheck },
   { id: 'merchants', label: 'Merchants & Trials', icon: Building2 },
   { id: 'packages', label: 'Packages', icon: Layers },
   { id: 'subscriptions', label: 'Subscriptions', icon: Clock },
@@ -87,6 +93,8 @@ export function SuperAdminPage() {
   const [loadError, setLoadError] = useState('');
 
   // Filters
+  const [userSearch, setUserSearch] = useState('');
+  const [userFilter, setUserFilter] = useState<string>('all');
   const [merchantSearch, setMerchantSearch] = useState('');
   const [merchantStateFilter, setMerchantStateFilter] = useState<string>('all');
   const [subStateFilter, setSubStateFilter] = useState<string>('all');
@@ -347,6 +355,47 @@ export function SuperAdminPage() {
     };
   }, [snapshot, evaluatedRows]);
 
+  const merchantNameById = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const m of snapshot?.merchants ?? []) {
+      map.set(m.merchantId, m.businessName);
+    }
+    return map;
+  }, [snapshot?.merchants]);
+
+  const membershipByUid = useMemo(() => {
+    const map = new Map<string, { merchantId: string; roleId: string }>();
+    for (const m of snapshot?.memberships ?? []) {
+      if (m.status === 'active' && !map.has(m.uid)) {
+        map.set(m.uid, { merchantId: m.merchantId, roleId: m.roleId });
+      }
+    }
+    return map;
+  }, [snapshot?.memberships]);
+
+  const filteredUsers = useMemo(() => {
+    const q = userSearch.trim().toLowerCase();
+    return (snapshot?.registeredUsers ?? []).filter((u) => {
+      if (userFilter === 'verified' && !u.emailVerified) return false;
+      if (userFilter === 'unverified' && u.emailVerified) return false;
+      if (userFilter === 'onboarded' && u.onboarding?.state !== 'complete') return false;
+      if (userFilter === 'pending_onboarding' && u.onboarding?.state === 'complete') return false;
+      if (!q) return true;
+      const linkedMerchantId =
+        u.activeMerchantId ||
+        u.onboarding?.merchantId ||
+        membershipByUid.get(u.uid)?.merchantId ||
+        '';
+      const linkedBizName = merchantNameById.get(linkedMerchantId) || '';
+      return (
+        u.displayName.toLowerCase().includes(q) ||
+        u.email.toLowerCase().includes(q) ||
+        u.uid.toLowerCase().includes(q) ||
+        linkedBizName.toLowerCase().includes(q)
+      );
+    });
+  }, [snapshot?.registeredUsers, userSearch, userFilter, membershipByUid, merchantNameById]);
+
   const filteredMerchants = useMemo(() => {
     const q = merchantSearch.trim().toLowerCase();
     return evaluatedRows.filter((row) => {
@@ -363,13 +412,16 @@ export function SuperAdminPage() {
 
   const knownUserCandidates = useMemo(() => {
     const byUid = new Map<string, { uid: string; email: string; name: string }>();
+    for (const u of snapshot?.registeredUsers ?? []) {
+      byUid.set(u.uid, { uid: u.uid, email: u.email, name: u.displayName });
+    }
     for (const m of snapshot?.memberships ?? []) {
       if (!byUid.has(m.uid)) {
         byUid.set(m.uid, { uid: m.uid, email: m.email, name: m.displayName });
       }
     }
     return Array.from(byUid.values());
-  }, [snapshot?.memberships]);
+  }, [snapshot?.registeredUsers, snapshot?.memberships]);
 
   if (!isPlatformAdmin) {
     return (
@@ -822,6 +874,75 @@ export function SuperAdminPage() {
             {/* 1. OVERVIEW & REVENUE */}
             {tab === 'overview' && (
               <div className="space-y-6">
+                {/* Real Registered Users & Exact Site Traffic Metrics */}
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                  <Card padding="sm">
+                    <div className="flex items-center justify-between">
+                      <p className="text-[11px] font-medium text-[var(--text-secondary)]">
+                        Registered users
+                      </p>
+                      <UserCheck className="h-4 w-4 text-[var(--accent)]" />
+                    </div>
+                    <p className="mt-1.5 text-[24px] font-semibold tabular-nums text-[var(--text-primary)]">
+                      {snapshot.registeredUsers.length.toLocaleString()}
+                    </p>
+                    <p className="mt-1 text-[11px] text-[var(--text-tertiary)]">
+                      {snapshot.registeredUsers.filter((u) => u.emailVerified).length} verified ·{' '}
+                      {
+                        snapshot.registeredUsers.filter((u) => u.onboarding?.state === 'complete')
+                          .length
+                      }{' '}
+                      with shop
+                    </p>
+                  </Card>
+
+                  <Card padding="sm">
+                    <div className="flex items-center justify-between">
+                      <p className="text-[11px] font-medium text-[var(--text-secondary)]">
+                        Total site visits
+                      </p>
+                      <Globe className="h-4 w-4 text-[var(--accent)]" />
+                    </div>
+                    <p className="mt-1.5 text-[24px] font-semibold tabular-nums text-[var(--text-primary)]">
+                      {snapshot.siteAnalytics.totalVisits.toLocaleString()}
+                    </p>
+                    <p className="mt-1 text-[11px] text-[var(--text-tertiary)]">
+                      {snapshot.siteAnalytics.todayVisits.toLocaleString()} today (UTC)
+                    </p>
+                  </Card>
+
+                  <Card padding="sm">
+                    <div className="flex items-center justify-between">
+                      <p className="text-[11px] font-medium text-[var(--text-secondary)]">
+                        Unique visitors
+                      </p>
+                      <Users className="h-4 w-4 text-[var(--accent)]" />
+                    </div>
+                    <p className="mt-1.5 text-[24px] font-semibold tabular-nums text-[var(--text-primary)]">
+                      {snapshot.siteAnalytics.uniqueVisitors.toLocaleString()}
+                    </p>
+                    <p className="mt-1 text-[11px] text-[var(--text-tertiary)]">
+                      {snapshot.siteAnalytics.totalSessions.toLocaleString()} total visit sessions
+                    </p>
+                  </Card>
+
+                  <Card padding="sm">
+                    <div className="flex items-center justify-between">
+                      <p className="text-[11px] font-medium text-[var(--text-secondary)]">
+                        Total real clicks
+                      </p>
+                      <MousePointerClick className="h-4 w-4 text-[var(--accent)]" />
+                    </div>
+                    <p className="mt-1.5 text-[24px] font-semibold tabular-nums text-[var(--text-primary)]">
+                      {snapshot.siteAnalytics.totalClicks.toLocaleString()}
+                    </p>
+                    <p className="mt-1 text-[11px] text-[var(--text-tertiary)]">
+                      {snapshot.siteAnalytics.todayClicks.toLocaleString()} clicks today (excludes
+                      /admin)
+                    </p>
+                  </Card>
+                </div>
+
                 <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-6">
                   {[
                     { label: 'Registered merchants', value: metrics.totalMerchants },
@@ -840,6 +961,125 @@ export function SuperAdminPage() {
                       </p>
                     </Card>
                   ))}
+                </div>
+
+                {/* Live Site Visits & Real Clicks Breakdown */}
+                <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
+                  <Card>
+                    <div className="mb-3 flex items-center justify-between border-b border-[var(--border-subtle)] pb-2.5">
+                      <div>
+                        <h2 className="text-[15px] font-semibold text-[var(--text-primary)]">
+                          Daily Visits &amp; Clicks
+                        </h2>
+                        <p className="text-[12px] text-[var(--text-secondary)]">
+                          Exact daily counters (UTC)
+                        </p>
+                      </div>
+                      <Button variant="tertiary" size="sm" onClick={() => setTab('users')}>
+                        View users ({snapshot.registeredUsers.length})
+                      </Button>
+                    </div>
+                    {snapshot.siteAnalytics.dailyHistory.length === 0 ? (
+                      <p className="py-6 text-center text-[12px] text-[var(--text-secondary)]">
+                        No visits recorded yet. Real counts appear as visitors open any page.
+                      </p>
+                    ) : (
+                      <div className="overflow-x-auto">
+                        <table className="w-full text-left text-[12px]">
+                          <thead className="border-b border-[var(--border-subtle)] text-[var(--text-secondary)]">
+                            <tr>
+                              <th className="py-2 font-medium">Date</th>
+                              <th className="py-2 text-right font-medium">Visits</th>
+                              <th className="py-2 text-right font-medium">Visitors</th>
+                              <th className="py-2 text-right font-medium">Clicks</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-[var(--border-subtle)] tabular-nums">
+                            {snapshot.siteAnalytics.dailyHistory.slice(0, 10).map((d) => (
+                              <tr key={d.dateKey}>
+                                <td className="py-2 font-mono text-[11px]">{d.dateKey}</td>
+                                <td className="py-2 text-right font-medium">{d.visits}</td>
+                                <td className="py-2 text-right">{d.newVisitors}</td>
+                                <td className="py-2 text-right font-semibold text-[var(--accent)]">
+                                  {d.clicks}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                  </Card>
+
+                  <Card>
+                    <div className="mb-3 border-b border-[var(--border-subtle)] pb-2.5">
+                      <h2 className="text-[15px] font-semibold text-[var(--text-primary)]">
+                        Visits by Page Route
+                      </h2>
+                      <p className="text-[12px] text-[var(--text-secondary)]">
+                        Exact page views &amp; clicks per page
+                      </p>
+                    </div>
+                    {snapshot.siteAnalytics.topRoutes.length === 0 ? (
+                      <p className="py-6 text-center text-[12px] text-[var(--text-secondary)]">
+                        No page routes recorded yet.
+                      </p>
+                    ) : (
+                      <div className="divide-y divide-[var(--border-subtle)] text-[12px]">
+                        {snapshot.siteAnalytics.topRoutes.slice(0, 10).map((rt) => (
+                          <div
+                            key={rt.targetId}
+                            className="flex items-center justify-between gap-2 py-2"
+                          >
+                            <span className="truncate font-mono text-[12px] text-[var(--text-primary)]">
+                              {rt.routeKey}
+                            </span>
+                            <span className="shrink-0 tabular-nums text-[var(--text-secondary)]">
+                              <strong className="text-[var(--text-primary)]">{rt.visits}</strong>{' '}
+                              visits · {rt.clicks} clicks
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </Card>
+
+                  <Card>
+                    <div className="mb-3 border-b border-[var(--border-subtle)] pb-2.5">
+                      <h2 className="text-[15px] font-semibold text-[var(--text-primary)]">
+                        Top Clicked Actions
+                      </h2>
+                      <p className="text-[12px] text-[var(--text-secondary)]">
+                        Real button &amp; link interactions
+                      </p>
+                    </div>
+                    {snapshot.siteAnalytics.topClickTargets.length === 0 ? (
+                      <p className="py-6 text-center text-[12px] text-[var(--text-secondary)]">
+                        No interactive control clicks recorded yet.
+                      </p>
+                    ) : (
+                      <div className="divide-y divide-[var(--border-subtle)] text-[12px]">
+                        {snapshot.siteAnalytics.topClickTargets.slice(0, 10).map((ck) => (
+                          <div
+                            key={ck.targetId}
+                            className="flex items-center justify-between gap-2 py-2"
+                          >
+                            <div className="min-w-0">
+                              <p className="truncate font-medium text-[var(--text-primary)]">
+                                {ck.label}
+                              </p>
+                              <p className="truncate font-mono text-[11px] text-[var(--text-tertiary)]">
+                                {ck.routeKey}
+                              </p>
+                            </div>
+                            <span className="shrink-0 rounded-[6px] bg-[var(--surface-muted)] px-2 py-0.5 font-semibold tabular-nums text-[var(--accent)]">
+                              {ck.clicks}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </Card>
                 </div>
 
                 {/* Strict NGN vs USD Revenue Separation */}
@@ -986,6 +1226,123 @@ export function SuperAdminPage() {
               </div>
             )}
 
+            {/* 1B. REGISTERED USERS */}
+            {tab === 'users' && (
+              <Card>
+                <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h2 className="text-[16px] font-semibold text-[var(--text-primary)]">
+                      Registered Users Directory ({snapshot.registeredUsers.length})
+                    </h2>
+                    <p className="text-[12px] text-[var(--text-secondary)]">
+                      Every account registered via Email or Google, including accounts still
+                      completing shop onboarding.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    <div className="relative">
+                      <Search className="pointer-events-none absolute top-1/2 left-2.5 h-4 w-4 -translate-y-1/2 text-[var(--text-tertiary)]" />
+                      <input
+                        aria-label="Search registered users"
+                        value={userSearch}
+                        onChange={(e) => setUserSearch(e.target.value)}
+                        placeholder="Name, email, UID, shop..."
+                        className="min-h-[38px] rounded-[8px] border border-[var(--border)] bg-[var(--surface)] pr-3 pl-8 text-[13px]"
+                      />
+                    </div>
+                    <select
+                      aria-label="Filter registered users"
+                      value={userFilter}
+                      onChange={(e) => setUserFilter(e.target.value)}
+                      className="min-h-[38px] rounded-[8px] border border-[var(--border)] bg-[var(--surface)] px-3 text-[13px]"
+                    >
+                      <option value="all">All users ({snapshot.registeredUsers.length})</option>
+                      <option value="verified">Email verified</option>
+                      <option value="unverified">Email unverified</option>
+                      <option value="onboarded">Shop created</option>
+                      <option value="pending_onboarding">Pending onboarding</option>
+                    </select>
+                  </div>
+                </div>
+
+                {filteredUsers.length === 0 ? (
+                  <p className="py-10 text-center text-[13px] text-[var(--text-secondary)]">
+                    {snapshot.registeredUsers.length === 0
+                      ? 'No user profiles recorded yet.'
+                      : 'No registered users match your search filter.'}
+                  </p>
+                ) : (
+                  <div className="overflow-x-auto rounded-[8px] border border-[var(--border)]">
+                    <table className="w-full text-left text-[13px]">
+                      <thead className="bg-[var(--surface-muted)] text-[12px] text-[var(--text-secondary)]">
+                        <tr>
+                          <th className="px-3 py-2.5 font-medium">User</th>
+                          <th className="px-3 py-2.5 font-medium">Email verification</th>
+                          <th className="px-3 py-2.5 font-medium">Onboarding</th>
+                          <th className="px-3 py-2.5 font-medium">Workspace</th>
+                          <th className="px-3 py-2.5 font-medium">Registered / Last sign-in</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[var(--border-subtle)]">
+                        {filteredUsers.map((u) => {
+                          const membership = membershipByUid.get(u.uid);
+                          const linkedMerchantId =
+                            u.activeMerchantId || u.onboarding?.merchantId || membership?.merchantId;
+                          const bizName = linkedMerchantId
+                            ? merchantNameById.get(linkedMerchantId) || linkedMerchantId
+                            : null;
+                          return (
+                            <tr key={u.uid} className="hover:bg-[var(--app-bg)]">
+                              <td className="px-3 py-3">
+                                <p className="font-semibold text-[var(--text-primary)]">
+                                  {u.displayName}
+                                </p>
+                                <p className="text-[12px] text-[var(--text-secondary)]">{u.email}</p>
+                                <p className="font-mono text-[11px] text-[var(--text-tertiary)]">
+                                  {u.uid}
+                                </p>
+                              </td>
+                              <td className="px-3 py-3 text-[12px]">
+                                <span
+                                  className={`inline-flex rounded-[6px] border px-2 py-0.5 text-[11px] font-semibold ${
+                                    u.emailVerified
+                                      ? 'border-[var(--success)]/30 bg-[var(--success-bg)] text-[var(--success)]'
+                                      : 'border-[var(--warning)]/40 bg-[var(--warning-bg)] text-[var(--warning)]'
+                                  }`}
+                                >
+                                  {u.emailVerified ? 'Verified' : 'Pending'}
+                                </span>
+                              </td>
+                              <td className="px-3 py-3 text-[12px] capitalize text-[var(--text-secondary)]">
+                                {(u.onboarding?.state || 'not_started').replace('_', ' ')}
+                              </td>
+                              <td className="px-3 py-3 text-[12px]">
+                                {bizName ? (
+                                  <span className="font-medium text-[var(--text-primary)]">
+                                    {bizName}
+                                  </span>
+                                ) : (
+                                  <span className="text-[var(--text-tertiary)]">No shop yet</span>
+                                )}
+                              </td>
+                              <td className="px-3 py-3 text-[12px] tabular-nums text-[var(--text-secondary)]">
+                                <p>Joined {formatDateTime(u.createdAt)}</p>
+                                {u.lastLoginAt && (
+                                  <p className="text-[11px] text-[var(--text-tertiary)]">
+                                    Last login {formatDateTime(u.lastLoginAt)}
+                                  </p>
+                                )}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </Card>
+            )}
+
             {/* 2. MERCHANTS & TRIALS */}
             {tab === 'merchants' && (
               <Card>
@@ -1069,7 +1426,12 @@ export function SuperAdminPage() {
                               {row.ent.isTrialing && row.sub?.trialExpiresAt ? (
                                 <span>
                                   Ends {formatDate(row.sub.trialExpiresAt)} (
-                                  {row.ent.trialDaysRemaining}d left)
+                                  {computeTrialCountdown(
+                                    row.sub.trialStartedAt,
+                                    row.sub.trialExpiresAt,
+                                    Date.now()
+                                  )?.label ?? `${row.ent.trialDaysRemaining ?? 0}d left`}
+                                  )
                                 </span>
                               ) : row.sub?.currentPeriodEnd ? (
                                 <span>Ends {formatDate(row.sub.currentPeriodEnd)}</span>
