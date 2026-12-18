@@ -10,8 +10,10 @@ import type {
   SupplierReturnRecord,
 } from '../types';
 import { toBusinessDate } from '../utils/money';
+import { billingService } from './billingService';
 import { computeQuantityState, getStoreState, setStoreState, simulateDelay } from './dataStore';
 import { resolveUnitMultiplier } from './salesService';
+import { persistWorkspaceDoc, persistWorkspaceDocs, type WorkspaceWriteOp } from './workspaceFirestoreService';
 
 export interface CreateStockLossInput {
   merchantId: string;
@@ -62,6 +64,10 @@ function mapLossReasonToMovement(reason: StockLossReason) {
 
 export const returnsAndLossService = {
   async recordStockLoss(input: CreateStockLossInput): Promise<StockLossRecord> {
+    const preState = getStoreState();
+    if (!preState.isDemoMode) {
+      billingService.assertWritable(input.merchantId, 'record a stock loss');
+    }
     await simulateDelay(200);
     const state = getStoreState();
     const product = state.products.find((p) => p.id === input.productId);
@@ -132,31 +138,54 @@ export const returnsAndLossService = {
       businessDate: bDate,
     };
 
+    const updatedProduct = {
+      ...product,
+      expectedQuantity: nextExpected,
+      status: {
+        confidence:
+          product.status.confidence === 'Unknown' ? ('Unknown' as const) : ('Estimated' as const),
+        quantityState: computeQuantityState(nextExpected, product.lowStockThreshold),
+        confidenceReason: `Reduced by ${input.reason.toLowerCase()} record (${ref}).`,
+        lastVerifiedAt: product.status.lastVerifiedAt,
+      },
+      updatedAt: now,
+    };
+
     setStoreState((prev) => ({
       ...prev,
       stockLosses: [lossRecord, ...prev.stockLosses],
       movements: [movement, ...prev.movements],
-      products: prev.products.map((p) =>
-        p.id === product.id
-          ? {
-              ...p,
-              expectedQuantity: nextExpected,
-              status: {
-                confidence: p.status.confidence === 'Unknown' ? 'Unknown' : 'Estimated',
-                quantityState: computeQuantityState(nextExpected, p.lowStockThreshold),
-                confidenceReason: `Reduced by ${input.reason.toLowerCase()} record (${ref}).`,
-                lastVerifiedAt: p.status.lastVerifiedAt,
-              },
-              updatedAt: now,
-            }
-          : p
-      ),
+      products: prev.products.map((p) => (p.id === product.id ? updatedProduct : p)),
     }));
+
+    if (!state.isDemoMode) {
+      await persistWorkspaceDocs(input.merchantId, [
+        {
+          collectionName: 'app_stock_losses',
+          docId: lossRecord.id,
+          data: lossRecord as unknown as Record<string, unknown>,
+        },
+        {
+          collectionName: 'app_movements',
+          docId: movement.id,
+          data: movement as unknown as Record<string, unknown>,
+        },
+        {
+          collectionName: 'app_products',
+          docId: updatedProduct.id,
+          data: updatedProduct as unknown as Record<string, unknown>,
+        },
+      ]);
+    }
 
     return lossRecord;
   },
 
   async recordCustomerReturn(input: CreateCustomerReturnInput): Promise<RefundRecord> {
+    const preState = getStoreState();
+    if (!preState.isDemoMode) {
+      billingService.assertWritable(input.merchantId, 'record a customer return');
+    }
     await simulateDelay(200);
     const state = getStoreState();
     const sale = state.sales.find((s) => s.id === input.saleId);
@@ -260,30 +289,55 @@ export const returnsAndLossService = {
       }
     }
 
+    const updatedProduct = {
+      ...product,
+      expectedQuantity: nextExpected,
+      quarantineQuantity: nextQuarantine,
+      status: {
+        ...product.status,
+        quantityState: computeQuantityState(nextExpected, product.lowStockThreshold),
+      },
+      updatedAt: now,
+    };
+
     setStoreState((prev) => ({
       ...prev,
       refunds: [refundRecord, ...prev.refunds],
       movements: [...newMovements, ...prev.movements],
-      products: prev.products.map((p) =>
-        p.id === product.id
-          ? {
-              ...p,
-              expectedQuantity: nextExpected,
-              quarantineQuantity: nextQuarantine,
-              status: {
-                ...p.status,
-                quantityState: computeQuantityState(nextExpected, p.lowStockThreshold),
-              },
-              updatedAt: now,
-            }
-          : p
-      ),
+      products: prev.products.map((p) => (p.id === product.id ? updatedProduct : p)),
     }));
+
+    if (!state.isDemoMode) {
+      const writes: WorkspaceWriteOp[] = [
+        {
+          collectionName: 'app_refunds',
+          docId: refundRecord.id,
+          data: refundRecord as unknown as Record<string, unknown>,
+        },
+        {
+          collectionName: 'app_products',
+          docId: updatedProduct.id,
+          data: updatedProduct as unknown as Record<string, unknown>,
+        },
+      ];
+      for (const mov of newMovements) {
+        writes.push({
+          collectionName: 'app_movements',
+          docId: mov.id,
+          data: mov as unknown as Record<string, unknown>,
+        });
+      }
+      await persistWorkspaceDocs(input.merchantId, writes);
+    }
 
     return refundRecord;
   },
 
   async recordSupplierReturn(input: CreateSupplierReturnInput): Promise<SupplierReturnRecord> {
+    const preState = getStoreState();
+    if (!preState.isDemoMode) {
+      billingService.assertWritable(input.merchantId, 'record a supplier return');
+    }
     await simulateDelay(200);
     const state = getStoreState();
     const purchase = state.purchases.find((p) => p.id === input.purchaseId);
@@ -362,41 +416,72 @@ export const returnsAndLossService = {
       businessDate: bDate,
     };
 
+    const updatedProduct = {
+      ...product,
+      expectedQuantity: nextExpected,
+      status: {
+        ...product.status,
+        quantityState: computeQuantityState(nextExpected, product.lowStockThreshold),
+      },
+      updatedAt: now,
+    };
+
     setStoreState((prev) => ({
       ...prev,
       supplierReturns: [sret, ...prev.supplierReturns],
       movements: [movement, ...prev.movements],
-      products: prev.products.map((p) =>
-        p.id === product.id
-          ? {
-              ...p,
-              expectedQuantity: nextExpected,
-              status: {
-                ...p.status,
-                quantityState: computeQuantityState(nextExpected, p.lowStockThreshold),
-              },
-              updatedAt: now,
-            }
-          : p
-      ),
+      products: prev.products.map((p) => (p.id === product.id ? updatedProduct : p)),
     }));
+
+    if (!state.isDemoMode) {
+      await persistWorkspaceDocs(input.merchantId, [
+        {
+          collectionName: 'app_supplier_returns',
+          docId: sret.id,
+          data: sret as unknown as Record<string, unknown>,
+        },
+        {
+          collectionName: 'app_movements',
+          docId: movement.id,
+          data: movement as unknown as Record<string, unknown>,
+        },
+        {
+          collectionName: 'app_products',
+          docId: updatedProduct.id,
+          data: updatedProduct as unknown as Record<string, unknown>,
+        },
+      ]);
+    }
 
     return sret;
   },
 
   markSupplierCreditReceived(supplierReturnId: string, receivedAmount: number): void {
+    const state = getStoreState();
+    const target = state.supplierReturns.find((r) => r.id === supplierReturnId);
+    if (!target) return;
+    if (!state.isDemoMode) {
+      billingService.assertWritable(target.merchantId, 'update supplier credit status');
+    }
+    const updated: SupplierReturnRecord = {
+      ...target,
+      receivedAmount,
+      creditStatus: 'Received',
+      confirmationStatus: 'Supplier acknowledged',
+    };
     setStoreState((prev) => ({
       ...prev,
       supplierReturns: prev.supplierReturns.map((r) =>
-        r.id === supplierReturnId
-          ? {
-              ...r,
-              receivedAmount,
-              creditStatus: 'Received',
-              confirmationStatus: 'Supplier acknowledged',
-            }
-          : r
+        r.id === supplierReturnId ? updated : r
       ),
     }));
+    if (!state.isDemoMode) {
+      void persistWorkspaceDoc(
+        target.merchantId,
+        'app_supplier_returns',
+        updated.id,
+        updated as unknown as Record<string, unknown>
+      );
+    }
   },
 };

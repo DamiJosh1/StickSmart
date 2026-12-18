@@ -1,4 +1,6 @@
+import { billingService } from './billingService';
 import { computeQuantityState, getStoreState, setStoreState, simulateDelay } from './dataStore';
+import { persistWorkspaceDoc, persistWorkspaceDocs, type WorkspaceWriteOp } from './workspaceFirestoreService';
 import type {
   MovementReason,
   PackagingConversion,
@@ -44,8 +46,9 @@ export const inventoryService = {
   },
 
   async createProduct(merchantId: string, input: CreateProductInput): Promise<Product> {
-    await simulateDelay(200);
+    await simulateDelay(140);
     const state = getStoreState();
+    billingService.assertWithinQuota(merchantId, 'products');
     const merchant = state.merchants.find((m) => m.id === merchantId);
     const tz = merchant?.timezone || 'Africa/Lagos';
     const now = new Date().toISOString();
@@ -132,16 +135,32 @@ export const inventoryService = {
       products: [newProduct, ...prev.products],
       movements: [...openingMovement, ...prev.movements],
     }));
+
+    const ops: WorkspaceWriteOp[] = [
+      {
+        collectionName: 'app_products',
+        docId: newProduct.id,
+        data: newProduct as unknown as Record<string, unknown>,
+      },
+      ...openingMovement.map((m) => ({
+        collectionName: 'app_movements' as const,
+        docId: m.id,
+        data: m as unknown as Record<string, unknown>,
+      })),
+    ];
+    await persistWorkspaceDocs(merchantId, ops);
+
     return newProduct;
   },
 
   async updateProduct(productId: string, input: Partial<CreateProductInput>): Promise<Product> {
-    await simulateDelay(200);
+    await simulateDelay(140);
     const state = getStoreState();
     const existing = state.products.find((p) => p.id === productId);
     if (!existing) {
       throw new Error('Product could not be found.');
     }
+    billingService.assertWritable(existing.merchantId, 'update products');
 
     const now = new Date().toISOString();
     const recordedBy = state.user?.name ?? 'Merchant';
@@ -200,16 +219,23 @@ export const inventoryService = {
       ...prev,
       products: prev.products.map((p) => (p.id === productId ? updated : p)),
     }));
+    await persistWorkspaceDoc(
+      updated.merchantId,
+      'app_products',
+      updated.id,
+      updated as unknown as Record<string, unknown>
+    );
     return updated;
   },
 
   async adjustStock(input: AdjustStockInput): Promise<Product> {
-    await simulateDelay(200);
+    await simulateDelay(140);
     const state = getStoreState();
     const existing = state.products.find((p) => p.id === input.productId);
     if (!existing) {
       throw new Error('Product could not be found.');
     }
+    billingService.assertWritable(existing.merchantId, 'adjust stock');
 
     const now = new Date().toISOString();
     const baseQty = existing.expectedQuantity ?? 0;
@@ -249,6 +275,19 @@ export const inventoryService = {
       products: prev.products.map((p) => (p.id === existing.id ? updatedProduct : p)),
       movements: [movement, ...prev.movements],
     }));
+
+    await persistWorkspaceDocs(existing.merchantId, [
+      {
+        collectionName: 'app_products',
+        docId: updatedProduct.id,
+        data: updatedProduct as unknown as Record<string, unknown>,
+      },
+      {
+        collectionName: 'app_movements',
+        docId: movement.id,
+        data: movement as unknown as Record<string, unknown>,
+      },
+    ]);
 
     return updatedProduct;
   },

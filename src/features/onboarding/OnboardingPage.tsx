@@ -34,7 +34,13 @@ const OPERATING_MODES: { value: OperatingMode; title: string; desc: string }[] =
 export function OnboardingPage() {
   const navigate = useNavigate();
   const { showToast } = useToast();
-  const { user, userProfile, hasWorkspace, isDemoMode } = useAppStore();
+  const { authReady, user, userProfile, hasWorkspace, isDemoMode, isPlatformAdmin } = useAppStore();
+
+  useEffect(() => {
+    if (authReady && user?.emailVerified && isPlatformAdmin && !hasWorkspace) {
+      navigate(ROUTES.ADMIN, { replace: true });
+    }
+  }, [authReady, user, isPlatformAdmin, hasWorkspace, navigate]);
 
   const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
   const [businessName, setBusinessName] = useState('');

@@ -1,4 +1,7 @@
+import { AppDomainError } from '../shared';
+import { billingService, getEvaluatedEntitlementForState } from './billingService';
 import { computeQuantityState, getStoreState, setStoreState, simulateDelay } from './dataStore';
+import { persistWorkspaceDoc, persistWorkspaceDocs, type WorkspaceWriteOp } from './workspaceFirestoreService';
 import { toBusinessDate } from '../utils/money';
 import type {
   DiscrepancyResolution,
@@ -93,6 +96,10 @@ export const purchaseService = {
   },
 
   async createPurchase(input: CreatePurchaseInput): Promise<Purchase> {
+    const preState = getStoreState();
+    if (!preState.isDemoMode) {
+      billingService.assertWritable(input.merchantId, 'record a supplier purchase');
+    }
     await simulateDelay(240);
     const state = getStoreState();
     const isOffline = state.connectionStatus === 'Offline';
@@ -169,6 +176,14 @@ export const purchaseService = {
         ...prev,
         purchases: [awaitingPurchase, ...prev.purchases],
       }));
+      if (!state.isDemoMode) {
+        await persistWorkspaceDoc(
+          input.merchantId,
+          'app_purchases',
+          awaitingPurchase.id,
+          awaitingPurchase as unknown as Record<string, unknown>
+        );
+      }
       return awaitingPurchase;
     }
 
@@ -462,6 +477,20 @@ export const purchaseService = {
       localTimestamp: isOffline ? now : undefined,
     };
 
+    if (!state.isDemoMode && newlyCreatedProducts.length > 0) {
+      billingService.assertWithinQuota(input.merchantId, 'products');
+      const ent = getEvaluatedEntitlementForState(state, input.merchantId);
+      const currentCount = state.products.filter((p) => p.merchantId === input.merchantId).length;
+      if (currentCount + newlyCreatedProducts.length > ent.limits.maxProducts) {
+        throw new AppDomainError(
+          'PLAN_LIMIT_REACHED',
+          `Adding ${newlyCreatedProducts.length} new product(s) would exceed your ${ent.planName} limit (${ent.limits.maxProducts.toLocaleString()} products).`
+        );
+      }
+    }
+
+    const updatedSupplier = supplier ? { ...supplier, lastReceivedAt: now } : null;
+
     setStoreState((prev) => ({
       ...prev,
       purchases: existingPurchase
@@ -474,12 +503,67 @@ export const purchaseService = {
       movements: [...movementsToAdd, ...prev.movements],
       stockLosses: [...lossesToAdd, ...prev.stockLosses],
       supplierDiscrepancies: [...discrepanciesToAdd, ...prev.supplierDiscrepancies],
-      suppliers: supplier
-        ? prev.suppliers.map((s) =>
-            s.id === supplier.id ? { ...s, lastReceivedAt: now } : s
-          )
+      suppliers: updatedSupplier
+        ? prev.suppliers.map((s) => (s.id === updatedSupplier.id ? updatedSupplier : s))
         : prev.suppliers,
     }));
+
+    if (!state.isDemoMode) {
+      const writes: WorkspaceWriteOp[] = [
+        {
+          collectionName: 'app_purchases',
+          docId: newPurchase.id,
+          data: newPurchase as unknown as Record<string, unknown>,
+        },
+      ];
+      const persistedProductIds = new Set<string>();
+      for (const np of newlyCreatedProducts) {
+        const finalProd = productUpdates.get(np.id) ?? np;
+        persistedProductIds.add(finalProd.id);
+        writes.push({
+          collectionName: 'app_products',
+          docId: finalProd.id,
+          data: finalProd as unknown as Record<string, unknown>,
+        });
+      }
+      for (const [pid, prod] of productUpdates.entries()) {
+        if (persistedProductIds.has(pid)) continue;
+        writes.push({
+          collectionName: 'app_products',
+          docId: pid,
+          data: prod as unknown as Record<string, unknown>,
+        });
+      }
+      for (const mov of movementsToAdd) {
+        writes.push({
+          collectionName: 'app_movements',
+          docId: mov.id,
+          data: mov as unknown as Record<string, unknown>,
+        });
+      }
+      for (const loss of lossesToAdd) {
+        writes.push({
+          collectionName: 'app_stock_losses',
+          docId: loss.id,
+          data: loss as unknown as Record<string, unknown>,
+        });
+      }
+      for (const disc of discrepanciesToAdd) {
+        writes.push({
+          collectionName: 'app_supplier_discrepancies',
+          docId: disc.id,
+          data: disc as unknown as Record<string, unknown>,
+        });
+      }
+      if (updatedSupplier) {
+        writes.push({
+          collectionName: 'app_suppliers',
+          docId: updatedSupplier.id,
+          data: updatedSupplier as unknown as Record<string, unknown>,
+        });
+      }
+      await persistWorkspaceDocs(input.merchantId, writes);
+    }
 
     return newPurchase;
   },
@@ -489,20 +573,33 @@ export const purchaseService = {
     resolution: DiscrepancyResolution,
     resolutionNote?: string
   ): Promise<void> {
+    const state = getStoreState();
+    const target = state.supplierDiscrepancies.find((d) => d.id === discrepancyId);
+    if (!target) return;
+    if (!state.isDemoMode) {
+      billingService.assertWritable(target.merchantId, 'resolve supplier discrepancy');
+    }
     await simulateDelay(160);
     const now = new Date().toISOString();
+    const updated: SupplierDiscrepancy = {
+      ...target,
+      resolution,
+      resolutionNote: resolutionNote?.trim() || target.resolutionNote,
+      resolvedAt: resolution !== 'Open' ? now : undefined,
+    };
     setStoreState((prev) => ({
       ...prev,
       supplierDiscrepancies: prev.supplierDiscrepancies.map((d) =>
-        d.id === discrepancyId
-          ? {
-              ...d,
-              resolution,
-              resolutionNote: resolutionNote?.trim() || d.resolutionNote,
-              resolvedAt: resolution !== 'Open' ? now : undefined,
-            }
-          : d
+        d.id === discrepancyId ? updated : d
       ),
     }));
+    if (!state.isDemoMode) {
+      await persistWorkspaceDoc(
+        target.merchantId,
+        'app_supplier_discrepancies',
+        updated.id,
+        updated as unknown as Record<string, unknown>
+      );
+    }
   },
 };

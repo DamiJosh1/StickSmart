@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { Check, Copy } from 'lucide-react';
 import { PageHeader } from '../../components/PageHeader';
 import { Card } from '../../components/Card';
@@ -60,7 +60,17 @@ const ROLE_SUMMARIES: Record<AssignableRoleId, string[]> = {
 export function InviteTeamPage() {
   const navigate = useNavigate();
   const { showToast } = useToast();
-  const { user, activeMerchant, activeMembership, merchantStores, can, isDemoMode } = useAppStore();
+  const {
+    user,
+    activeMerchant,
+    activeMembership,
+    merchantStores,
+    usageSnapshot,
+    entitlement,
+    isReadOnly,
+    can,
+    isDemoMode,
+  } = useAppStore();
 
   const actorRoleId: MembershipRoleId = isDemoMode
     ? user?.systemRoleId ?? 'owner'
@@ -161,6 +171,30 @@ export function InviteTeamPage() {
           { label: 'Invite' },
         ]}
       />
+
+      {(isReadOnly || entitlement.staffLimitReached) ? (
+        <div
+          role="alert"
+          className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-[8px] border border-[var(--warning)]/40 bg-[var(--warning-bg)] px-4 py-3 text-[13px] text-[var(--warning)]"
+        >
+          <span>
+            {isReadOnly
+              ? 'Read-only mode active. New invitations are paused until subscription is restored.'
+              : `Staff seat limit (${usageSnapshot.staffCount}/${entitlement.limits.maxStaff}) reached on ${entitlement.planName}.`}
+          </span>
+          <Link to={ROUTES.BILLING} className="font-semibold underline">
+            Manage billing &amp; upgrade
+          </Link>
+        </div>
+      ) : (
+        <div className="mb-4 rounded-[8px] border border-[var(--border)] bg-[var(--surface)] px-4 py-2.5 text-[12px] text-[var(--text-secondary)]">
+          Staff seats used:{' '}
+          <strong className="tabular-nums text-[var(--text-primary)]">
+            {usageSnapshot.staffCount} / {entitlement.limits.maxStaff}
+          </strong>{' '}
+          on {entitlement.planName}.
+        </div>
+      )}
 
       {createdInvite ? (
         <Card>

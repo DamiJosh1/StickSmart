@@ -6,7 +6,9 @@ import {
   Building2,
   CalendarCheck2,
   ChevronDown,
+  ChevronRight,
   ClipboardCheck,
+  CreditCard,
   LayoutDashboard,
   MessageSquareText,
   Package,
@@ -15,7 +17,9 @@ import {
   PlusCircle,
   Receipt,
   Settings,
+  Shield,
   ShoppingBag,
+  Sparkles,
   Store,
   Truck,
   Users,
@@ -39,6 +43,7 @@ const iconMap: Record<NavItemConfig['iconName'], React.ComponentType<{ className
   MessageSquareText,
   BarChart3,
   Building2,
+  CreditCard,
   Users,
   Settings,
 };
@@ -62,13 +67,24 @@ export function Sidebar({
   collapsed,
   onToggleCollapse,
 }: SidebarProps) {
-  const { user, merchants, activeMerchant, merchantStores, activeStore, can } = useAppStore();
+  const {
+    user,
+    merchants,
+    activeMerchant,
+    merchantStores,
+    activeStore,
+    entitlement,
+    isDemoMode,
+    isPlatformAdmin,
+    can,
+  } = useAppStore();
   const navigate = useNavigate();
   const currentRole = user?.role ?? 'Owner';
   const activeStores = merchantStores.filter((s) => s.status === 'active');
 
   const visibleItems = SIDEBAR_NAV_ITEMS.filter((item) => {
     if (item.id === 'team') return can('staff.view');
+    if (item.id === 'billing') return can('billing.manage');
     if (item.id === 'settings') return can('business.manage');
     return item.allowedRoles.includes(currentRole);
   });
@@ -272,7 +288,106 @@ export function Sidebar({
           {renderNavGroup('main', false)}
           {renderNavGroup('workspace', true)}
           {renderNavGroup('admin', true)}
+
+          {isPlatformAdmin && (
+            <div className="mt-2 border-t border-[var(--border-subtle)] pt-3">
+              {!isCollapsed && (
+                <p className="mb-1.5 px-3 text-[11px] leading-[16px] font-medium tracking-[0.04em] uppercase text-[var(--text-tertiary)]">
+                  Platform Control
+                </p>
+              )}
+              <NavLink
+                to={ROUTES.ADMIN}
+                onClick={onCloseDrawer}
+                aria-label={isCollapsed ? 'Platform Super Admin' : undefined}
+                className={({ isActive }) =>
+                  `group relative flex min-h-[42px] items-center rounded-[8px] text-[14px] leading-[20px] font-medium transition-colors ${
+                    isCollapsed ? 'justify-center px-2' : 'gap-3 px-3'
+                  } ${
+                    isActive
+                      ? 'bg-[var(--accent-pale)] text-[var(--accent)]'
+                      : 'text-[var(--text-secondary)] hover:bg-[var(--surface-muted)] hover:text-[var(--text-primary)]'
+                  }`
+                }
+              >
+                <Shield className="h-[18px] w-[18px] shrink-0 text-[var(--accent)]" />
+                {!isCollapsed && <span className="truncate">Super Admin</span>}
+                {isCollapsed && (
+                  <span
+                    role="tooltip"
+                    className="pointer-events-none absolute left-[calc(100%+10px)] z-50 whitespace-nowrap rounded-[6px] border border-[var(--border)] bg-[var(--text-primary)] px-2.5 py-1.5 text-[12px] leading-[16px] font-medium text-white opacity-0 shadow-[var(--shadow-elevated)] transition-opacity duration-150 group-hover:opacity-100 group-focus-visible:opacity-100"
+                  >
+                    Platform Super Admin
+                  </span>
+                )}
+              </NavLink>
+            </div>
+          )}
         </nav>
+
+        {/* Sidebar Upgrade / Plan CTA + User profile chip (expanded view) */}
+        {!isCollapsed && (
+          <div className="shrink-0 border-t border-[var(--border-subtle)] bg-[var(--surface)] px-3 pt-3 pb-2.5">
+            {can('billing.manage') && !isDemoMode && (
+              <div className="mb-2.5 rounded-[12px] border border-[var(--border)] bg-[var(--app-bg)] p-3">
+                <div className="flex items-center gap-2">
+                  <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[8px] bg-[var(--accent-pale)] text-[var(--accent)]">
+                    <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                  </span>
+                  <div className="min-w-0">
+                    <p className="truncate text-[12px] font-semibold text-[var(--text-primary)]">
+                      {entitlement.isTrialing
+                        ? `${entitlement.trialDaysRemaining ?? 0}d left in trial`
+                        : entitlement.isPaidActive
+                        ? `${entitlement.planName} Plan`
+                        : 'Restore workspace'}
+                    </p>
+                    <p className="truncate text-[11px] text-[var(--text-tertiary)]">
+                      {entitlement.isPaidActive
+                        ? 'Manage subscription & limits'
+                        : 'Starter · Growth · Business'}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onCloseDrawer();
+                    navigate(ROUTES.BILLING);
+                  }}
+                  className="mt-2.5 flex min-h-[32px] w-full items-center justify-center gap-1 rounded-[8px] border border-[var(--accent)]/25 bg-[var(--surface)] px-2.5 text-[12px] font-semibold text-[var(--accent)] transition-colors hover:bg-[var(--accent-pale)] cursor-pointer"
+                >
+                  <span>{entitlement.isPaidActive ? 'Manage Plan' : 'Upgrade Plan'}</span>
+                  <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+              </div>
+            )}
+
+            <button
+              type="button"
+              onClick={() => {
+                onCloseDrawer();
+                navigate(ROUTES.SETTINGS);
+              }}
+              className="flex w-full items-center justify-between gap-2 rounded-[10px] px-2 py-1.5 text-left transition-colors hover:bg-[var(--surface-muted)] cursor-pointer"
+            >
+              <div className="flex min-w-0 items-center gap-2.5">
+                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--accent-pale)] text-[11px] font-semibold text-[var(--accent)]">
+                  {user?.avatarInitials ?? 'SM'}
+                </span>
+                <div className="min-w-0">
+                  <p className="truncate text-[13px] font-semibold text-[var(--text-primary)]">
+                    {user?.name ?? 'Merchant'}
+                  </p>
+                  <p className="truncate text-[11px] text-[var(--text-tertiary)]">
+                    {user?.role ?? 'Owner'}
+                  </p>
+                </div>
+              </div>
+              <ChevronRight className="h-4 w-4 shrink-0 text-[var(--text-tertiary)]" aria-hidden="true" />
+            </button>
+          </div>
+        )}
 
         {/* Bottom expand control when collapsed on desktop */}
         {!isMobileDrawer && isCollapsed && (

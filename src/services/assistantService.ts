@@ -1,3 +1,5 @@
+import { AppDomainError } from '../shared';
+import { billingService } from './billingService';
 import { getMerchantDailyBusiness } from './calculatorService';
 import { getStoreState, simulateDelay } from './dataStore';
 import { getAuthIdToken } from './authService';
@@ -25,6 +27,9 @@ export const assistantService = {
     notice: string;
   }> {
     const state = getStoreState();
+    if (!state.isDemoMode) {
+      billingService.assertWithinQuota(merchantId, 'ai');
+    }
     const products = state.products.filter((p) => p.merchantId === merchantId);
 
     // Real authenticated accounts use the server-side Gemini sale parser endpoint
@@ -45,6 +50,15 @@ export const assistantService = {
               sourceType: 'text',
             }),
           });
+          if (res.status === 402 || res.status === 403 || res.status === 429) {
+            const errJson = (await res.json().catch(() => null)) as {
+              error?: { code?: string; message?: string };
+            } | null;
+            throw new AppDomainError(
+              (errJson?.error?.code as AppDomainError['code']) || 'AI_QUOTA_REACHED',
+              errJson?.error?.message || 'Sticksmartix feature unavailable under current subscription.'
+            );
+          }
           if (res.ok) {
             const json = (await res.json()) as {
               ok?: boolean;
@@ -65,6 +79,7 @@ export const assistantService = {
             };
             const draftLines = json.data?.data?.aiDraftLines;
             if (Array.isArray(draftLines)) {
+              await billingService.consumeAiScanQuota(merchantId);
               return {
                 lines: draftLines.map((dl) => {
                   const candidateProducts = (dl.candidates ?? [])
@@ -93,17 +108,21 @@ export const assistantService = {
                   };
                 }),
                 notice:
-                  'AI draft created without affecting stock. Review unresolved lines and confirm to update stock.',
+                  'Sticksmartix draft created without affecting stock. Review unresolved lines and confirm to update stock.',
               };
             }
           }
         }
-      } catch {
+      } catch (err) {
+        if (err instanceof AppDomainError) throw err;
         // Fallback to local catalogue matching when offline
       }
     }
 
     await simulateDelay(240);
+    if (!state.isDemoMode) {
+      await billingService.consumeAiScanQuota(merchantId);
+    }
     const cleaned = phrase.replace(/^(sold|sell|recorded)\s+/i, '').trim();
     const segments = cleaned
       .split(/\s*(?:,|and|&|\+)\s*/i)
@@ -176,17 +195,21 @@ export const assistantService = {
   },
 
   async analyzeShelfPhoto(merchantId: string, filename: string): Promise<AIProposal> {
-    await simulateDelay(450);
     const state = getStoreState();
+    if (!state.isDemoMode) {
+      billingService.assertWithinQuota(merchantId, 'ai');
+    }
+    await simulateDelay(450);
     const products = state.products.filter((p) => p.merchantId === merchantId);
     if (!state.isDemoMode) {
+      await billingService.consumeAiScanQuota(merchantId);
       return {
         id: `prop_shelf_${Date.now()}`,
         type: 'shelf_review',
         summary:
           products.length === 0
             ? 'No products exist in your catalogue yet. Add products first before estimating shelf counts.'
-            : 'Shelf photo uploaded. AI visual estimates remain marked Estimated until you verify quantities manually.',
+            : 'Shelf photo uploaded. Sticksmartix visual estimates remain marked Estimated until you verify quantities manually.',
         requiresConfirmation: true,
         createdAt: new Date().toISOString(),
         sourceFilename: filename,
@@ -259,10 +282,14 @@ export const assistantService = {
   },
 
   async scanInvoice(merchantId: string, filename: string): Promise<AIProposal> {
-    await simulateDelay(450);
     const state = getStoreState();
+    if (!state.isDemoMode) {
+      billingService.assertWithinQuota(merchantId, 'ai');
+    }
+    await simulateDelay(450);
     const products = state.products.filter((p) => p.merchantId === merchantId);
     if (!state.isDemoMode) {
+      await billingService.consumeAiScanQuota(merchantId);
       return {
         id: `prop_inv_${Date.now()}`,
         type: 'invoice_scan',
@@ -344,205 +371,116 @@ export const assistantService = {
   },
 
   async askAssistant(merchantId: string, question: string): Promise<AssistantMessage> {
-    await simulateDelay(260);
-    const state = getStoreState();
-    const merchant = state.merchants.find((m) => m.id === merchantId) ?? state.merchants[0];
-    const currency = merchant.currency || 'NGN';
-    const products = state.products.filter((p) => p.merchantId === merchantId);
-    const q = question.toLowerCase();
-    const nowIso = new Date().toISOString();
+    billingService.assertWithinQuota(merchantId, 'ai');
+    const token = await getAuthIdToken();
+    if (!token) {
+      throw new AppDomainError('UNAUTHENTICATED', 'Sign in to ask Sticksmartix Assistant.');
+    }
 
+    const state = getStoreState();
+    const merchant = state.merchants.find((m) => m.id === merchantId);
+    const currency = merchant?.currency || 'NGN';
+    const products = state.products.filter((p) => p.merchantId === merchantId);
     const todayCalc = getMerchantDailyBusiness({ merchantId, range: { preset: 'today' } });
     const weekCalc = getMerchantDailyBusiness({ merchantId, range: { preset: 'last_7_days' } });
 
-    if (products.length === 0) {
-      return {
-        id: `msg_${Date.now()}`,
-        sender: 'assistant',
-        text: 'No products are recorded for this business yet, so I cannot tell from the records what is in stock or what to reorder.',
-        timestamp: nowIso,
-        citations: ['Inventory catalogue: 0 products'],
-        proposedAction: {
-          label: 'Add your first product',
-          route: '/inventory/new',
-          description: 'Create product records with base units and thresholds.',
-        },
-      };
-    }
-
-    // Financial / profit / cash queries -> powered directly by Daily Business Calculator
-    if (
-      q.includes('profit') ||
-      q.includes('make today') ||
-      q.includes('expense') ||
-      q.includes('cash') ||
-      q.includes('money collected') ||
-      q.includes('revenue') ||
-      q.includes('credit') ||
-      q.includes('loss')
-    ) {
-      const calc = q.includes('week') || q.includes('7 day') ? weekCalc : todayCalc;
-      if (!calc.hasAnyRecords) {
-        return {
-          id: `msg_${Date.now()}`,
-          sender: 'assistant',
-          text: `I cannot tell from the records for ${calc.range.labelInWords} because no confirmed sales, purchases, or operating expenses have been recorded in that period yet.`,
-          timestamp: nowIso,
-          citations: [`Calculator status: ${calc.completeness.level}`],
-          supportingLinks: [
-            { label: 'Record a sale', route: '/sales/new' },
-            { label: 'Catch up missed sales', route: '/sales/catch-up' },
-          ],
-        };
-      }
-
-      const lines = [
-        `Calculator summary for ${calc.range.labelInWords} (Data status: ${calc.completeness.level}):`,
-        `• Sales revenue: ${formatKobo(calc.netSalesRevenueKobo, currency)}`,
-        `• Money collected: ${formatKobo(calc.moneyCollectedKobo, currency)} (Cash ${formatKobo(calc.cashCollectedKobo, currency)}, Transfer ${formatKobo(calc.transferCollectedKobo, currency)}, POS ${formatKobo(calc.cardOtherCollectedKobo, currency)})`,
-        `• Cost of goods sold: ${formatKobo(calc.cogsKobo, currency)}`,
-        `• Gross profit: ${formatKobo(calc.grossProfitKobo, currency)}`,
-        `• Recorded operating expenses: ${formatKobo(calc.recordedExpensesKobo, currency)}`,
-        `• Estimated operating result: ${formatKobo(calc.estimatedOperatingResultKobo, currency)}`,
-        `• Outstanding customer credit: ${formatKobo(calc.outstandingCreditKobo, currency)}`,
-        `• Stock losses (tracked separately): ${formatKobo(calc.stockLossesKobo, currency)}`,
-      ];
-
-      if (calc.completeness.level === 'Incomplete') {
-        lines.push(
-          `\nI cannot give a complete profit figure from the records yet because: ${calc.completeness.reasons.join(' ')}`
-        );
-      }
-
-      return {
-        id: `msg_${Date.now()}`,
-        sender: 'assistant',
-        text: lines.join('\n'),
-        timestamp: nowIso,
-        citations: [
-          `${calc.supportingIds.salesRevenue.length} sale record(s)`,
-          `${calc.supportingIds.recordedExpenses.length} expense record(s)`,
-          `Completeness: ${calc.completeness.level}`,
-        ],
-        supportingLinks: [
-          { label: 'Open Profit & Loss Report', route: '/reports' },
-          { label: 'Customer credit', route: '/credit' },
-          { label: 'Operating expenses', route: '/expenses' },
-        ],
-      };
-    }
-
-    // Reorder / restock check -> honest about Unknown and Estimated items!
-    if (q.includes('reorder') || q.includes('order') || q.includes('buy') || q.includes('low')) {
-      const verifiedLow = products.filter(
-        (p) =>
-          p.status.confidence === 'Verified' &&
-          (p.status.quantityState === 'Out of stock' || p.status.quantityState === 'Low stock')
-      );
-      const unverifiedLow = products.filter(
-        (p) =>
-          p.status.confidence !== 'Verified' &&
-          (p.status.quantityState === 'Out of stock' ||
+    const workspaceContext = {
+      businessName: merchant?.name ?? 'Sticksmartix Shop',
+      currency,
+      productCount: products.length,
+      verifiedCount: products.filter((p) => p.status.confidence === 'Verified').length,
+      estimatedCount: products.filter((p) => p.status.confidence === 'Estimated').length,
+      unknownCount: products.filter((p) => p.status.confidence === 'Unknown').length,
+      lowOrOutProducts: products
+        .filter(
+          (p) =>
+            p.status.quantityState === 'Out of stock' ||
             p.status.quantityState === 'Low stock' ||
-            p.status.confidence === 'Unknown')
-      );
-
-      const parts: string[] = [];
-      if (verifiedLow.length > 0) {
-        parts.push(
-          `Verified low or out-of-stock items:\n${verifiedLow
-            .map(
-              (p) =>
-                `• ${p.name}: ${p.expectedQuantity ?? 0} ${p.baseUnit} (Threshold: ${p.lowStockThreshold}, Verified)`
-            )
-            .join('\n')}`
-        );
-      } else {
-        parts.push('No Verified products are currently below their low-stock threshold.');
-      }
-
-      if (unverifiedLow.length > 0) {
-        parts.push(
-          `\nItems needing a physical count before ordering (do not reorder blindly from Estimated/Unknown counts):\n${unverifiedLow
-            .map(
-              (p) =>
-                `• ${p.name}: ${
-                  p.expectedQuantity !== null ? `${p.expectedQuantity} ${p.baseUnit}` : 'Unknown'
-                } (${p.status.confidence})`
-            )
-            .join('\n')}`
-        );
-      }
-
-      return {
-        id: `msg_${Date.now()}`,
-        sender: 'assistant',
-        text: parts.join('\n'),
-        timestamp: nowIso,
-        citations: [
-          `${verifiedLow.length} Verified low/out-of-stock item(s)`,
-          `${unverifiedLow.length} Unknown/Estimated item(s) needing count`,
-        ],
-        supportingLinks: [
-          { label: 'Start stocktake', route: '/stocktake/new' },
-          { label: 'Receive stock', route: '/purchases/new' },
-        ],
-      };
-    }
-
-    if (q.includes('sold most') || q.includes('top') || q.includes('week') || q.includes('sales')) {
-      if (weekCalc.goodsSoldLines.length === 0) {
-        return {
-          id: `msg_${Date.now()}`,
-          sender: 'assistant',
-          text: `I cannot tell which items sold most over the last 7 days (${weekCalc.range.labelInWords}) because no confirmed itemized sales are recorded in that period.`,
-          timestamp: nowIso,
-          citations: ['Recorded itemized sales (last 7 days): 0'],
-          proposedAction: {
-            label: 'Record or catch up sales',
-            route: '/sales/catch-up',
-            description: 'Log sales for the last 7 days.',
-          },
-        };
-      }
-
-      const sorted = [...weekCalc.goodsSoldLines]
-        .sort((a, b) => b.amountKobo - a.amountKobo)
-        .slice(0, 5);
-      const summaryLines = sorted
-        .map(
-          (r, i) =>
-            `${i + 1}. ${r.productName} — ${r.quantity} ${r.unit} (${formatKobo(r.amountKobo, currency)})`
+            p.status.confidence === 'Unknown'
         )
-        .join('\n');
+        .slice(0, 25)
+        .map((p) => ({
+          name: p.name,
+          quantity: p.expectedQuantity,
+          unit: p.baseUnit,
+          threshold: p.lowStockThreshold,
+          confidence: p.status.confidence,
+          quantityState: p.status.quantityState,
+        })),
+      todaySummary: {
+        rangeLabel: todayCalc.range.labelInWords,
+        completeness: todayCalc.completeness.level,
+        completenessReasons: todayCalc.completeness.reasons,
+        salesRevenue: formatKobo(todayCalc.netSalesRevenueKobo, currency),
+        moneyCollected: formatKobo(todayCalc.moneyCollectedKobo, currency),
+        cashCollected: formatKobo(todayCalc.cashCollectedKobo, currency),
+        transferCollected: formatKobo(todayCalc.transferCollectedKobo, currency),
+        posOrOtherCollected: formatKobo(todayCalc.cardOtherCollectedKobo, currency),
+        cogs: formatKobo(todayCalc.cogsKobo, currency),
+        grossProfit: formatKobo(todayCalc.grossProfitKobo, currency),
+        operatingExpenses: formatKobo(todayCalc.recordedExpensesKobo, currency),
+        estimatedOperatingResult: formatKobo(todayCalc.estimatedOperatingResultKobo, currency),
+        outstandingCredit: formatKobo(todayCalc.outstandingCreditKobo, currency),
+        stockLosses: formatKobo(todayCalc.stockLossesKobo, currency),
+      },
+      last7DaysSummary: {
+        rangeLabel: weekCalc.range.labelInWords,
+        completeness: weekCalc.completeness.level,
+        salesRevenue: formatKobo(weekCalc.netSalesRevenueKobo, currency),
+        moneyCollected: formatKobo(weekCalc.moneyCollectedKobo, currency),
+        topSoldItems: [...weekCalc.goodsSoldLines]
+          .sort((a, b) => b.amountKobo - a.amountKobo)
+          .slice(0, 8)
+          .map((item) => ({
+            productName: item.productName,
+            quantity: item.quantity,
+            unit: item.unit,
+            amount: formatKobo(item.amountKobo, currency),
+          })),
+      },
+    };
 
-      return {
-        id: `msg_${Date.now()}`,
-        sender: 'assistant',
-        text: `Top recorded sellers for ${weekCalc.range.labelInWords} (units kept separate):\n${summaryLines}\n\nTotal sales revenue: ${formatKobo(weekCalc.netSalesRevenueKobo, currency)}.`,
-        timestamp: nowIso,
-        citations: [
-          `${weekCalc.supportingIds.salesRevenue.length} confirmed sale(s)`,
-          `Completeness: ${weekCalc.completeness.level}`,
-        ],
-        supportingLinks: [{ label: 'Sales by Product report', route: '/reports' }],
+    const res = await fetch('/api/v1/assistant/ask', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({
+        merchantId,
+        question,
+        workspaceContext,
+      }),
+    });
+
+    const json = (await res.json().catch(() => null)) as {
+      ok?: boolean;
+      data?: {
+        answer?: string;
+        refused?: boolean;
+        citations?: string[];
       };
+      error?: { code?: string; message?: string };
+    } | null;
+
+    if (!res.ok || !json?.ok || !json.data?.answer) {
+      throw new AppDomainError(
+        (json?.error?.code as AppDomainError['code']) || 'ASSISTANT_UNAVAILABLE',
+        json?.error?.message ||
+          'Sticksmartix assistant could not complete that request right now. Please try again shortly.'
+      );
     }
 
-    const verifiedCount = products.filter((p) => p.status.confidence === 'Verified').length;
-    const estimatedCount = products.filter((p) => p.status.confidence === 'Estimated').length;
-    const unknownCount = products.filter((p) => p.status.confidence === 'Unknown').length;
+    if (!json.data.refused) {
+      await billingService.consumeAiScanQuota(merchantId);
+    }
 
     return {
       id: `msg_${Date.now()}`,
       sender: 'assistant',
-      text: `${merchant.name} overview for ${todayCalc.range.labelInWords}:\n• Today's revenue: ${formatKobo(todayCalc.netSalesRevenueKobo, currency)} | Collected: ${formatKobo(todayCalc.moneyCollectedKobo, currency)} | Operating result: ${formatKobo(todayCalc.estimatedOperatingResultKobo, currency)}\n• Inventory: ${products.length} products (${verifiedCount} Verified, ${estimatedCount} Estimated, ${unknownCount} Unknown)\n\nAsk about today's profit, cash collected, expenses, top sellers, or which items need counting before reorder.`,
-      timestamp: nowIso,
-      citations: ['Live Daily Business Calculator & Inventory Store'],
-      supportingLinks: [
-        { label: 'View Daily Calculator', route: '/dashboard' },
-        { label: 'Open Reports', route: '/reports' },
-      ],
+      text: json.data.answer,
+      timestamp: new Date().toISOString(),
+      citations: json.data.citations ?? ['Sticksmartix Assistant'],
     };
   },
 };

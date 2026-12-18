@@ -1,31 +1,18 @@
 import {
-  DEMO_AUTH_USER,
-  INITIAL_CLOSEOUTS,
-  INITIAL_DAILY_SUMMARIES,
-  INITIAL_EXPENSES,
-  INITIAL_MERCHANTS,
-  INITIAL_MOVEMENTS,
-  INITIAL_NOTIFICATIONS,
-  INITIAL_PAYMENTS,
-  INITIAL_PRODUCTS,
-  INITIAL_PURCHASES,
-  INITIAL_RECONCILIATIONS,
-  INITIAL_REFUNDS,
-  INITIAL_SALES,
-  INITIAL_STOCKTAKES,
-  INITIAL_STOCK_LOSSES,
-  INITIAL_SUPPLIERS,
-  INITIAL_SUPPLIER_DISCREPANCIES,
-  INITIAL_SUPPLIER_RETURNS,
-  INITIAL_TEAM,
-  INITIAL_UNALLOCATED_SALES,
-} from '../data/mockData';
-import type {
-  AuditLogDoc,
-  InvitationDoc,
-  MembershipDoc,
-  StoreDoc,
-  UserProfileDoc,
+  DEFAULT_PLATFORM_SETTINGS,
+  DEFAULT_PLANS,
+  type AuditLogDoc,
+  type BillingNotificationDoc,
+  type InvitationDoc,
+  type MembershipDoc,
+  type MerchantSubscriptionDoc,
+  type PaymentTransactionDoc,
+  type PlanDoc,
+  type PlatformAdminDoc,
+  type PlatformSettingDoc,
+  type StoreDoc,
+  type SubscriptionInvoiceDoc,
+  type UserProfileDoc,
 } from '../shared';
 import type {
   AppNotification,
@@ -109,6 +96,16 @@ export interface AppStateSnapshot {
   suppliers: Supplier[];
   notifications: AppNotification[];
   team: TeamMember[];
+  plans: PlanDoc[];
+  platformSettings: PlatformSettingDoc;
+  merchantSubscription: MerchantSubscriptionDoc | null;
+  serverSubscriptionOverlay: MerchantSubscriptionDoc | null;
+  paymentTransactions: PaymentTransactionDoc[];
+  subscriptionInvoices: SubscriptionInvoiceDoc[];
+  billingNotifications: BillingNotificationDoc[];
+  platformAdminProfile: PlatformAdminDoc | null;
+  isPlatformAdmin: boolean;
+  serverTimeOffsetMs: number;
   calculatorRange: CalculatorDateRange;
   processedIdempotencyKeys: string[];
   connectionStatus: SyncConnectionStatus;
@@ -178,6 +175,16 @@ export function createCleanInitialState(authReady = false): AppStateSnapshot {
     suppliers: [],
     notifications: [],
     team: [],
+    plans: DEFAULT_PLANS,
+    platformSettings: DEFAULT_PLATFORM_SETTINGS,
+    merchantSubscription: null,
+    serverSubscriptionOverlay: null,
+    paymentTransactions: [],
+    subscriptionInvoices: [],
+    billingNotifications: [],
+    platformAdminProfile: null,
+    isPlatformAdmin: false,
+    serverTimeOffsetMs: 0,
     calculatorRange: loadSessionCalculatorRange(),
     processedIdempotencyKeys: [],
     connectionStatus: typeof navigator !== 'undefined' && !navigator.onLine ? 'Offline' : 'Online',
@@ -211,67 +218,6 @@ export function resetToCleanState(authReady = true): void {
   listeners.forEach((listener) => listener());
 }
 
-/**
- * Explicit local sandbox preview ONLY when invoked manually from demo preview mode.
- * Never loaded automatically and never mixed into authenticated Firebase workspaces.
- */
-export function activateDemoSandboxSession(): void {
-  const now = new Date().toISOString();
-  const demoStores: StoreDoc[] = INITIAL_MERCHANTS.map((m, idx) => ({
-    storeId: `str_demo_${idx + 1}`,
-    merchantId: m.id,
-    name: `${m.name} — Main Store`,
-    nameNormalized: `${m.name.toLowerCase()} — main store`,
-    code: idx === 0 ? 'MAIN-01' : 'MAIN-02',
-    address: m.location,
-    isPrimary: true,
-    status: 'active',
-    createdAt: now,
-    updatedAt: now,
-    createdByUid: DEMO_AUTH_USER.id,
-    updatedByUid: DEMO_AUTH_USER.id,
-  }));
-
-  state = {
-    ...createCleanInitialState(true),
-    isDemoMode: true,
-    user: {
-      ...DEMO_AUTH_USER,
-      systemRoleId: 'owner',
-      emailVerified: true,
-      accountStatus: 'active',
-    },
-    merchants: INITIAL_MERCHANTS,
-    activeMerchantId: INITIAL_MERCHANTS[0].id,
-    stores: demoStores,
-    activeStoreId: demoStores[0].storeId,
-    products: INITIAL_PRODUCTS,
-    sales: INITIAL_SALES,
-    unallocatedSales: INITIAL_UNALLOCATED_SALES,
-    customerPayments: INITIAL_PAYMENTS,
-    purchases: INITIAL_PURCHASES,
-    expenses: INITIAL_EXPENSES,
-    refunds: INITIAL_REFUNDS,
-    stockLosses: INITIAL_STOCK_LOSSES,
-    supplierDiscrepancies: INITIAL_SUPPLIER_DISCREPANCIES,
-    supplierReturns: INITIAL_SUPPLIER_RETURNS,
-    movements: INITIAL_MOVEMENTS,
-    stocktakes: INITIAL_STOCKTAKES,
-    reconciliations: INITIAL_RECONCILIATIONS,
-    closeouts: INITIAL_CLOSEOUTS,
-    dailySummaries: INITIAL_DAILY_SUMMARIES,
-    suppliers: INITIAL_SUPPLIERS,
-    notifications: INITIAL_NOTIFICATIONS,
-    team: INITIAL_TEAM.map((t) => ({
-      ...t,
-      systemRoleId: t.role === 'Owner' ? 'owner' : t.role === 'Manager' ? 'manager' : 'cashier',
-      storeAccess: 'all',
-      storeIds: [],
-    })),
-  };
-  listeners.forEach((listener) => listener());
-}
-
 export function subscribeStore(listener: () => void): () => void {
   listeners.add(listener);
   return () => {
@@ -292,5 +238,3 @@ export function computeQuantityState(
   if (qty <= threshold) return 'Low stock';
   return 'In stock';
 }
-
-export { DEMO_AUTH_USER };

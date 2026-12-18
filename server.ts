@@ -14,23 +14,49 @@ import {
 } from './src/shared';
 import {
   attachReferenceId,
+  createPlatformAdminMiddleware,
   requireFirebaseAuthMiddleware,
   sendApiError,
   type AuthenticatedRequest,
 } from './backend/middleware';
 import { generateSecureInvitationToken, hashInvitationToken } from './backend/services/foundationHandlers';
+import {
+  defaultPaystackBillingService,
+  type PaystackBillingService,
+} from './backend/services/paystackBillingService';
 import { createFirestoreAdminOperationsRepository } from './backend/firestoreAdminOperationsRepository';
 import { StickSmartOperationsService } from './backend/services/batch2Service';
+import { defaultSticksmartixAssistantService } from './backend/services/sticksmartixAssistantService';
 import { executeDemoCleanupPlan, runDemoCleanupDryRun, type CleanupCandidateRecord } from './backend/domain/cleanup';
 import firebaseConfig from './firebase-applet-config.json';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-export function createApp() {
+const READ_ONLY_OPS = new Set([
+  'getBusinessSummary',
+  'listProducts',
+  'getSale',
+  'getReceipt',
+  'getStockBalance',
+  'listMovements',
+  'getFinancialReport',
+  'exportReport',
+]);
+
+export function createApp(billingService: PaystackBillingService = defaultPaystackBillingService) {
   const app = express();
-  app.use(express.json({ limit: '512kb' }));
+  app.use(
+    express.json({
+      limit: '512kb',
+      verify: (req, _res, buf) => {
+        (req as AuthenticatedRequest).rawBody = buf;
+      },
+    })
+  );
   app.use(attachReferenceId);
+
+  const requireAdmin = createPlatformAdminMiddleware(billingService);
 
   const operationsService = new StickSmartOperationsService(
     createFirestoreAdminOperationsRepository()
@@ -44,9 +70,149 @@ export function createApp() {
         batch: 2,
         projectId: firebaseConfig.projectId,
         databaseConfigured: Boolean(firebaseConfig.firestoreDatabaseId),
+        paystackConfigured: billingService.getPaystackStatus().configured,
         timestamp: new Date().toISOString(),
       })
     );
+  });
+
+  // Public billing status, server clock & active plan catalogue (zero secrets)
+  app.get('/api/v1/billing/status', (_req, res) => {
+    res.json(okResponse(billingService.getPublicStatus()));
+  });
+
+  // Authenticated merchant billing ledger read
+  app.get(
+    '/api/v1/billing/merchant-state/:merchantId',
+    requireFirebaseAuthMiddleware,
+    (req: AuthenticatedRequest, res) => {
+      try {
+        const merchantId = String(req.params.merchantId || '').trim();
+        res.json(
+          okResponse(
+            billingService.getMerchantBillingState(
+              merchantId,
+              req.authUser!.uid,
+              req.authUser!.email
+            )
+          )
+        );
+      } catch (err) {
+        sendApiError(err, req, res);
+      }
+    }
+  );
+
+  // Server-authoritative Paystack checkout session initialization
+  app.post(
+    '/api/v1/billing/checkout',
+    requireFirebaseAuthMiddleware,
+    async (req: AuthenticatedRequest, res) => {
+      try {
+        const result = await billingService.initializeCheckout(req.authUser!, req.body);
+        res.json(okResponse(result));
+      } catch (err) {
+        sendApiError(err, req, res);
+      }
+    }
+  );
+
+  // Server-to-server Paystack payment verification (never trusts browser success redirects)
+  app.post(
+    '/api/v1/billing/verify',
+    requireFirebaseAuthMiddleware,
+    async (req: AuthenticatedRequest, res) => {
+      try {
+        const result = await billingService.verifyCheckoutReference(req.authUser!, req.body);
+        res.json(okResponse(result));
+      } catch (err) {
+        sendApiError(err, req, res);
+      }
+    }
+  );
+
+  // Public Paystack Webhook endpoint (raw-body HMAC-SHA512 verified + idempotent)
+  app.post('/api/v1/webhooks/paystack', async (req: AuthenticatedRequest, res) => {
+    try {
+      const signature = req.headers['x-paystack-signature'];
+      const sigStr = Array.isArray(signature) ? signature[0] : signature;
+      const rawBody = req.rawBody ?? Buffer.from(JSON.stringify(req.body ?? {}));
+      const payload = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<
+        string,
+        unknown
+      >;
+      const result = await billingService.handlePaystackWebhook(rawBody, sigStr, payload);
+      res.status(200).json(okResponse(result));
+    } catch (err) {
+      sendApiError(err, req, res);
+    }
+  });
+
+  // Super Admin Billing & Ledger Endpoints (strict emailVerified + allowlist RBAC)
+  app.get('/api/v1/admin/ledger', requireAdmin, (req: AuthenticatedRequest, res) => {
+    try {
+      res.json(okResponse(billingService.getAdminLedgerSnapshot(req.authUser!)));
+    } catch (err) {
+      sendApiError(err, req, res);
+    }
+  });
+
+  app.post('/api/v1/admin/plans/sync', requireAdmin, (req: AuthenticatedRequest, res) => {
+    try {
+      const plans = billingService.syncPlansFromAdmin(req.authUser!, req.body?.plans ?? req.body);
+      res.json(okResponse({ plans }));
+    } catch (err) {
+      sendApiError(err, req, res);
+    }
+  });
+
+  app.post('/api/v1/admin/settings/sync', requireAdmin, (req: AuthenticatedRequest, res) => {
+    try {
+      const settings = billingService.syncSettingsFromAdmin(req.authUser!, req.body);
+      res.json(okResponse({ settings }));
+    } catch (err) {
+      sendApiError(err, req, res);
+    }
+  });
+
+  app.post('/api/v1/admin/admins/sync', requireAdmin, (req: AuthenticatedRequest, res) => {
+    try {
+      const admins = billingService.syncAdminAllowlist(req.authUser!, req.body?.admins ?? req.body);
+      res.json(okResponse({ admins }));
+    } catch (err) {
+      sendApiError(err, req, res);
+    }
+  });
+
+  app.post('/api/v1/admin/subscriptions/sync', requireAdmin, (req: AuthenticatedRequest, res) => {
+    try {
+      const subscription = billingService.syncMerchantSubscriptionFromAdmin(
+        req.authUser!,
+        req.body?.subscription ?? req.body
+      );
+      res.json(okResponse({ subscription }));
+    } catch (err) {
+      sendApiError(err, req, res);
+    }
+  });
+
+  app.post('/api/v1/admin/reconcile', requireAdmin, async (req: AuthenticatedRequest, res) => {
+    try {
+      const ref = typeof req.body?.reference === 'string' ? req.body.reference.trim() : '';
+      const result = await billingService.reconcileReferenceByAdmin(req.authUser!, ref);
+      res.json(okResponse(result));
+    } catch (err) {
+      sendApiError(err, req, res);
+    }
+  });
+
+  app.post('/api/v1/admin/refunds', requireAdmin, async (req: AuthenticatedRequest, res) => {
+    try {
+      const result = await billingService.initiateAdminRefund(req.authUser!, req.body);
+      res.json(okResponse(result));
+    } catch (err) {
+      sendApiError(err, req, res);
+    }
   });
 
   // Verify caller's Firebase ID token cleanly (requires zero IAM)
@@ -148,10 +314,10 @@ export function createApp() {
     }
   );
 
-  // Stage 1-3 Demo Cleanup classifier endpoint (dry-run by default)
+  // Stage 1-3 Demo Cleanup classifier endpoint (dry-run by default) — strictly Platform Admin only
   app.post(
     '/api/v1/admin/demo-cleanup',
-    requireFirebaseAuthMiddleware,
+    requireAdmin,
     (req: AuthenticatedRequest, res) => {
       try {
         const body = req.body as {
@@ -180,12 +346,28 @@ export function createApp() {
     }
   );
 
-  // Server-side Gemini AI unstructured sale parser (never returns secrets, creates draft_ai with zero stock effect)
+  // Server-side Sticksmartix unstructured sale parser (never returns secrets, creates draft_ai with zero stock effect)
   app.post(
     '/api/v1/sales/parse-text',
     requireFirebaseAuthMiddleware,
     async (req: AuthenticatedRequest, res) => {
       try {
+        const merchantId = typeof req.body?.merchantId === 'string' ? req.body.merchantId : '';
+        if (merchantId) {
+          const ent = billingService.evaluateMerchantBackendEntitlement(merchantId);
+          if (ent && !ent.canWrite) {
+            throw new AppDomainError(
+              ent.reasonCode ?? 'SUBSCRIPTION_EXPIRED_READ_ONLY',
+              ent.reasonMessage ?? 'Subscription is in read-only mode.'
+            );
+          }
+          if (ent && !ent.canUseAi) {
+            throw new AppDomainError(
+              'AI_QUOTA_REACHED',
+              `Monthly Sticksmartix scan allowance reached on ${ent.planName}.`
+            );
+          }
+        }
         const result = await operationsService.parseSaleText(
           {
             uid: req.authUser!.uid,
@@ -205,6 +387,42 @@ export function createApp() {
     }
   );
 
+  // Authenticated & privacy-hardened Sticksmartix Assistant endpoint
+  app.post(
+    '/api/v1/assistant/ask',
+    requireFirebaseAuthMiddleware,
+    async (req: AuthenticatedRequest, res) => {
+      try {
+        const merchantId =
+          typeof req.body?.merchantId === 'string' ? req.body.merchantId.trim() : '';
+        if (merchantId) {
+          const ent = billingService.evaluateMerchantBackendEntitlement(merchantId);
+          if (ent && !ent.canWrite) {
+            throw new AppDomainError(
+              ent.reasonCode ?? 'SUBSCRIPTION_EXPIRED_READ_ONLY',
+              ent.reasonMessage ?? 'Subscription is in read-only mode.'
+            );
+          }
+          if (ent && !ent.canUseAi) {
+            throw new AppDomainError(
+              'AI_QUOTA_REACHED',
+              `Monthly Sticksmartix scan allowance reached on ${ent.planName}.`
+            );
+          }
+        }
+
+        const result = await defaultSticksmartixAssistantService.ask(req.authUser!.uid, {
+          merchantId: merchantId || undefined,
+          question: req.body?.question,
+          workspaceContext: req.body?.workspaceContext,
+        });
+        res.json(okResponse(result));
+      } catch (err) {
+        sendApiError(err, req, res);
+      }
+    }
+  );
+
   // Unified Batch 2 server operation endpoint (verified against Firebase Auth, membership, store & state)
   app.post(
     '/api/v1/ops/:operation',
@@ -212,6 +430,16 @@ export function createApp() {
     async (req: AuthenticatedRequest, res) => {
       try {
         const opName = String(req.params.operation || '');
+        const merchantId = typeof req.body?.merchantId === 'string' ? req.body.merchantId : '';
+        if (merchantId && !READ_ONLY_OPS.has(opName)) {
+          const ent = billingService.evaluateMerchantBackendEntitlement(merchantId);
+          if (ent && !ent.canWrite) {
+            throw new AppDomainError(
+              ent.reasonCode ?? 'SUBSCRIPTION_EXPIRED_READ_ONLY',
+              ent.reasonMessage ?? 'Subscription is in read-only mode.'
+            );
+          }
+        }
         const result = await operationsService.executeOperation(
           opName,
           {

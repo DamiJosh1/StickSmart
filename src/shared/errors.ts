@@ -78,7 +78,20 @@ export type ApiErrorCode =
   | 'RANGE_TOO_LARGE'
   | 'EXPORT_TOO_LARGE'
   | 'PARSE_FAILED'
-  | 'UNIDENTIFIED_ONLY';
+  | 'UNIDENTIFIED_ONLY'
+  // Monetization & Entitlement Errors
+  | 'SUBSCRIPTION_REQUIRED'
+  | 'SUBSCRIPTION_EXPIRED_READ_ONLY'
+  | 'MERCHANT_SUSPENDED'
+  | 'PAYMENT_PAST_DUE'
+  | 'PLAN_LIMIT_REACHED'
+  | 'AI_QUOTA_REACHED'
+  | 'TRIAL_ALREADY_CLAIMED'
+  | 'PAYMENT_NOT_CONFIGURED'
+  | 'PAYMENT_VERIFICATION_FAILED'
+  | 'PAYMENT_AMOUNT_MISMATCH'
+  | 'INVALID_WEBHOOK_SIGNATURE'
+  | 'ASSISTANT_UNAVAILABLE';
 
 export interface AppWarning {
   code: string;
@@ -246,7 +259,23 @@ export function defaultHttpStatusForCode(code: ApiErrorCode): number {
     case 'EDIT_WINDOW_CLOSED':
     case 'CATEGORY_IN_USE':
     case 'UNIDENTIFIED_ONLY':
+    case 'TRIAL_ALREADY_CLAIMED':
+    case 'PAYMENT_AMOUNT_MISMATCH':
       return 409;
+    case 'SUBSCRIPTION_REQUIRED':
+    case 'SUBSCRIPTION_EXPIRED_READ_ONLY':
+    case 'PAYMENT_PAST_DUE':
+      return 402;
+    case 'MERCHANT_SUSPENDED':
+    case 'PLAN_LIMIT_REACHED':
+    case 'AI_QUOTA_REACHED':
+      return 403;
+    case 'INVALID_WEBHOOK_SIGNATURE':
+      return 401;
+    case 'PAYMENT_VERIFICATION_FAILED':
+      return 422;
+    case 'PAYMENT_NOT_CONFIGURED':
+    case 'ASSISTANT_UNAVAILABLE':
     case 'RETRY_LATER':
     case 'INTERNAL_RETRY':
       return 503;

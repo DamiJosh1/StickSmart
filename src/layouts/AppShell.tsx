@@ -1,11 +1,13 @@
 import React, { useEffect, useState } from 'react';
-import { NavLink, useLocation } from 'react-router-dom';
+import { Link, NavLink, useLocation } from 'react-router-dom';
 import {
   AlertTriangle,
   CalendarCheck2,
   ClipboardCheck,
+  Clock,
   LayoutDashboard,
   RefreshCw,
+  ShieldAlert,
   ShoppingBag,
   Truck,
   WifiOff,
@@ -42,6 +44,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     refunds,
     stockLosses,
     activeMerchant,
+    entitlement,
+    isReadOnly,
+    isDemoMode,
   } = useAppStore();
   const { showToast } = useToast();
 
@@ -169,6 +174,71 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             >
               Sync now
             </Button>
+          </div>
+        )}
+
+        {!isDemoMode && isReadOnly && (
+          <div
+            role="alert"
+            className="print-hide flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border)] bg-[var(--danger-bg)] px-4 py-2.5 text-[13px] leading-[18px] text-[var(--danger)] md:px-6 min-[1200px]:px-8"
+          >
+            <div className="flex items-center gap-2">
+              <ShieldAlert className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>
+                {entitlement.reasonMessage ||
+                  'Subscription inactive. Workspace is in read-only mode — records are preserved and CSV exports remain open.'}
+              </span>
+            </div>
+            <div className="flex items-center gap-3 text-[12px] font-semibold">
+              <Link to={ROUTES.REPORTS} className="underline hover:opacity-80">
+                Export data
+              </Link>
+              <Link
+                to={ROUTES.BILLING}
+                className="rounded-[6px] border border-[var(--danger)]/40 bg-[var(--surface)] px-2.5 py-1 text-[var(--danger)] hover:bg-[var(--surface-muted)]"
+              >
+                Restore access
+              </Link>
+            </div>
+          </div>
+        )}
+
+        {!isDemoMode && !isReadOnly && entitlement.isInGracePeriod && (
+          <div
+            role="status"
+            className="print-hide flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border)] bg-[var(--warning-bg)] px-4 py-2 text-[13px] leading-[18px] text-[var(--warning)] md:px-6 min-[1200px]:px-8"
+          >
+            <div className="flex items-center gap-2">
+              <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>
+                Renewal payment past due — {entitlement.graceDaysRemaining} day(s) left in grace
+                period before read-only mode starts.
+              </span>
+            </div>
+            <Link
+              to={ROUTES.BILLING}
+              className="rounded-[6px] border border-[var(--warning)]/40 bg-[var(--surface)] px-2.5 py-1 text-[12px] font-semibold text-[var(--warning)] hover:bg-[var(--surface-muted)]"
+            >
+              Renew subscription
+            </Link>
+          </div>
+        )}
+
+        {!isDemoMode && !isReadOnly && entitlement.isTrialing && (
+          <div
+            role="status"
+            className="print-hide flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--accent-pale)] px-4 py-1.5 text-[12px] leading-[18px] text-[var(--accent)] md:px-6 min-[1200px]:px-8"
+          >
+            <div className="flex items-center gap-2">
+              <Clock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span className="tabular-nums">
+                7-day free trial (no card required):{' '}
+                <strong>{entitlement.trialDaysRemaining} day(s)</strong> remaining.
+              </span>
+            </div>
+            <Link to={ROUTES.BILLING} className="font-semibold underline hover:opacity-80">
+              Choose package
+            </Link>
           </div>
         )}
 

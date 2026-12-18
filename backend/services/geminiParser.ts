@@ -49,7 +49,7 @@ function createDefaultGeminiExtractor(): GeminiSaleExtractor {
     if (!apiKey || apiKey === 'MY_GEMINI_API_KEY') {
       throw new AppDomainError(
         'PARSE_FAILED',
-        'AI text parsing is unavailable because the server Gemini key is not configured.'
+        'Sticksmartix text parsing is temporarily unavailable. Please try again shortly.'
       );
     }
 
@@ -104,14 +104,14 @@ function createDefaultGeminiExtractor(): GeminiSaleExtractor {
 
     const rawText = response.text;
     if (!rawText) {
-      throw new AppDomainError('PARSE_FAILED', 'Gemini returned an empty response.');
+      throw new AppDomainError('PARSE_FAILED', 'Sticksmartix returned an empty draft response.');
     }
 
     let parsed: { lines?: unknown };
     try {
       parsed = JSON.parse(rawText) as { lines?: unknown };
     } catch {
-      throw new AppDomainError('PARSE_FAILED', 'Gemini returned malformed structured output.');
+      throw new AppDomainError('PARSE_FAILED', 'Sticksmartix returned malformed structured output.');
     }
 
     if (!Array.isArray(parsed.lines)) {
@@ -152,7 +152,7 @@ export class GeminiSaleParserService {
     if (prev.length >= RATE_LIMIT_MAX_PER_MERCHANT) {
       throw new AppDomainError(
         'RATE_LIMITED',
-        'Too many AI parse requests for this business. Please wait a moment and try again.'
+        'Too many Sticksmartix parse requests for this business. Please wait a moment and try again.'
       );
     }
     prev.push(nowMs);
@@ -627,7 +627,7 @@ export class GeminiSaleParserService {
           action: 'sale.draft_ai_parsed',
           targetCollection: 'sales',
           targetId: saleId,
-          summary: `Parsed AI draft (${aiDraftLines.length} candidate line(s), ${needsClarification.length} needing clarification).`,
+          summary: `Parsed Sticksmartix draft (${aiDraftLines.length} candidate line(s), ${needsClarification.length} needing clarification).`,
           source: ctx.caller.source ?? 'server',
           requestId: ctx.caller.requestId,
           createdAt: now,

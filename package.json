@@ -11,7 +11,7 @@
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
     "lint:rules": "eslint firestore.rules",
-    "test": "tsx backend/tests/foundation.test.ts && tsx src/calculations/dailyBusinessCalculator.test.ts && tsx backend/tests/batch2Operations.test.ts"
+    "test": "tsx backend/tests/foundation.test.ts && tsx src/calculations/dailyBusinessCalculator.test.ts && tsx backend/tests/batch2Operations.test.ts && tsx backend/tests/monetization.test.ts && tsx backend/tests/assistantSecurity.test.ts"
   },
   "dependencies": {
     "@firebase/eslint-plugin-security-rules": "^0.0.2",

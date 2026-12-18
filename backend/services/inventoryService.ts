@@ -179,7 +179,7 @@ export class Batch2InventoryService {
       if (input.aiSuggested && !input.confirmAiEstimate) {
         throw new AppDomainError(
           'APPROVAL_REQUIRED',
-          'AI opening stock suggestions must be explicitly confirmed with confirmAiEstimate = true.'
+          'Sticksmartix opening stock suggestions must be explicitly confirmed before saving.'
         );
       }
 

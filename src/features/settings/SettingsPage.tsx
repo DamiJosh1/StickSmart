@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { Archive, Pencil, Plus, Store, Trash2 } from 'lucide-react';
+import { Link, useNavigate } from 'react-router-dom';
+import { Archive, CreditCard, Pencil, Plus, Store, Trash2 } from 'lucide-react';
 import { PageHeader } from '../../components/PageHeader';
 import { Badge } from '../../components/Badge';
 import { Card } from '../../components/Card';
@@ -29,7 +29,8 @@ const ALL_PAYMENT_METHODS: PaymentMethod[] = [
 export function SettingsPage() {
   const navigate = useNavigate();
   const { showToast } = useToast();
-  const { user, activeMerchant, merchantStores, can, isDemoMode } = useAppStore();
+  const { user, activeMerchant, merchantStores, entitlement, isReadOnly, can, isDemoMode } =
+    useAppStore();
 
   // Section 1: Business profile
   const [bizName, setBizName] = useState(activeMerchant?.name ?? '');
@@ -371,9 +372,18 @@ export function SettingsPage() {
         title="Settings"
         subtitle="Manage business profile, branch stores, operational defaults, and account lifecycle."
         actions={
-          <Button variant="secondary" size="sm" onClick={() => navigate(ROUTES.GUIDES)}>
-            Video guides &amp; brand kit
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            {can('billing.manage') && (
+              <Button
+                variant="secondary"
+                size="sm"
+                leftIcon={<CreditCard className="h-3.5 w-3.5" />}
+                onClick={() => navigate(ROUTES.BILLING)}
+              >
+                Billing &amp; Plan
+              </Button>
+            )}
+          </div>
         }
       />
 
@@ -444,19 +454,37 @@ export function SettingsPage() {
                 Stores &amp; branches
               </h2>
               <p className="mt-0.5 text-[12px] text-[var(--text-secondary)]">
-                Every workspace maintains at least one active primary store.
+                Every workspace maintains at least one active primary store. Using{' '}
+                <span className="font-semibold tabular-nums">
+                  {activeStoresCount} / {entitlement.limits.maxStores}
+                </span>{' '}
+                active store slot(s) on {entitlement.planName}.
               </p>
             </div>
             <Button
               type="button"
               variant="secondary"
               size="sm"
+              disabled={isReadOnly || entitlement.storeLimitReached}
               leftIcon={<Plus className="h-4 w-4" />}
               onClick={openCreateStoreModal}
             >
               Add branch store
             </Button>
           </div>
+
+          {(isReadOnly || entitlement.storeLimitReached) && (
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-[8px] border border-[var(--warning)]/40 bg-[var(--warning-bg)] px-3.5 py-2.5 text-[12px] text-[var(--warning)]">
+              <span>
+                {isReadOnly
+                  ? 'Account is in read-only mode. Store changes are locked until subscription is restored.'
+                  : `Store limit (${entitlement.limits.maxStores}) reached for ${entitlement.planName}.`}
+              </span>
+              <Link to={ROUTES.BILLING} className="font-semibold underline">
+                Upgrade plan
+              </Link>
+            </div>
+          )}
 
           {merchantStores.length === 0 ? (
             <p className="text-[13px] text-[var(--text-secondary)]">No stores configured yet.</p>

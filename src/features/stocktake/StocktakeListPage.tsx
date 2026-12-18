@@ -72,7 +72,7 @@ export function StocktakeListPage() {
               leftIcon={<Camera className="h-[18px] w-[18px]" />}
               onClick={() => navigate(ROUTES.AI_SHELF_REVIEW)}
             >
-              AI shelf photo review
+              Sticksmartix shelf photo review
             </Button>
             <Button
               variant="secondary"

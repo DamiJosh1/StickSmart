@@ -1,6 +1,8 @@
 import type { CustomerPayment, PaymentMethod, Sale } from '../types';
 import { nairaToKobo, toBusinessDate } from '../utils/money';
+import { billingService } from './billingService';
 import { getStoreState, setStoreState, simulateDelay } from './dataStore';
+import { persistWorkspaceDoc } from './workspaceFirestoreService';
 
 export interface CreditAccountSummary {
   sale: Sale;
@@ -77,6 +79,10 @@ export const creditService = {
   },
 
   async recordRepayment(input: RecordRepaymentInput): Promise<CustomerPayment> {
+    const preState = getStoreState();
+    if (!preState.isDemoMode) {
+      billingService.assertWritable(input.merchantId, 'record a customer repayment');
+    }
     await simulateDelay(180);
     const state = getStoreState();
     const accounts = creditService.listCreditAccounts(input.merchantId);
@@ -125,6 +131,15 @@ export const creditService = {
       ...prev,
       customerPayments: [payment, ...prev.customerPayments],
     }));
+
+    if (!state.isDemoMode) {
+      await persistWorkspaceDoc(
+        input.merchantId,
+        'app_customer_payments',
+        payment.id,
+        payment as unknown as Record<string, unknown>
+      );
+    }
 
     return payment;
   },

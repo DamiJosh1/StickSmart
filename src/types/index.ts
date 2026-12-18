@@ -139,6 +139,7 @@ export interface Merchant {
   timezone: string;
   operatingMode: OperatingMode;
   onboardingCompleted: boolean;
+  status?: 'active' | 'suspended' | 'archived';
   preferences: MerchantPreferences;
 }
 
@@ -635,7 +636,8 @@ export type NotificationType =
   | 'pending_invoice'
   | 'unresolved_discrepancy'
   | 'incomplete_closeout'
-  | 'team_invitation';
+  | 'team_invitation'
+  | 'billing_alert';
 
 export interface AppNotification {
   id: string;

@@ -614,7 +614,7 @@ export class Batch2SalesService {
     if (sale.status === 'draft_ai' && (sale.needsClarification?.length ?? 0) > 0) {
       throw new AppDomainError(
         'UNRESOLVED_LINES',
-        'AI draft has unresolved or ambiguous lines that must be resolved before confirmation.',
+        'Sticksmartix draft has unresolved or ambiguous lines that must be resolved before confirmation.',
         { details: { needsClarification: sale.needsClarification } }
       );
     }

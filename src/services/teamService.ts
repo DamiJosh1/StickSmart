@@ -31,6 +31,7 @@ import {
   type SystemRoleId,
 } from '../shared';
 import { authService, getAuthIdToken, tsToIso } from './authService';
+import { billingService } from './billingService';
 import { getStoreState, setStoreState, simulateDelay } from './dataStore';
 import type { TeamMember, UserRole } from '../types';
 
@@ -104,6 +105,7 @@ export const teamService = {
         'Verify your email address before inviting team members.'
       );
     }
+    billingService.assertWithinQuota(merchantId, 'staff');
 
     const payload = parseStrictInput(InviteStaffInputSchema, {
       clientRequestId: createReferenceId('invreq'),
@@ -406,6 +408,7 @@ export const teamService = {
     if (!targetMember || !targetMember.uid) {
       throw new AppDomainError('NOT_FOUND', 'Team member not found.');
     }
+    billingService.assertWritable(targetMember.merchantId, 'update team member roles');
 
     const input = parseStrictInput(ChangeMemberRoleInputSchema, {
       merchantId: targetMember.merchantId,
@@ -485,6 +488,7 @@ export const teamService = {
     if (!fbUser) throw new AppDomainError('UNAUTHENTICATED', 'Authentication required.');
     const target = state.team.find((t) => t.id === memberId);
     if (!target || !target.uid) throw new AppDomainError('NOT_FOUND', 'Team member not found.');
+    billingService.assertWritable(target.merchantId, 'manage team access');
 
     const input = parseStrictInput(SuspendOrRemoveMemberInputSchema, {
       merchantId: target.merchantId,

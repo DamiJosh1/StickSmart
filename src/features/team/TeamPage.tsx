@@ -345,49 +345,6 @@ export function TeamPage() {
         }
       />
 
-      {/* Prototype role preview switcher ONLY in explicit demo sandbox mode */}
-      {isDemoMode && (
-        <Card padding="sm">
-          <div className="flex flex-wrap items-center justify-between gap-3 text-[13px]">
-            <span className="text-[var(--text-secondary)]">
-              Sample preview role switcher: inspect how navigation adapts per role.
-            </span>
-            <div className="flex items-center gap-2">
-              {(['Owner', 'Manager', 'Staff'] as UserRole[]).map((roleOpt) => (
-                <button
-                  key={roleOpt}
-                  type="button"
-                  onClick={() =>
-                    setStoreState((prev) => ({
-                      ...prev,
-                      user: prev.user
-                        ? {
-                            ...prev.user,
-                            role: roleOpt,
-                            systemRoleId:
-                              roleOpt === 'Owner'
-                                ? 'owner'
-                                : roleOpt === 'Manager'
-                                ? 'manager'
-                                : 'cashier',
-                          }
-                        : null,
-                    }))
-                  }
-                  className={`min-h-[34px] rounded-[8px] border px-3 text-[12px] font-medium cursor-pointer ${
-                    user?.role === roleOpt
-                      ? 'border-[var(--accent)] bg-[var(--accent-pale)] text-[var(--accent)]'
-                      : 'border-[var(--border)] bg-[var(--surface)] text-[var(--text-secondary)]'
-                  }`}
-                >
-                  {roleOpt}
-                </button>
-              ))}
-            </div>
-          </div>
-        </Card>
-      )}
-
       <DataTable
         columns={columns}
         data={merchantTeam}

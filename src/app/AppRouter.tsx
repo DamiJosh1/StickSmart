@@ -52,8 +52,20 @@ import { NotificationsPage } from '../features/notifications/NotificationsPage';
 import { TeamPage } from '../features/team/TeamPage';
 import { InviteTeamPage } from '../features/team/InviteTeamPage';
 import { SettingsPage } from '../features/settings/SettingsPage';
-import { GuidesPage } from '../features/guides/GuidesPage';
+import { BillingPage } from '../features/billing/BillingPage';
+import { SuperAdminPage } from '../features/admin/SuperAdminPage';
 import { NotFoundPage } from '../features/not-found/NotFoundPage';
+
+function HomeRedirect() {
+  const { authReady, user, isPlatformAdmin } = useAppStore();
+  if (!authReady) {
+    return <Preloader />;
+  }
+  if (user && user.emailVerified && isPlatformAdmin) {
+    return <Navigate to={ROUTES.ADMIN} replace />;
+  }
+  return <Navigate to={ROUTES.DASHBOARD} replace />;
+}
 
 function RequireAuth({ children }: { children: React.ReactNode }) {
   const { user, authReady } = useAppStore();
@@ -84,12 +96,16 @@ function AuthenticatedShellRoute({
   allowedRoles?: UserRole[];
   permission?: PermissionKey;
 }) {
-  const { user, hasWorkspace, activeMerchant, can } = useAppStore();
+  const { user, hasWorkspace, activeMerchant, isPlatformAdmin, can } = useAppStore();
 
   return (
     <RequireAuth>
       {!hasWorkspace || !activeMerchant ? (
-        <Navigate to={ROUTES.ONBOARDING} replace />
+        user?.emailVerified && isPlatformAdmin ? (
+          <Navigate to={ROUTES.ADMIN} replace />
+        ) : (
+          <Navigate to={ROUTES.ONBOARDING} replace />
+        )
       ) : (
         <AppShell>
           {(permission && !can(permission)) ||
@@ -104,20 +120,57 @@ function AuthenticatedShellRoute({
   );
 }
 
+function PlatformAdminRoute({ children }: { children: React.ReactNode }) {
+  const { user, authReady, isPlatformAdmin } = useAppStore();
+
+  if (!authReady) {
+    return <Preloader />;
+  }
+
+  if (!user) {
+    return <Navigate to={ROUTES.LOGIN} replace />;
+  }
+
+  if (!user.emailVerified || !isPlatformAdmin) {
+    return (
+      <div className="min-h-screen bg-[var(--app-bg)] px-4 py-12">
+        <div className="mx-auto flex max-w-xl flex-col gap-4">
+          <PermissionDenied
+            title="Access denied"
+            description="You do not have permission to view this page."
+          />
+          <div className="flex justify-center">
+            <button
+              type="button"
+              onClick={() => window.location.assign(ROUTES.DASHBOARD)}
+              className="rounded-[8px] border border-[var(--border)] bg-[var(--surface)] px-4 py-2 text-[13px] font-medium text-[var(--accent)] hover:bg-[var(--accent-pale)] cursor-pointer"
+            >
+              Return to dashboard
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  return <>{children}</>;
+}
+
 export function AppRouter() {
   return (
     <BrowserRouter>
       <Routes>
         {/* Root redirect */}
-        <Route path="/" element={<Navigate to={ROUTES.DASHBOARD} replace />} />
+        <Route path="/" element={<HomeRedirect />} />
 
         {/* Public authentication routes */}
         <Route path={ROUTES.LOGIN} element={<LoginPage />} />
+        <Route path="/admin/login" element={<Navigate to={ROUTES.LOGIN} replace />} />
         <Route path={ROUTES.REGISTER} element={<RegisterPage />} />
         <Route path={ROUTES.FORGOT_PASSWORD} element={<ForgotPasswordPage />} />
         <Route path={ROUTES.RESET_PASSWORD} element={<ResetPasswordPage />} />
         <Route path={ROUTES.ACCEPT_INVITE} element={<AcceptInvitePage />} />
-        <Route path={ROUTES.GUIDES} element={<GuidesPage />} />
+        <Route path="/guides" element={<Navigate to={ROUTES.DASHBOARD} replace />} />
 
         {/* Setup */}
         <Route
@@ -392,6 +445,22 @@ export function AppRouter() {
             <AuthenticatedShellRoute permission="staff.manage">
               <InviteTeamPage />
             </AuthenticatedShellRoute>
+          }
+        />
+        <Route
+          path={ROUTES.BILLING}
+          element={
+            <AuthenticatedShellRoute permission="billing.manage">
+              <BillingPage />
+            </AuthenticatedShellRoute>
+          }
+        />
+        <Route
+          path={ROUTES.ADMIN}
+          element={
+            <PlatformAdminRoute>
+              <SuperAdminPage />
+            </PlatformAdminRoute>
           }
         />
         <Route

@@ -1,5 +1,7 @@
+import { billingService } from './billingService';
 import { getStoreState, setStoreState, simulateDelay } from './dataStore';
 import { getMerchantDailyBusiness } from './calculatorService';
+import { persistWorkspaceDoc } from './workspaceFirestoreService';
 import { formatKobo, koboToNaira, nairaToKobo, toBusinessDate } from '../utils/money';
 import type {
   CloseoutStepState,
@@ -304,6 +306,10 @@ export const reconciliationService = {
     status: CloseoutStepState['status'],
     note?: string
   ): Promise<DailyCloseoutRecord> {
+    const state = getStoreState();
+    if (!state.isDemoMode) {
+      billingService.assertWritable(merchantId, 'update daily closeout checklist');
+    }
     await simulateDelay(100);
     const current = reconciliationService.computeCloseoutState(merchantId, businessDate);
     const now = new Date().toISOString();
@@ -323,6 +329,16 @@ export const reconciliationService = {
         : [updated, ...prev.closeouts],
     }));
 
+    if (!state.isDemoMode) {
+      const existingSummary = state.dailySummaries.find(
+        (d) => d.merchantId === merchantId && d.businessDate === businessDate
+      );
+      await persistWorkspaceDoc(merchantId, 'app_closeouts', updated.id, {
+        ...(updated as unknown as Record<string, unknown>),
+        ...(existingSummary ? { summarySnapshot: existingSummary } : {}),
+      });
+    }
+
     return updated;
   },
 
@@ -331,6 +347,10 @@ export const reconciliationService = {
     businessDate: string,
     closedWithUnresolvedAck: boolean
   ): Promise<{ closeout: DailyCloseoutRecord; summary: DailySummarySnapshot }> {
+    const preState = getStoreState();
+    if (!preState.isDemoMode) {
+      billingService.assertWritable(merchantId, 'close the business day');
+    }
     await simulateDelay(220);
     const state = getStoreState();
     const merchant = state.merchants.find((m) => m.id === merchantId);
@@ -389,6 +409,13 @@ export const reconciliationService = {
         ? prev.dailySummaries.map((d) => (d.id === summarySnapshot.id ? summarySnapshot : d))
         : [summarySnapshot, ...prev.dailySummaries],
     }));
+
+    if (!state.isDemoMode) {
+      await persistWorkspaceDoc(merchantId, 'app_closeouts', closedRecord.id, {
+        ...(closedRecord as unknown as Record<string, unknown>),
+        summarySnapshot,
+      });
+    }
 
     return { closeout: closedRecord, summary: summarySnapshot };
   },

@@ -9,7 +9,6 @@ import { AppRouter } from './app/AppRouter';
 import { ToastViewport } from './components/Toast';
 import { Preloader } from './components/Preloader';
 import { ErrorBoundary } from './components/ErrorBoundary';
-import { EnvironmentBanner } from './components/EnvironmentBanner';
 import { useAppStore } from './hooks/useAppStore';
 import { initAuthListener } from './services/authService';
 
@@ -47,7 +46,6 @@ export default function App() {
   return (
     <ErrorBoundary>
       <ToastProvider>
-        <EnvironmentBanner />
         <AppRouter />
         <ToastViewport />
       </ToastProvider>

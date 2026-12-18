@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { AlertCircle, AlertTriangle, FileText, Trash2, Upload, WifiOff, ZoomIn, ZoomOut } from 'lucide-react';
 import { PageHeader } from '../../components/PageHeader';
 import { Card } from '../../components/Card';
@@ -19,7 +19,9 @@ import type { AIProposal, AIProposalItem } from '../../types';
 export function InvoiceScanPage() {
   const navigate = useNavigate();
   const { showToast } = useToast();
-  const { activeMerchant, products, suppliers, connectionStatus } = useAppStore();
+  const { activeMerchant, products, suppliers, connectionStatus, entitlement, isReadOnly, isDemoMode } =
+    useAppStore();
+  const aiBlocked = !isDemoMode && (isReadOnly || entitlement.aiLimitReached);
 
   const merchantProducts = useMemo(
     () => products.filter((p) => p.merchantId === activeMerchant.id),
@@ -208,6 +210,22 @@ export function InvoiceScanPage() {
         </div>
       )}
 
+      {aiBlocked && (
+        <div
+          role="alert"
+          className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-[8px] border border-[var(--warning)]/40 bg-[var(--warning-bg)] px-4 py-3 text-[13px] text-[var(--warning)]"
+        >
+          <span>
+            {isReadOnly
+              ? 'Read-only mode active. Sticksmartix invoice scanning is blocked until subscription is restored.'
+              : `Monthly Sticksmartix scan allowance (${entitlement.limits.aiScansPerMonth}) reached on ${entitlement.planName}.`}
+          </span>
+          <Link to={ROUTES.BILLING} className="font-semibold underline">
+            Upgrade plan
+          </Link>
+        </div>
+      )}
+
       {error && (
         <div
           role="alert"
@@ -225,7 +243,9 @@ export function InvoiceScanPage() {
               <h2 className="text-[16px] font-semibold text-[var(--text-primary)]">
                 Invoice file
               </h2>
-              <Badge variant="neutral">Prototype service</Badge>
+              <Badge variant="neutral">
+                {entitlement.aiScansRemaining}/{entitlement.limits.aiScansPerMonth} Sticksmartix left
+              </Badge>
             </div>
             <p className="mt-1 text-[12px] text-[var(--text-secondary)]">
               Upload PDF, JPG, or PNG. Lifecycle: Uploaded → Reviewed → Awaiting delivery → Received.
@@ -247,15 +267,6 @@ export function InvoiceScanPage() {
                   onChange={handleFileChange}
                 />
               </label>
-
-              <Button
-                variant="secondary"
-                size="sm"
-                disabled={connectionStatus === 'Offline' || scanning}
-                onClick={() => runScan('alaba_invoice_4418.pdf', null, true)}
-              >
-                Load sample invoice
-              </Button>
             </div>
 
             {fileName && (
@@ -319,7 +330,7 @@ export function InvoiceScanPage() {
               </p>
             ) : !proposal ? (
               <p className="rounded-[8px] border border-dashed border-[var(--border)] bg-[var(--app-bg)] py-12 text-center text-[13px] text-[var(--text-secondary)]">
-                Upload an invoice file or load the sample invoice to review extracted fields.
+                Upload an invoice file to review extracted fields.
               </p>
             ) : (
               <div>

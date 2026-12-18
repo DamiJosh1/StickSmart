@@ -1,19 +1,35 @@
 import React, { useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import {
-  Check,
-  Eye,
-  EyeOff,
-  PackageCheck,
-  Scale,
-  Store,
-} from 'lucide-react';
+import { Check, Eye, EyeOff } from 'lucide-react';
 import { AuthLayout } from '../../layouts/AuthLayout';
 import { Input } from '../../components/Input';
 import { Button } from '../../components/Button';
 import { IconButton } from '../../components/IconButton';
 import { authService } from '../../services/authService';
 import { ROUTES } from '../../routes/routes';
+
+function GoogleLogoSvg() {
+  return (
+    <svg viewBox="0 0 24 24" className="h-4 w-4 shrink-0" aria-hidden="true">
+      <path
+        fill="#4285F4"
+        d="M23.52 12.27c0-.85-.08-1.68-.22-2.48H12v4.69h6.46a5.52 5.52 0 0 1-2.4 3.62v3.01h3.88c2.27-2.09 3.58-5.17 3.58-8.84z"
+      />
+      <path
+        fill="#34A853"
+        d="M12 24c3.24 0 5.95-1.07 7.94-2.91l-3.88-3.01c-1.08.72-2.45 1.15-4.06 1.15-3.12 0-5.77-2.11-6.71-4.95H1.28v3.1A11.99 11.99 0 0 0 12 24z"
+      />
+      <path
+        fill="#FBBC05"
+        d="M5.29 14.28A7.2 7.2 0 0 1 4.91 12c0-.79.14-1.56.38-2.28V6.62H1.28A11.99 11.99 0 0 0 0 12c0 1.94.46 3.77 1.28 5.38l4.01-3.1z"
+      />
+      <path
+        fill="#EA4335"
+        d="M12 4.77c1.76 0 3.34.61 4.58 1.8l3.44-3.44C17.95 1.19 15.24 0 12 0A11.99 11.99 0 0 0 1.28 6.62l4.01 3.1C6.23 6.88 8.88 4.77 12 4.77z"
+      />
+    </svg>
+  );
+}
 
 export function RegisterPage() {
   const navigate = useNavigate();
@@ -71,91 +87,27 @@ export function RegisterPage() {
     }
   };
 
-  const asidePanel = (
-    <>
-      <div>
-        <p className="text-[11px] leading-[16px] font-semibold tracking-[0.06em] uppercase text-[var(--accent)]">
-          New Business Setup
-        </p>
-        <h2 className="mt-2 text-[20px] leading-[28px] font-semibold tracking-[-0.01em] text-[var(--text-primary)]">
-          Set up your shop in minutes
-        </h2>
-        <p className="mt-2 text-[13px] leading-[20px] text-[var(--text-secondary)]">
-          Your new workspace starts completely clean with zero sample products or fake numbers. Add
-          your business and first store branch after creating your account.
-        </p>
-
-        <ul className="mt-6 flex flex-col gap-3.5">
-          <li className="flex items-start gap-3 rounded-[10px] border border-[var(--border)] bg-[var(--surface)] p-3.5">
-            <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-[8px] bg-[var(--accent-pale)] text-[var(--accent)]">
-              <Store className="h-4 w-4" aria-hidden="true" />
-            </span>
-            <div>
-              <p className="text-[13px] font-semibold text-[var(--text-primary)]">
-                Tailored to your shop workflow
-              </p>
-              <p className="mt-0.5 text-[12px] leading-[18px] text-[var(--text-secondary)]">
-                Choose simple shop, growing business, or advanced multi-branch retail operations.
-              </p>
-            </div>
-          </li>
-
-          <li className="flex items-start gap-3 rounded-[10px] border border-[var(--border)] bg-[var(--surface)] p-3.5">
-            <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-[8px] bg-[var(--surface-muted)] text-[var(--text-primary)]">
-              <Scale className="h-4 w-4" aria-hidden="true" />
-            </span>
-            <div>
-              <p className="text-[13px] font-semibold text-[var(--text-primary)]">
-                Explicit pack &amp; unit rules
-              </p>
-              <p className="mt-0.5 text-[12px] leading-[18px] text-[var(--text-secondary)]">
-                Receive cartons and sell singles cleanly—Sticksmartix never guesses pack sizes.
-              </p>
-            </div>
-          </li>
-
-          <li className="flex items-start gap-3 rounded-[10px] border border-[var(--border)] bg-[var(--surface)] p-3.5">
-            <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-[8px] bg-[var(--surface-muted)] text-[var(--text-primary)]">
-              <PackageCheck className="h-4 w-4" aria-hidden="true" />
-            </span>
-            <div>
-              <p className="text-[13px] font-semibold text-[var(--text-primary)]">
-                Clean-start integrity
-              </p>
-              <p className="mt-0.5 text-[12px] leading-[18px] text-[var(--text-secondary)]">
-                Verified figures only—no prefilled stock counts or simulated transactions.
-              </p>
-            </div>
-          </li>
-        </ul>
-      </div>
-
-      <div className="mt-6 rounded-[8px] border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2.5 text-[12px] leading-[18px] text-[var(--text-secondary)]">
-        Next step after creating your account: verify email and set up your first business.
-      </div>
-    </>
-  );
-
   return (
     <AuthLayout
-      heading="Create your Sticksmartix account"
-      helperCopy="Create an account to set up your business workspace or accept a staff invitation."
-      asideContent={asidePanel}
+      heading="Create Sticksmartix Account"
+      helperCopy="Start with a clean 7-day free trial — no card required and zero fake numbers."
+      asideHeading="Start Tracking Real Stock Right Away"
+      asideTagline="Set up your shop in minutes with explicit pack & unit rules, guided deliveries, and a transparent counter ledger."
     >
       {/* Segmented mode switch */}
       <nav
         aria-label="Account access mode"
-        className="mb-6 grid grid-cols-2 rounded-[8px] border border-[var(--border)] bg-[var(--surface-muted)] p-1"
+        className="mb-5 grid grid-cols-2 rounded-[10px] border border-[var(--border)] bg-[var(--surface-muted)] p-1"
       >
         <Link
           to={loginHref}
-          className="flex min-h-[36px] items-center justify-center rounded-[6px] text-[13px] font-medium text-[var(--text-secondary)] transition-colors hover:text-[var(--text-primary)]"
+          className="flex min-h-[36px] items-center justify-center rounded-[7px] text-[13px] font-medium text-[var(--text-secondary)] transition-colors hover:text-[var(--text-primary)]"
         >
           Sign in
         </Link>
         <span
           aria-current="page"
-          className="flex min-h-[36px] items-center justify-center rounded-[6px] bg-[var(--surface)] text-[13px] font-semibold text-[var(--text-primary)]"
+          className="flex min-h-[36px] items-center justify-center rounded-[7px] bg-[var(--surface)] text-[13px] font-semibold text-[var(--text-primary)] shadow-[0_1px_2px_rgba(23,33,47,0.06)]"
         >
           Create account
         </span>
@@ -171,25 +123,7 @@ export function RegisterPage() {
           </div>
         )}
 
-        <Button
-          type="button"
-          variant="secondary"
-          loading={googleLoading}
-          onClick={handleGoogleSignUp}
-          className="min-h-[44px] w-full"
-        >
-          Continue with Google
-        </Button>
-
-        <div className="relative flex items-center py-0.5">
-          <div className="flex-grow border-t border-[var(--border-subtle)]" />
-          <span className="mx-3 shrink text-[11px] font-medium tracking-[0.04em] uppercase text-[var(--text-tertiary)]">
-            or register with email
-          </span>
-          <div className="flex-grow border-t border-[var(--border-subtle)]" />
-        </div>
-
-        <form onSubmit={handleSubmit} noValidate className="flex flex-col gap-4">
+        <form onSubmit={handleSubmit} noValidate className="flex flex-col gap-3.5">
           <Input
             label="Full name"
             value={name}
@@ -241,39 +175,63 @@ export function RegisterPage() {
               }
             />
 
-            <ul className="mt-2.5 flex flex-wrap gap-x-4 gap-y-1 text-[12px]">
+            <ul className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[12px]">
               <li
                 className={`inline-flex items-center gap-1.5 ${
-                  hasMinLength ? 'text-[var(--success)] font-medium' : 'text-[var(--text-tertiary)]'
+                  hasMinLength ? 'font-medium text-[var(--success)]' : 'text-[var(--text-tertiary)]'
                 }`}
               >
                 <Check className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>At least 8 characters</span>
+                <span>8+ characters</span>
               </li>
               <li
                 className={`inline-flex items-center gap-1.5 ${
                   hasLetterAndNumber
-                    ? 'text-[var(--success)] font-medium'
+                    ? 'font-medium text-[var(--success)]'
                     : 'text-[var(--text-tertiary)]'
                 }`}
               >
                 <Check className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Letters &amp; numbers recommended</span>
+                <span>Letters &amp; numbers</span>
               </li>
             </ul>
           </div>
 
-          <Button type="submit" variant="primary" loading={loading} className="mt-1 min-h-[44px] w-full">
-            Continue to business setup
+          <Button
+            type="submit"
+            variant="primary"
+            loading={loading}
+            className="mt-1 min-h-[44px] w-full rounded-[10px]"
+          >
+            Sign up &amp; start 7-day trial
           </Button>
-
-          <p className="text-center text-[12px] leading-[18px] text-[var(--text-tertiary)]">
-            Already managing a shop?{' '}
-            <Link to={loginHref} className="font-medium text-[var(--accent)] hover:underline">
-              Sign in instead
-            </Link>
-          </p>
         </form>
+
+        <div className="relative flex items-center py-0.5">
+          <div className="flex-grow border-t border-[var(--border-subtle)]" />
+          <span className="mx-3 shrink text-[11px] font-medium tracking-[0.04em] uppercase text-[var(--text-tertiary)]">
+            or continue with
+          </span>
+          <div className="flex-grow border-t border-[var(--border-subtle)]" />
+        </div>
+
+        <Button
+          type="button"
+          variant="secondary"
+          loading={googleLoading}
+          leftIcon={<GoogleLogoSvg />}
+          onClick={handleGoogleSignUp}
+          className="min-h-[44px] w-full rounded-[10px]"
+        >
+          Google
+        </Button>
+
+        <p className="text-center text-[12px] text-[var(--text-secondary)]">
+          Already have an account?{' '}
+          <Link to={loginHref} className="font-semibold text-[var(--text-primary)] hover:underline">
+            Sign in &gt;
+          </Link>
+        </p>
       </div>
     </AuthLayout>
   );

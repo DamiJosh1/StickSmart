@@ -40,7 +40,8 @@ export const ROUTES = {
   TEAM: '/team',
   TEAM_INVITE: '/team/invite',
   SETTINGS: '/settings',
-  GUIDES: '/guides',
+  BILLING: '/billing',
+  ADMIN: '/admin',
 } as const;
 
 export function buildInventoryDetailRoute(productId: string): string {
@@ -82,6 +83,7 @@ export interface NavItemConfig {
     | 'MessageSquareText'
     | 'BarChart3'
     | 'Building2'
+    | 'CreditCard'
     | 'Users'
     | 'Settings';
   allowedRoles: UserRole[];
@@ -185,6 +187,14 @@ export const SIDEBAR_NAV_ITEMS: NavItemConfig[] = [
     allowedRoles: ['Owner', 'Manager'],
   },
   {
+    id: 'billing',
+    label: 'Billing & Plan',
+    path: ROUTES.BILLING,
+    group: 'admin',
+    iconName: 'CreditCard',
+    allowedRoles: ['Owner'],
+  },
+  {
     id: 'settings',
     label: 'Settings',
     path: ROUTES.SETTINGS,
@@ -214,8 +224,8 @@ export const ROUTE_TITLES: Record<string, string> = {
   [ROUTES.STOCKTAKE_NEW]: 'New stocktake',
   [ROUTES.RECONCILIATION]: 'Cash & daily reconciliation',
   [ROUTES.CLOSEOUT]: 'End-of-day closeout',
-  [ROUTES.AI_SHELF_REVIEW]: 'AI shelf photo review',
-  [ROUTES.AI_INVOICE_SCAN]: 'AI invoice scanning',
+  [ROUTES.AI_SHELF_REVIEW]: 'Sticksmartix shelf photo review',
+  [ROUTES.AI_INVOICE_SCAN]: 'Sticksmartix invoice scanning',
   [ROUTES.ASSISTANT]: 'Sticksmartix assistant',
   [ROUTES.REPORTS]: 'Reports',
   [ROUTES.SUPPLIERS]: 'Suppliers',
@@ -223,6 +233,7 @@ export const ROUTE_TITLES: Record<string, string> = {
   [ROUTES.TEAM]: 'Team and access',
   [ROUTES.TEAM_INVITE]: 'Invite team member',
   [ROUTES.SETTINGS]: 'Settings',
-  [ROUTES.GUIDES]: 'Video guides & brand kit',
+  [ROUTES.BILLING]: 'Billing & Subscription',
+  [ROUTES.ADMIN]: 'Platform Super Admin',
   [ROUTES.ACCEPT_INVITE]: 'Accept invitation',
 };

@@ -25,6 +25,7 @@ export interface UserProfileDoc {
   status: UserAccountStatus;
   emailVerified: boolean;
   activeMerchantId?: string | null;
+  trialUsedMerchantId?: string | null;
   onboarding: {
     state: OnboardingState;
     draft?: UserOnboardingDraft;

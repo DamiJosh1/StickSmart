@@ -1,4 +1,6 @@
+import { billingService } from './billingService';
 import { computeQuantityState, getStoreState, setStoreState, simulateDelay } from './dataStore';
+import { persistWorkspaceDoc, persistWorkspaceDocs, type WorkspaceWriteOp } from './workspaceFirestoreService';
 import type {
   EntryType,
   PaymentMethod,
@@ -90,8 +92,9 @@ export const salesService = {
   },
 
   async createSale(input: CreateSaleInput): Promise<Sale> {
-    await simulateDelay(220);
+    await simulateDelay(140);
     const state = getStoreState();
+    billingService.assertWritable(input.merchantId, 'record a sale');
     const key =
       input.idempotencyKey || `sale_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
 
@@ -259,6 +262,25 @@ export const salesService = {
         : [...prev.processedIdempotencyKeys, key],
     }));
 
+    const ops: WorkspaceWriteOp[] = [
+      {
+        collectionName: 'app_sales',
+        docId: newSale.id,
+        data: newSale as unknown as Record<string, unknown>,
+      },
+      ...Array.from(productUpdates.values()).map((prod) => ({
+        collectionName: 'app_products' as const,
+        docId: prod.id,
+        data: prod as unknown as Record<string, unknown>,
+      })),
+      ...movementsToAdd.map((mov) => ({
+        collectionName: 'app_movements' as const,
+        docId: mov.id,
+        data: mov as unknown as Record<string, unknown>,
+      })),
+    ];
+    await persistWorkspaceDocs(input.merchantId, ops);
+
     return newSale;
   },
 
@@ -267,10 +289,11 @@ export const salesService = {
     reason: string,
     restoreStock: boolean
   ): Promise<Sale> {
-    await simulateDelay(200);
+    await simulateDelay(140);
     const state = getStoreState();
     const target = state.sales.find((s) => s.id === saleId);
     if (!target) throw new Error('Sale could not be found.');
+    billingService.assertWritable(target.merchantId, 'cancel a sale');
     if (target.recordStatus === 'Cancelled' || target.recordStatus === 'Reversed') {
       throw new Error('This sale has already been cancelled.');
     }
@@ -346,6 +369,24 @@ export const salesService = {
       movements: [...reversalMovements, ...prev.movements],
     }));
 
+    await persistWorkspaceDocs(target.merchantId, [
+      {
+        collectionName: 'app_sales',
+        docId: cancelled.id,
+        data: cancelled as unknown as Record<string, unknown>,
+      },
+      ...Array.from(productUpdates.values()).map((prod) => ({
+        collectionName: 'app_products' as const,
+        docId: prod.id,
+        data: prod as unknown as Record<string, unknown>,
+      })),
+      ...reversalMovements.map((mov) => ({
+        collectionName: 'app_movements' as const,
+        docId: mov.id,
+        data: mov as unknown as Record<string, unknown>,
+      })),
+    ]);
+
     return cancelled;
   },
 
@@ -357,8 +398,9 @@ export const salesService = {
     periodCovered: PeriodCovered;
     notes?: string;
   }): Promise<UnallocatedSaleRecord> {
-    await simulateDelay(180);
+    await simulateDelay(140);
     const state = getStoreState();
+    billingService.assertWritable(input.merchantId, 'record turnover');
     const now = new Date().toISOString();
     const isOffline = state.connectionStatus === 'Offline';
 
@@ -383,6 +425,12 @@ export const salesService = {
       ...prev,
       unallocatedSales: [record, ...prev.unallocatedSales],
     }));
+    await persistWorkspaceDoc(
+      input.merchantId,
+      'app_unallocated_sales',
+      record.id,
+      record as unknown as Record<string, unknown>
+    );
     return record;
   },
 
@@ -394,12 +442,25 @@ export const salesService = {
       ...saleInput,
       entryType: 'Late entry',
     });
+    let updatedRecord: UnallocatedSaleRecord | undefined;
     setStoreState((prev) => ({
       ...prev,
-      unallocatedSales: prev.unallocatedSales.map((u) =>
-        u.id === unallocatedId ? { ...u, allocatedToSaleId: newSale.id } : u
-      ),
+      unallocatedSales: prev.unallocatedSales.map((u) => {
+        if (u.id === unallocatedId) {
+          updatedRecord = { ...u, allocatedToSaleId: newSale.id };
+          return updatedRecord;
+        }
+        return u;
+      }),
     }));
+    if (updatedRecord) {
+      await persistWorkspaceDoc(
+        saleInput.merchantId,
+        'app_unallocated_sales',
+        updatedRecord.id,
+        updatedRecord as unknown as Record<string, unknown>
+      );
+    }
     return newSale;
   },
 };

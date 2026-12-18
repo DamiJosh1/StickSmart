@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { ArrowRight, Send, WifiOff } from 'lucide-react';
 import { PageHeader } from '../../components/PageHeader';
 import { Card } from '../../components/Card';
@@ -7,6 +7,7 @@ import { Button } from '../../components/Button';
 import { Badge } from '../../components/Badge';
 import { useAppStore } from '../../hooks/useAppStore';
 import { assistantService } from '../../services/assistantService';
+import { ROUTES } from '../../routes/routes';
 import { formatDateTime } from '../../utils/formatters';
 import type { AssistantMessage } from '../../types';
 
@@ -20,7 +21,9 @@ const SUGGESTED_PROMPTS = [
 
 export function AssistantPage() {
   const navigate = useNavigate();
-  const { activeMerchant, products, sales, connectionStatus } = useAppStore();
+  const { activeMerchant, products, sales, connectionStatus, entitlement, isReadOnly, isDemoMode } =
+    useAppStore();
+  const aiBlocked = !isDemoMode && (isReadOnly || entitlement.aiLimitReached);
 
   const merchantProducts = useMemo(
     () => products.filter((p) => p.merchantId === activeMerchant.id),
@@ -35,7 +38,7 @@ export function AssistantPage() {
     {
       id: 'welcome',
       sender: 'assistant',
-      text: `Ask questions about ${activeMerchant.name}'s recorded inventory, daily profit, cash collected, recent sales, or reorder needs. Answers cite available records only; proposed inventory actions open a confirmation screen first.`,
+      text: `Ask any question about ${activeMerchant.name}'s inventory, profit, sales, and expenses—or any general business or retail question. Internal platform details and sensitive secrets are strictly protected.`,
       timestamp: new Date().toISOString(),
       citations: [
         `${merchantProducts.length} product(s) tracked`,
@@ -45,10 +48,11 @@ export function AssistantPage() {
   ]);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
 
   const sendPrompt = async (promptText: string) => {
     const trimmed = promptText.trim();
-    if (!trimmed || loading || connectionStatus === 'Offline') return;
+    if (!trimmed || loading || connectionStatus === 'Offline' || aiBlocked) return;
 
     const userMsg: AssistantMessage = {
       id: `user_${Date.now()}`,
@@ -56,6 +60,7 @@ export function AssistantPage() {
       text: trimmed,
       timestamp: new Date().toISOString(),
     };
+    setError('');
     setMessages((prev) => [...prev, userMsg]);
     setInput('');
     setLoading(true);
@@ -63,6 +68,8 @@ export function AssistantPage() {
     try {
       const reply = await assistantService.askAssistant(activeMerchant.id, trimmed);
       setMessages((prev) => [...prev, reply]);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to process assistant request.');
     } finally {
       setLoading(false);
     }
@@ -76,7 +83,7 @@ export function AssistantPage() {
     <div>
       <PageHeader
         title="Sticksmartix assistant"
-        subtitle="Query your business records in plain language. Inventory changes always require your confirmation."
+        subtitle="Ask questions about your business records or general retail topics. Inventory updates always require your confirmation."
       />
 
       {connectionStatus === 'Offline' && (
@@ -89,6 +96,31 @@ export function AssistantPage() {
             Cloud assistant queries are unavailable while offline. Inventory, sales, and stocktake
             screens remain usable.
           </span>
+        </div>
+      )}
+
+      {aiBlocked && (
+        <div
+          role="alert"
+          className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-[8px] border border-[var(--warning)]/40 bg-[var(--warning-bg)] px-4 py-3 text-[13px] text-[var(--warning)]"
+        >
+          <span>
+            {isReadOnly
+              ? 'Read-only mode active. Sticksmartix assistant requests are blocked until subscription is restored.'
+              : `Monthly Sticksmartix scan allowance (${entitlement.limits.aiScansPerMonth}) reached on ${entitlement.planName}.`}
+          </span>
+          <Link to={ROUTES.BILLING} className="font-semibold underline">
+            Upgrade plan
+          </Link>
+        </div>
+      )}
+
+      {error && (
+        <div
+          role="alert"
+          className="mb-4 rounded-[8px] border border-[var(--danger)]/30 bg-[var(--danger-bg)] px-4 py-3 text-[13px] text-[var(--danger)]"
+        >
+          {error}
         </div>
       )}
 
@@ -105,7 +137,7 @@ export function AssistantPage() {
                   <button
                     key={prompt}
                     type="button"
-                    disabled={connectionStatus === 'Offline' || loading}
+                    disabled={connectionStatus === 'Offline' || loading || aiBlocked}
                     onClick={() => sendPrompt(prompt)}
                     className="rounded-[8px] border border-[var(--border)] bg-[var(--app-bg)] px-2.5 py-1 text-[12px] font-medium text-[var(--text-primary)] hover:border-[var(--accent)] hover:bg-[var(--accent-pale)] disabled:opacity-50 cursor-pointer"
                   >
@@ -177,7 +209,7 @@ export function AssistantPage() {
                 </div>
               ))}
               {loading && (
-                <p className="text-[13px] text-[var(--text-secondary)]">Checking business records...</p>
+                <p className="text-[13px] text-[var(--text-secondary)]">Thinking with Sticksmartix...</p>
               )}
             </div>
 
@@ -190,21 +222,21 @@ export function AssistantPage() {
             >
               <div className="flex-1">
                 <label htmlFor="assistant-query" className="sr-only">
-                  Ask a question about your business records
+                  Ask Sticksmartix any question
                 </label>
                 <input
                   id="assistant-query"
                   value={input}
-                  disabled={connectionStatus === 'Offline' || loading}
+                  disabled={connectionStatus === 'Offline' || loading || aiBlocked}
                   onChange={(e) => setInput(e.target.value)}
-                  placeholder="Ask about low stock, weekly sales, or reorder priorities"
+                  placeholder="Ask about your sales, stock, profit, or any general question"
                   className="min-h-[44px] w-full rounded-[8px] border border-[var(--border)] bg-[var(--app-bg)] px-3.5 text-[14px] text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] disabled:opacity-50"
                 />
               </div>
               <Button
                 type="submit"
                 variant="primary"
-                disabled={!input.trim() || connectionStatus === 'Offline' || loading}
+                disabled={!input.trim() || connectionStatus === 'Offline' || loading || aiBlocked}
                 leftIcon={<Send className="h-4 w-4" />}
               >
                 Ask
@@ -217,10 +249,10 @@ export function AssistantPage() {
         <div className="hidden min-[1200px]:block min-[1200px]:col-span-4">
           <Card>
             <h2 className="text-[14px] font-semibold text-[var(--text-primary)]">
-              Records available to assistant
+              Workspace context
             </h2>
             <p className="mt-1 text-[12px] text-[var(--text-secondary)]">
-              Prototype mode answers from current {activeMerchant.name} records.
+              Scoped strictly to {activeMerchant.name}&apos;s live business records.
             </p>
 
             <dl className="mt-4 divide-y divide-[var(--border-subtle)] text-[13px]">
@@ -243,6 +275,12 @@ export function AssistantPage() {
               <div className="flex justify-between py-2.5">
                 <dt className="text-[var(--text-secondary)]">Recorded sales</dt>
                 <dd className="font-medium tabular-nums">{merchantSales.length}</dd>
+              </div>
+              <div className="flex justify-between py-2.5">
+                <dt className="text-[var(--text-secondary)]">Sticksmartix quota left</dt>
+                <dd className="font-medium tabular-nums">
+                  {entitlement.aiScansRemaining} / {entitlement.limits.aiScansPerMonth}
+                </dd>
               </div>
             </dl>
           </Card>

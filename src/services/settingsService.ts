@@ -19,7 +19,9 @@ import {
   type StoreDoc,
 } from '../shared';
 import { authService } from './authService';
+import { billingService } from './billingService';
 import { getStoreState, setStoreState, simulateDelay } from './dataStore';
+import { persistWorkspaceDoc, persistWorkspaceDocs, type AppOperationalCollection, type WorkspaceWriteOp } from './workspaceFirestoreService';
 import type { Merchant, MerchantPreferences, TransactionSyncState } from '../types';
 
 export const settingsService = {
@@ -56,6 +58,7 @@ export const settingsService = {
 
     const fbUser = auth.currentUser;
     if (!fbUser) throw new AppDomainError('UNAUTHENTICATED', 'Authentication required.');
+    billingService.assertWritable(merchantId, 'update business profile');
 
     const currentUiMerchant = state.merchants.find((m) => m.id === merchantId);
     if (!currentUiMerchant) throw new AppDomainError('NOT_FOUND', 'Business workspace not found.');
@@ -166,6 +169,7 @@ export const settingsService = {
     if (!fbUser || !fbUser.emailVerified) {
       throw new AppDomainError('EMAIL_NOT_VERIFIED', 'Verified sign-in is required.');
     }
+    billingService.assertWithinQuota(payload.merchantId, 'stores');
 
     const actorMem = state.memberships.find(
       (m) => m.merchantId === payload.merchantId && m.uid === fbUser.uid
@@ -296,6 +300,7 @@ export const settingsService = {
 
     const fbUser = auth.currentUser;
     if (!fbUser) throw new AppDomainError('UNAUTHENTICATED', 'Authentication required.');
+    billingService.assertWritable(payload.merchantId, 'update store details');
     const actorMem = state.memberships.find(
       (m) => m.merchantId === payload.merchantId && m.uid === fbUser.uid
     );
@@ -364,6 +369,7 @@ export const settingsService = {
 
     const fbUser = auth.currentUser;
     if (!fbUser) throw new AppDomainError('UNAUTHENTICATED', 'Authentication required.');
+    billingService.assertWritable(input.merchantId, 'archive branch store');
     const actorMem = state.memberships.find((m) => m.merchantId === merchantId && m.uid === fbUser.uid);
 
     try {
@@ -416,6 +422,9 @@ export const settingsService = {
     partialPrefs: Partial<MerchantPreferences>
   ): Promise<Merchant> {
     await simulateDelay(150);
+    if (!getStoreState().isDemoMode) {
+      billingService.assertWritable(merchantId, 'update business preferences');
+    }
     let updatedMerchant: Merchant | undefined;
     setStoreState((prev) => ({
       ...prev,
@@ -432,6 +441,14 @@ export const settingsService = {
       }),
     }));
     if (!updatedMerchant) throw new Error('Business settings not found.');
+    if (!getStoreState().isDemoMode) {
+      await persistWorkspaceDoc(merchantId, 'app_preferences', 'default', {
+        id: 'default',
+        merchantId,
+        preferences: updatedMerchant.preferences,
+        updatedAt: new Date().toISOString(),
+      });
+    }
     return updatedMerchant;
   },
 
@@ -601,18 +618,59 @@ export const settingsService = {
         };
       });
 
+    const nextSales = processCollection(state.sales);
+    const nextUnallocated = processCollection(state.unallocatedSales);
+    const nextCustomerPayments = processCollection(state.customerPayments);
+    const nextPurchases = processCollection(state.purchases);
+    const nextExpenses = processCollection(state.expenses);
+    const nextRefunds = processCollection(state.refunds);
+    const nextLosses = processCollection(state.stockLosses);
+
     setStoreState((prev) => ({
       ...prev,
       connectionStatus: 'Online',
       processedIdempotencyKeys: Array.from(processedSet),
-      sales: processCollection(prev.sales),
-      unallocatedSales: processCollection(prev.unallocatedSales),
-      customerPayments: processCollection(prev.customerPayments),
-      purchases: processCollection(prev.purchases),
-      expenses: processCollection(prev.expenses),
-      refunds: processCollection(prev.refunds),
-      stockLosses: processCollection(prev.stockLosses),
+      sales: nextSales,
+      unallocatedSales: nextUnallocated,
+      customerPayments: nextCustomerPayments,
+      purchases: nextPurchases,
+      expenses: nextExpenses,
+      refunds: nextRefunds,
+      stockLosses: nextLosses,
     }));
+
+    if (!state.isDemoMode && state.activeMerchantId && newlySyncedCount > 0) {
+      const mId = state.activeMerchantId;
+      const writes: WorkspaceWriteOp[] = [];
+      const addChanged = <T extends { id: string; merchantId: string }>(
+        col: AppOperationalCollection,
+        prevList: { id: string; syncState: TransactionSyncState }[],
+        nextList: T[]
+      ) => {
+        const prevPendingIds = new Set(
+          prevList.filter((i) => i.syncState !== 'Synced').map((i) => i.id)
+        );
+        for (const item of nextList) {
+          if (item.merchantId === mId && prevPendingIds.has(item.id)) {
+            writes.push({
+              collectionName: col,
+              docId: item.id,
+              data: item as unknown as Record<string, unknown>,
+            });
+          }
+        }
+      };
+      addChanged('app_sales', state.sales, nextSales);
+      addChanged('app_unallocated_sales', state.unallocatedSales, nextUnallocated);
+      addChanged('app_customer_payments', state.customerPayments, nextCustomerPayments);
+      addChanged('app_purchases', state.purchases, nextPurchases);
+      addChanged('app_expenses', state.expenses, nextExpenses);
+      addChanged('app_refunds', state.refunds, nextRefunds);
+      addChanged('app_stock_losses', state.stockLosses, nextLosses);
+      if (writes.length > 0) {
+        await persistWorkspaceDocs(mId, writes);
+      }
+    }
 
     return { syncedCount: newlySyncedCount, failedCount: 0 };
   },

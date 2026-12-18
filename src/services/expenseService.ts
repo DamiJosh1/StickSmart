@@ -1,6 +1,8 @@
 import type { EntryType, Expense, ExpenseCategory, PaymentMethod } from '../types';
 import { toBusinessDate } from '../utils/money';
+import { billingService } from './billingService';
 import { getStoreState, setStoreState, simulateDelay } from './dataStore';
+import { persistWorkspaceDoc, persistWorkspaceDocs } from './workspaceFirestoreService';
 
 const STOCK_PURCHASE_KEYWORDS = [
   'buying stock',
@@ -58,8 +60,9 @@ export const expenseService = {
   },
 
   async createExpense(input: CreateExpenseInput): Promise<Expense> {
-    await simulateDelay(180);
+    await simulateDelay(140);
     const state = getStoreState();
+    billingService.assertWritable(input.merchantId, 'record an operating expense');
     const merchant = state.merchants.find((m) => m.id === input.merchantId);
     const tz = merchant?.timezone || 'Africa/Lagos';
 
@@ -115,6 +118,13 @@ export const expenseService = {
         : [...prev.processedIdempotencyKeys, key],
     }));
 
+    await persistWorkspaceDoc(
+      input.merchantId,
+      'app_expenses',
+      newExpense.id,
+      newExpense as unknown as Record<string, unknown>
+    );
+
     return newExpense;
   },
 
@@ -128,10 +138,11 @@ export const expenseService = {
       reason: string;
     }
   ): Promise<Expense> {
-    await simulateDelay(200);
+    await simulateDelay(140);
     const state = getStoreState();
     const orig = state.expenses.find((e) => e.id === expenseId);
     if (!orig) throw new Error('Expense record not found.');
+    billingService.assertWritable(orig.merchantId, 'reverse an expense');
     if (orig.recordStatus === 'Reversed') {
       throw new Error('This expense has already been reversed.');
     }
@@ -183,16 +194,33 @@ export const expenseService = {
       amendedAfterClose: isClosedDay || undefined,
     };
 
+    const reversedOrig: Expense = { ...orig, recordStatus: 'Reversed' };
     setStoreState((prev) => ({
       ...prev,
       expenses: [
         replacementRow,
         reversalRow,
-        ...prev.expenses.map((e) =>
-          e.id === orig.id ? { ...e, recordStatus: 'Reversed' as const } : e
-        ),
+        ...prev.expenses.map((e) => (e.id === orig.id ? reversedOrig : e)),
       ],
     }));
+
+    await persistWorkspaceDocs(orig.merchantId, [
+      {
+        collectionName: 'app_expenses',
+        docId: reversedOrig.id,
+        data: reversedOrig as unknown as Record<string, unknown>,
+      },
+      {
+        collectionName: 'app_expenses',
+        docId: reversalRow.id,
+        data: reversalRow as unknown as Record<string, unknown>,
+      },
+      {
+        collectionName: 'app_expenses',
+        docId: replacementRow.id,
+        data: replacementRow as unknown as Record<string, unknown>,
+      },
+    ]);
 
     return replacementRow;
   },

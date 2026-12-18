@@ -1,4 +1,9 @@
 import { useSyncExternalStore } from 'react';
+import {
+  computeUsageSnapshot,
+  getEvaluatedEntitlementForState,
+  resolveEffectiveSubscription,
+} from '../services/billingService';
 import { getStoreState, subscribeStore } from '../services/dataStore';
 import { hasEffectivePermission, type PermissionKey } from '../shared';
 
@@ -19,6 +24,15 @@ export function useAppStore() {
       )
     : undefined;
 
+  const effectiveSubscription = resolveEffectiveSubscription(snapshot);
+  const usageSnapshot = activeMerchant
+    ? computeUsageSnapshot(snapshot, activeMerchant.id)
+    : { storeCount: 0, staffCount: 0, productCount: 0, aiScansUsedThisMonth: 0 };
+  const entitlement = getEvaluatedEntitlementForState(
+    snapshot,
+    activeMerchant?.id || snapshot.activeMerchantId
+  );
+
   const can = (permission: PermissionKey): boolean => {
     if (snapshot.isDemoMode && snapshot.user?.role === 'Owner') return true;
     return hasEffectivePermission(
@@ -35,6 +49,10 @@ export function useAppStore() {
     merchantStores,
     activeStore,
     activeMembership,
+    effectiveSubscription,
+    usageSnapshot,
+    entitlement,
+    isReadOnly: !snapshot.isDemoMode && Boolean(activeMerchant) && entitlement.isReadOnly,
     can,
   };
 }

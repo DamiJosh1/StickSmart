@@ -1,8 +1,10 @@
 import { ROUTES, buildInventoryDetailRoute, buildPurchaseDetailRoute } from '../routes/routes';
 import type { AppNotification } from '../types';
 import { toBusinessDate } from '../utils/money';
+import { getEvaluatedEntitlementForState } from './billingService';
 import type { AppStateSnapshot } from './dataStore';
 import { getStoreState, setStoreState, simulateDelay } from './dataStore';
+import { persistWorkspaceDoc, persistWorkspaceDocs, type WorkspaceWriteOp } from './workspaceFirestoreService';
 
 export function getComputedNotifications(
   state: AppStateSnapshot,
@@ -147,6 +149,85 @@ export function getComputedNotifications(
     });
   }
 
+  // 7. Billing, trial countdown, grace period, and read-only notifications
+  const ent = getEvaluatedEntitlementForState(state, merchantId);
+  const trialDaysLeft = ent.trialDaysRemaining ?? 0;
+  if (ent.state === 'trialing' && ent.trialDaysRemaining !== null && trialDaysLeft <= 3) {
+    const id = `live_trial_expiring_${merchantId}`;
+    generated.push({
+      id,
+      merchantId,
+      type: 'billing_alert',
+      title:
+        trialDaysLeft <= 1
+          ? 'Free trial ends within 24 hours'
+          : `Free trial ends in ${trialDaysLeft} day(s)`,
+      context:
+        'Choose Starter, Growth, or Business on the Billing page to keep creating records when your 7-day trial finishes.',
+      timestamp: nowIso,
+      read: storedById.get(id)?.read ?? false,
+      priority: 'high',
+      actionLabel: 'View packages',
+      actionRoute: ROUTES.BILLING,
+    });
+  } else if (ent.state === 'grace_period' || ent.state === 'past_due') {
+    const id = `live_grace_${merchantId}`;
+    generated.push({
+      id,
+      merchantId,
+      type: 'billing_alert',
+      title: 'Renewal payment needed — grace period active',
+      context:
+        ent.reasonMessage || 'Retry payment on Billing before your grace period expires.',
+      timestamp: nowIso,
+      read: storedById.get(id)?.read ?? false,
+      priority: 'high',
+      actionLabel: 'Retry payment',
+      actionRoute: ROUTES.BILLING,
+    });
+  } else if (ent.isReadOnly) {
+    const id = `live_readonly_${merchantId}`;
+    generated.push({
+      id,
+      merchantId,
+      type: 'billing_alert',
+      title:
+        ent.state === 'suspended'
+          ? 'Account suspended — read-only access'
+          : 'Trial or subscription expired — read-only mode',
+      context:
+        ent.reasonMessage ||
+        'All existing records remain preserved and CSV reports can be exported anytime. Subscribe to restore write access.',
+      timestamp: nowIso,
+      read: storedById.get(id)?.read ?? false,
+      priority: 'high',
+      actionLabel: ent.state === 'suspended' ? 'View status' : 'Upgrade now',
+      actionRoute: ROUTES.BILLING,
+    });
+  }
+
+  for (const bNotif of state.billingNotifications) {
+    if (bNotif.merchantId !== merchantId) continue;
+    const id = `bnotif_${bNotif.notifId}`;
+    generated.push({
+      id,
+      merchantId,
+      type: 'billing_alert',
+      title: bNotif.title,
+      context: bNotif.message,
+      timestamp: bNotif.createdAt || nowIso,
+      read: storedById.get(id)?.read ?? false,
+      priority:
+        bNotif.type === 'payment_failed' ||
+        bNotif.type === 'trial_expired' ||
+        bNotif.type === 'admin_override'
+          ? 'high'
+          : 'normal',
+      actionLabel: 'Open Billing',
+      actionRoute: ROUTES.BILLING,
+    });
+  }
+
   // Merge non-live stored notifications (like team_invitation)
   const liveIds = new Set(generated.map((g) => g.id));
   const extraStored = state.notifications.filter(
@@ -154,6 +235,7 @@ export function getComputedNotifications(
       n.merchantId === merchantId &&
       !liveIds.has(n.id) &&
       !n.id.startsWith('live_') &&
+      !n.id.startsWith('bnotif_') &&
       n.type === 'team_invitation'
   );
 
@@ -172,41 +254,63 @@ export const notificationService = {
 
   async markAsRead(notificationId: string): Promise<void> {
     await simulateDelay(60);
-    setStoreState((prev) => {
-      const exists = prev.notifications.some((n) => n.id === notificationId);
-      if (exists) {
-        return {
-          ...prev,
-          notifications: prev.notifications.map((n) =>
-            n.id === notificationId ? { ...n, read: true } : n
-          ),
-        };
-      }
-      const computed = getComputedNotifications(prev, prev.activeMerchantId).find(
+    let updatedDoc: AppNotification | undefined;
+    const prevState = getStoreState();
+    const existing = prevState.notifications.find((n) => n.id === notificationId);
+    if (existing) {
+      updatedDoc = { ...existing, read: true };
+    } else {
+      const computed = getComputedNotifications(prevState, prevState.activeMerchantId).find(
         (n) => n.id === notificationId
       );
-      if (!computed) return prev;
-      return {
-        ...prev,
-        notifications: [...prev.notifications, { ...computed, read: true }],
-      };
-    });
+      if (computed) {
+        updatedDoc = { ...computed, read: true };
+      }
+    }
+    if (!updatedDoc) return;
+
+    setStoreState((prev) => ({
+      ...prev,
+      notifications: prev.notifications.some((n) => n.id === notificationId)
+        ? prev.notifications.map((n) => (n.id === notificationId ? updatedDoc! : n))
+        : [...prev.notifications, updatedDoc!],
+    }));
+
+    if (!prevState.isDemoMode) {
+      await persistWorkspaceDoc(
+        updatedDoc.merchantId,
+        'app_notifications',
+        updatedDoc.id,
+        updatedDoc as unknown as Record<string, unknown>
+      );
+    }
   },
 
   async markAllAsRead(merchantId: string): Promise<void> {
     await simulateDelay(80);
-    setStoreState((prev) => {
-      const allLive = getComputedNotifications(prev, merchantId);
-      const map = new Map(prev.notifications.map((n) => [n.id, n]));
-      for (const item of allLive) {
-        map.set(item.id, { ...item, read: true });
-      }
-      return {
-        ...prev,
-        notifications: Array.from(map.values()).map((n) =>
-          n.merchantId === merchantId ? { ...n, read: true } : n
-        ),
-      };
-    });
+    const prevState = getStoreState();
+    const allLive = getComputedNotifications(prevState, merchantId);
+    const map = new Map(prevState.notifications.map((n) => [n.id, n]));
+    for (const item of allLive) {
+      map.set(item.id, { ...item, read: true });
+    }
+    const nextList = Array.from(map.values()).map((n) =>
+      n.merchantId === merchantId ? { ...n, read: true } : n
+    );
+    setStoreState((prev) => ({
+      ...prev,
+      notifications: nextList,
+    }));
+
+    if (!prevState.isDemoMode) {
+      const writes: WorkspaceWriteOp[] = nextList
+        .filter((n) => n.merchantId === merchantId)
+        .map((n) => ({
+          collectionName: 'app_notifications',
+          docId: n.id,
+          data: n as unknown as Record<string, unknown>,
+        }));
+      await persistWorkspaceDocs(merchantId, writes);
+    }
   },
 };

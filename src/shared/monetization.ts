@@ -1,0 +1,805 @@
+import { z } from 'zod';
+
+export const APPROVED_BOOTSTRAP_SUPER_ADMIN_EMAIL = 'sticksmartix@gmail.com';
+
+export type BillingCurrency = 'NGN' | 'USD';
+export type BillingInterval = 'monthly' | 'annual';
+
+export type SubscriptionState =
+  | 'trialing'
+  | 'active'
+  | 'past_due'
+  | 'grace_period'
+  | 'cancelled'
+  | 'expired'
+  | 'suspended'
+  | 'incomplete';
+
+export type PlatformAdminRole =
+  | 'platform_super_admin'
+  | 'billing_admin'
+  | 'support_admin'
+  | 'readonly_analyst';
+
+export type PlatformAdminPermission =
+  | 'overview.view'
+  | 'merchants.view'
+  | 'merchants.suspend'
+  | 'trials.manage'
+  | 'plans.manage'
+  | 'subscriptions.view'
+  | 'subscriptions.manage'
+  | 'payments.view'
+  | 'refunds.manage'
+  | 'usage.view'
+  | 'admins.manage'
+  | 'notifications.manage'
+  | 'audit.view'
+  | 'settings.manage';
+
+export const PLATFORM_ROLE_PERMISSIONS: Record<PlatformAdminRole, readonly PlatformAdminPermission[]> = {
+  platform_super_admin: [
+    'overview.view',
+    'merchants.view',
+    'merchants.suspend',
+    'trials.manage',
+    'plans.manage',
+    'subscriptions.view',
+    'subscriptions.manage',
+    'payments.view',
+    'refunds.manage',
+    'usage.view',
+    'admins.manage',
+    'notifications.manage',
+    'audit.view',
+    'settings.manage',
+  ],
+  billing_admin: [
+    'overview.view',
+    'merchants.view',
+    'trials.manage',
+    'plans.manage',
+    'subscriptions.view',
+    'subscriptions.manage',
+    'payments.view',
+    'refunds.manage',
+    'usage.view',
+    'notifications.manage',
+    'audit.view',
+  ],
+  support_admin: [
+    'overview.view',
+    'merchants.view',
+    'merchants.suspend',
+    'trials.manage',
+    'subscriptions.view',
+    'usage.view',
+    'audit.view',
+  ],
+  readonly_analyst: [
+    'overview.view',
+    'merchants.view',
+    'subscriptions.view',
+    'payments.view',
+    'usage.view',
+    'audit.view',
+  ],
+};
+
+export function hasPlatformPermission(
+  role: PlatformAdminRole | undefined,
+  perm: PlatformAdminPermission
+): boolean {
+  if (!role) return false;
+  return PLATFORM_ROLE_PERMISSIONS[role]?.includes(perm) ?? false;
+}
+
+export interface PlanLimits {
+  maxStores: number;
+  maxStaff: number;
+  maxProducts: number;
+  aiScansPerMonth: number;
+}
+
+export interface PlanFeatures {
+  reportsExport: boolean;
+  aiAssistant: boolean;
+  multiStore: boolean;
+  auditHistory: boolean;
+}
+
+export interface PlanDoc {
+  planId: string;
+  name: string;
+  description: string;
+  ngnMonthlyMinor: number; // kobo (e.g. 450000 = ₦4,500)
+  ngnAnnualMinor: number; // kobo (10 * monthly = ₦45,000)
+  usdMonthlyMinor: number; // cents (e.g. 500 = $5.00)
+  usdAnnualMinor: number; // cents (10 * monthly = $50.00)
+  limits: PlanLimits;
+  features: PlanFeatures;
+  sortOrder: number;
+  status: 'draft' | 'active' | 'archived';
+  version: number;
+  effectiveAt: string;
+  updatedAt: string;
+  updatedByUid?: string;
+}
+
+const DEFAULT_PLAN_TIMESTAMP = '2026-12-01T00:00:00.000Z';
+
+export const DEFAULT_PLANS: PlanDoc[] = [
+  {
+    planId: 'starter',
+    name: 'Starter',
+    description: 'Essential stock, daily sales, and profit calculator for a single shop.',
+    ngnMonthlyMinor: 450000, // ₦4,500
+    ngnAnnualMinor: 4500000, // ₦45,000 (10x monthly)
+    usdMonthlyMinor: 500, // $5
+    usdAnnualMinor: 5000, // $50 (10x monthly)
+    limits: {
+      maxStores: 1,
+      maxStaff: 2,
+      maxProducts: 500,
+      aiScansPerMonth: 20,
+    },
+    features: {
+      reportsExport: true,
+      aiAssistant: true,
+      multiStore: false,
+      auditHistory: true,
+    },
+    sortOrder: 1,
+    status: 'active',
+    version: 1,
+    effectiveAt: DEFAULT_PLAN_TIMESTAMP,
+    updatedAt: DEFAULT_PLAN_TIMESTAMP,
+  },
+  {
+    planId: 'growth',
+    name: 'Growth',
+    description: 'Multi-store stock tracking, team permissions, and higher Sticksmartix scan capacity.',
+    ngnMonthlyMinor: 990000, // ₦9,900
+    ngnAnnualMinor: 9900000, // ₦99,000 (10x monthly)
+    usdMonthlyMinor: 1200, // $12
+    usdAnnualMinor: 12000, // $120 (10x monthly)
+    limits: {
+      maxStores: 3,
+      maxStaff: 8,
+      maxProducts: 3000,
+      aiScansPerMonth: 100,
+    },
+    features: {
+      reportsExport: true,
+      aiAssistant: true,
+      multiStore: true,
+      auditHistory: true,
+    },
+    sortOrder: 2,
+    status: 'active',
+    version: 1,
+    effectiveAt: DEFAULT_PLAN_TIMESTAMP,
+    updatedAt: DEFAULT_PLAN_TIMESTAMP,
+  },
+  {
+    planId: 'business',
+    name: 'Business',
+    description: 'High-volume retail & wholesale operations across up to 10 stores.',
+    ngnMonthlyMinor: 1990000, // ₦19,900
+    ngnAnnualMinor: 19900000, // ₦199,000 (10x monthly)
+    usdMonthlyMinor: 2500, // $25
+    usdAnnualMinor: 25000, // $250 (10x monthly)
+    limits: {
+      maxStores: 10,
+      maxStaff: 25,
+      maxProducts: 10000,
+      aiScansPerMonth: 300,
+    },
+    features: {
+      reportsExport: true,
+      aiAssistant: true,
+      multiStore: true,
+      auditHistory: true,
+    },
+    sortOrder: 3,
+    status: 'active',
+    version: 1,
+    effectiveAt: DEFAULT_PLAN_TIMESTAMP,
+    updatedAt: DEFAULT_PLAN_TIMESTAMP,
+  },
+];
+
+export interface NotificationTriggerConfig {
+  trialStarted: boolean;
+  trialExpiryReminderDays: number[]; // e.g. [3, 1]
+  paymentSucceeded: boolean;
+  paymentFailed: boolean;
+  subscriptionRenewed: boolean;
+  subscriptionCancelled: boolean;
+  planOrLimitChanged: boolean;
+  adminOverrideNotice: boolean;
+}
+
+export interface PlatformSettingDoc {
+  settingId: string; // 'global'
+  trialDays: number;
+  gracePeriodDays: number;
+  requireCardForTrial: boolean;
+  trialExpiryBehavior: 'read_only';
+  paystackTestModeOnly: boolean;
+  usdInternationalPaymentsEnabled: boolean;
+  supportEmail: string;
+  supportPhone: string;
+  supportHours: string;
+  refundPolicySummary: string;
+  cancellationPolicySummary: string;
+  notificationTriggers: NotificationTriggerConfig;
+  updatedAt: string;
+  updatedByUid?: string;
+}
+
+export const DEFAULT_PLATFORM_SETTINGS: PlatformSettingDoc = {
+  settingId: 'global',
+  trialDays: 7,
+  gracePeriodDays: 3,
+  requireCardForTrial: false,
+  trialExpiryBehavior: 'read_only',
+  paystackTestModeOnly: true,
+  usdInternationalPaymentsEnabled: false,
+  supportEmail: APPROVED_BOOTSTRAP_SUPER_ADMIN_EMAIL,
+  supportPhone: '',
+  supportHours: 'Mon - Sat, 8:00 AM - 6:00 PM WAT',
+  refundPolicySummary:
+    'Refunds for duplicate or failed-activation charges are reviewed and initiated by StickSmart Billing Admins via Paystack.',
+  cancellationPolicySummary:
+    'Cancellations take effect at the end of the current paid billing cycle. Merchant data remains readable and exportable.',
+  notificationTriggers: {
+    trialStarted: true,
+    trialExpiryReminderDays: [3, 1],
+    paymentSucceeded: true,
+    paymentFailed: true,
+    subscriptionRenewed: true,
+    subscriptionCancelled: true,
+    planOrLimitChanged: true,
+    adminOverrideNotice: true,
+  },
+  updatedAt: DEFAULT_PLAN_TIMESTAMP,
+};
+
+export interface MerchantSubscriptionDoc {
+  merchantId: string;
+  planId: string;
+  planVersion: number;
+  planNameSnapshot?: string;
+  state: SubscriptionState;
+  preferredCurrency: BillingCurrency;
+  preferredInterval: BillingInterval;
+  provider: 'none' | 'paystack' | 'admin_comp';
+  trialStartedAt?: string;
+  trialExpiresAt?: string;
+  trialExtendedByDays?: number;
+  currentPeriodStart?: string;
+  currentPeriodEnd?: string;
+  graceStartedAt?: string;
+  graceEndsAt?: string;
+  cancelAtPeriodEnd: boolean;
+  cancelledAt?: string;
+  suspendedAt?: string;
+  suspensionReason?: string;
+  pendingPaymentReference?: string;
+  lastPaymentReference?: string;
+  lastPaymentAmountMinor?: number;
+  lastPaymentCurrency?: BillingCurrency;
+  lastVerifiedAt?: string;
+  manualOverride?: boolean;
+  manualOverrideReason?: string;
+  comped?: boolean;
+  discountNote?: string;
+  lockedLimits?: PlanLimits;
+  aiUsageMonth: string; // YYYY-MM
+  aiScansUsedThisMonth: number;
+  supportNotes?: string;
+  createdByUid?: string;
+  createdAt: string;
+  updatedAt: string;
+  updatedByUid?: string;
+}
+
+export interface PaymentTransactionDoc {
+  txId: string;
+  reference: string;
+  provider: 'paystack';
+  providerReference?: string;
+  merchantId: string;
+  merchantName?: string;
+  planId: string;
+  planVersion: number;
+  interval: BillingInterval;
+  requestedCurrency: BillingCurrency;
+  expectedAmountMinor: number;
+  actualCurrency?: BillingCurrency | string;
+  actualAmountMinor?: number;
+  status: 'pending' | 'success' | 'failed' | 'abandoned' | 'refunded' | 'mismatch';
+  purpose: 'subscription_new' | 'subscription_renewal' | 'plan_change';
+  channel?: string;
+  customerEmail?: string;
+  authorizationUrl?: string;
+  gatewayResponse?: string;
+  mode: 'test' | 'live';
+  refundReference?: string;
+  refundAmountMinor?: number;
+  refundReason?: string;
+  refundedAt?: string;
+  initiatedByUid: string;
+  verifiedAt?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface WebhookEventDoc {
+  eventId: string;
+  provider: 'paystack';
+  eventType: string;
+  reference?: string;
+  merchantId?: string;
+  verifiedSignature: boolean;
+  processingStatus: 'received' | 'processed' | 'ignored' | 'failed' | 'duplicate';
+  summary?: string;
+  receivedAt: string;
+  processedAt?: string;
+}
+
+export interface SubscriptionInvoiceDoc {
+  invoiceId: string;
+  invoiceNumber: string;
+  merchantId: string;
+  merchantName?: string;
+  paymentReference: string;
+  planId: string;
+  planName: string;
+  interval: BillingInterval;
+  currency: BillingCurrency;
+  subtotalMinor: number;
+  taxMinor: number;
+  totalMinor: number;
+  status: 'paid' | 'void' | 'refunded';
+  periodStart: string;
+  periodEnd: string;
+  issuedAt: string;
+}
+
+export interface PlatformAdminDoc {
+  uid: string;
+  email: string;
+  displayName: string;
+  role: PlatformAdminRole;
+  status: 'active' | 'suspended';
+  isBootstrapOwner?: boolean;
+  createdAt: string;
+  updatedAt: string;
+  updatedByUid: string;
+}
+
+export interface PlatformAuditLogDoc {
+  logId: string;
+  actorUid: string;
+  actorEmail: string;
+  actorRole: PlatformAdminRole;
+  action: string;
+  targetType:
+    | 'merchant'
+    | 'subscription'
+    | 'plan'
+    | 'payment'
+    | 'platform_admin'
+    | 'platform_settings'
+    | 'notification';
+  targetId: string;
+  merchantId?: string;
+  reason?: string;
+  before?: Record<string, unknown>;
+  after?: Record<string, unknown>;
+  source: 'admin_console' | 'server' | 'webhook';
+  createdAt: string;
+}
+
+export interface BillingNotificationDoc {
+  notifId: string;
+  merchantId: string;
+  type:
+    | 'trial_started'
+    | 'trial_expiring'
+    | 'trial_expired'
+    | 'payment_succeeded'
+    | 'payment_failed'
+    | 'subscription_renewed'
+    | 'subscription_cancelled'
+    | 'plan_changed'
+    | 'admin_override';
+  channel: 'in_app' | 'email_queued';
+  title: string;
+  message: string;
+  deliveryStatus: 'sent' | 'queued' | 'skipped' | 'failed';
+  dedupeKey: string;
+  createdAt: string;
+}
+
+export interface UsageSnapshot {
+  storeCount: number;
+  staffCount: number;
+  productCount: number;
+  aiScansUsedThisMonth: number;
+}
+
+export interface EvaluatedEntitlement {
+  state: SubscriptionState;
+  planId: string;
+  planName: string;
+  limits: PlanLimits;
+  isTrialing: boolean;
+  isPaidActive: boolean;
+  isInGracePeriod: boolean;
+  isSuspended: boolean;
+  isExpired: boolean;
+  isReadOnly: boolean;
+  canWrite: boolean;
+  canExport: boolean;
+  canUseAi: boolean;
+  trialDaysRemaining: number | null;
+  graceDaysRemaining: number | null;
+  periodDaysRemaining: number | null;
+  storeLimitReached: boolean;
+  staffLimitReached: boolean;
+  productLimitReached: boolean;
+  aiLimitReached: boolean;
+  aiScansRemaining: number;
+  reasonCode?:
+    | 'SUBSCRIPTION_REQUIRED'
+    | 'SUBSCRIPTION_EXPIRED_READ_ONLY'
+    | 'MERCHANT_SUSPENDED'
+    | 'PAYMENT_PAST_DUE';
+  reasonMessage?: string;
+}
+
+// -----------------------------------------------------------------------
+// Pure Deterministic Pricing & Entitlement Functions
+// -----------------------------------------------------------------------
+
+export function getPlanPriceMinor(
+  plan: Pick<PlanDoc, 'ngnMonthlyMinor' | 'ngnAnnualMinor' | 'usdMonthlyMinor' | 'usdAnnualMinor'>,
+  currency: BillingCurrency,
+  interval: BillingInterval
+): number {
+  if (currency === 'USD') {
+    return interval === 'annual' ? plan.usdAnnualMinor : plan.usdMonthlyMinor;
+  }
+  return interval === 'annual' ? plan.ngnAnnualMinor : plan.ngnMonthlyMinor;
+}
+
+export function formatMinorCurrency(minor: number, currency: BillingCurrency | string): string {
+  const major = (Number.isFinite(minor) ? minor : 0) / 100;
+  if (currency === 'USD') {
+    return `$${major.toLocaleString('en-US', {
+      minimumFractionDigits: major % 1 === 0 ? 0 : 2,
+      maximumFractionDigits: 2,
+    })}`;
+  }
+  return `₦${major.toLocaleString('en-NG', {
+    minimumFractionDigits: major % 1 === 0 ? 0 : 2,
+    maximumFractionDigits: 2,
+  })}`;
+}
+
+export function getCurrentUsageMonth(nowMs = Date.now()): string {
+  return new Date(nowMs).toISOString().slice(0, 7);
+}
+
+export function computeDaysRemaining(targetIso: string | undefined, nowMs: number): number | null {
+  if (!targetIso) return null;
+  const targetMs = Date.parse(targetIso);
+  if (Number.isNaN(targetMs)) return null;
+  const diff = targetMs - nowMs;
+  if (diff <= 0) return 0;
+  return Math.ceil(diff / (24 * 60 * 60 * 1000));
+}
+
+export function evaluateSubscriptionEntitlement(
+  subscription: MerchantSubscriptionDoc | null | undefined,
+  plans: readonly PlanDoc[],
+  platformSettings: PlatformSettingDoc,
+  usage: UsageSnapshot,
+  merchantStatus: 'active' | 'suspended' | 'archived' = 'active',
+  nowMs = Date.now()
+): EvaluatedEntitlement {
+  const starterPlan = plans.find((p) => p.planId === 'starter') ?? DEFAULT_PLANS[0];
+  const matchedPlan =
+    plans.find((p) => p.planId === subscription?.planId) ?? starterPlan;
+  const limits = subscription?.lockedLimits ?? matchedPlan.limits;
+
+  const usageMonth = getCurrentUsageMonth(nowMs);
+  const aiUsed =
+    subscription && subscription.aiUsageMonth === usageMonth
+      ? subscription.aiScansUsedThisMonth
+      : 0;
+  const aiScansRemaining = Math.max(0, limits.aiScansPerMonth - aiUsed);
+
+  if (merchantStatus === 'suspended' || subscription?.state === 'suspended') {
+    return {
+      state: 'suspended',
+      planId: matchedPlan.planId,
+      planName: subscription?.planNameSnapshot || matchedPlan.name,
+      limits,
+      isTrialing: false,
+      isPaidActive: false,
+      isInGracePeriod: false,
+      isSuspended: true,
+      isExpired: false,
+      isReadOnly: true,
+      canWrite: false,
+      canExport: true,
+      canUseAi: false,
+      trialDaysRemaining: null,
+      graceDaysRemaining: null,
+      periodDaysRemaining: null,
+      storeLimitReached: usage.storeCount >= limits.maxStores,
+      staffLimitReached: usage.staffCount >= limits.maxStaff,
+      productLimitReached: usage.productCount >= limits.maxProducts,
+      aiLimitReached: true,
+      aiScansRemaining: 0,
+      reasonCode: 'MERCHANT_SUSPENDED',
+      reasonMessage:
+        subscription?.suspensionReason ||
+        'This business account is currently suspended. Read and export access remains available while support reviews the account.',
+    };
+  }
+
+  // Legacy or freshly created subscription not yet recorded
+  if (!subscription) {
+    return {
+      state: 'trialing',
+      planId: starterPlan.planId,
+      planName: starterPlan.name,
+      limits: starterPlan.limits,
+      isTrialing: true,
+      isPaidActive: false,
+      isInGracePeriod: false,
+      isSuspended: false,
+      isExpired: false,
+      isReadOnly: false,
+      canWrite: true,
+      canExport: true,
+      canUseAi: aiUsed < starterPlan.limits.aiScansPerMonth,
+      trialDaysRemaining: platformSettings.trialDays,
+      graceDaysRemaining: null,
+      periodDaysRemaining: null,
+      storeLimitReached: usage.storeCount >= starterPlan.limits.maxStores,
+      staffLimitReached: usage.staffCount >= starterPlan.limits.maxStaff,
+      productLimitReached: usage.productCount >= starterPlan.limits.maxProducts,
+      aiLimitReached: aiUsed >= starterPlan.limits.aiScansPerMonth,
+      aiScansRemaining: Math.max(0, starterPlan.limits.aiScansPerMonth - aiUsed),
+    };
+  }
+
+  let effectiveState: SubscriptionState = subscription.state;
+  const trialEndMs = subscription.trialExpiresAt ? Date.parse(subscription.trialExpiresAt) : NaN;
+  const periodEndMs = subscription.currentPeriodEnd
+    ? Date.parse(subscription.currentPeriodEnd)
+    : NaN;
+  const graceEndMs = subscription.graceEndsAt ? Date.parse(subscription.graceEndsAt) : NaN;
+
+  if (effectiveState === 'trialing' && !Number.isNaN(trialEndMs) && trialEndMs <= nowMs) {
+    effectiveState = 'expired';
+  }
+  if (
+    effectiveState === 'active' &&
+    !subscription.manualOverride &&
+    !Number.isNaN(periodEndMs) &&
+    periodEndMs <= nowMs
+  ) {
+    if (!Number.isNaN(graceEndMs) && graceEndMs > nowMs) {
+      effectiveState = 'grace_period';
+    } else {
+      effectiveState = subscription.cancelAtPeriodEnd ? 'cancelled' : 'expired';
+    }
+  }
+  if (
+    (effectiveState === 'grace_period' || effectiveState === 'past_due') &&
+    !Number.isNaN(graceEndMs) &&
+    graceEndMs <= nowMs
+  ) {
+    effectiveState = 'expired';
+  }
+  if (effectiveState === 'cancelled' && !Number.isNaN(periodEndMs) && periodEndMs <= nowMs) {
+    effectiveState = 'expired';
+  }
+
+  const isTrialing = effectiveState === 'trialing';
+  const isPaidActive =
+    effectiveState === 'active' ||
+    (effectiveState === 'cancelled' && !Number.isNaN(periodEndMs) && periodEndMs > nowMs);
+  const isInGracePeriod = effectiveState === 'grace_period' || effectiveState === 'past_due';
+  const canWrite = isTrialing || isPaidActive || isInGracePeriod;
+  const isExpired = !canWrite;
+  const isReadOnly = !canWrite;
+
+  const reasonCode =
+    effectiveState === 'past_due' || effectiveState === 'grace_period'
+      ? 'PAYMENT_PAST_DUE'
+      : isReadOnly
+      ? subscription.state === 'incomplete'
+        ? 'SUBSCRIPTION_REQUIRED'
+        : 'SUBSCRIPTION_EXPIRED_READ_ONLY'
+      : undefined;
+
+  const reasonMessage =
+    effectiveState === 'grace_period' || effectiveState === 'past_due'
+      ? 'Your renewal payment is past due. Renew before the grace period ends to avoid read-only mode.'
+      : isReadOnly
+      ? 'Your 7-day free trial or subscription period has ended. Your business is in read-only mode — your records are preserved and CSV exports remain available. Renew or subscribe to continue recording sales, purchases, and expenses.'
+      : undefined;
+
+  return {
+    state: effectiveState,
+    planId: matchedPlan.planId,
+    planName: subscription.planNameSnapshot || matchedPlan.name,
+    limits,
+    isTrialing,
+    isPaidActive,
+    isInGracePeriod,
+    isSuspended: false,
+    isExpired,
+    isReadOnly,
+    canWrite,
+    canExport: true,
+    canUseAi: canWrite && matchedPlan.features.aiAssistant && aiUsed < limits.aiScansPerMonth,
+    trialDaysRemaining: isTrialing
+      ? computeDaysRemaining(subscription.trialExpiresAt, nowMs)
+      : null,
+    graceDaysRemaining: isInGracePeriod
+      ? computeDaysRemaining(subscription.graceEndsAt, nowMs)
+      : null,
+    periodDaysRemaining: isPaidActive
+      ? computeDaysRemaining(subscription.currentPeriodEnd, nowMs)
+      : null,
+    storeLimitReached: usage.storeCount >= limits.maxStores,
+    staffLimitReached: usage.staffCount >= limits.maxStaff,
+    productLimitReached: usage.productCount >= limits.maxProducts,
+    aiLimitReached: aiUsed >= limits.aiScansPerMonth,
+    aiScansRemaining,
+    reasonCode,
+    reasonMessage,
+  };
+}
+
+// -----------------------------------------------------------------------
+// Strict Zod Schemas for Checkout, Plans, Trials, Admin Actions
+// -----------------------------------------------------------------------
+
+export const PlanUpsertInputSchema = z
+  .object({
+    planId: z
+      .string()
+      .trim()
+      .min(2)
+      .max(64)
+      .regex(/^[a-z0-9_]+$/, 'Plan ID must use lowercase letters, numbers, or underscores.'),
+    name: z.string().trim().min(2).max(60),
+    description: z.string().trim().min(4).max(280),
+    ngnMonthlyMinor: z.number().int().min(0).max(500_000_000),
+    ngnAnnualMinor: z.number().int().min(0).max(5_000_000_000),
+    usdMonthlyMinor: z.number().int().min(0).max(50_000_000),
+    usdAnnualMinor: z.number().int().min(0).max(500_000_000),
+    limits: z
+      .object({
+        maxStores: z.number().int().min(1).max(500),
+        maxStaff: z.number().int().min(1).max(1000),
+        maxProducts: z.number().int().min(10).max(500_000),
+        aiScansPerMonth: z.number().int().min(0).max(100_000),
+      })
+      .strict(),
+    features: z
+      .object({
+        reportsExport: z.boolean(),
+        aiAssistant: z.boolean(),
+        multiStore: z.boolean(),
+        auditHistory: z.boolean(),
+      })
+      .strict(),
+    sortOrder: z.number().int().min(1).max(100),
+    status: z.enum(['draft', 'active', 'archived']),
+  })
+  .strict();
+
+export const CheckoutInitializeSchema = z
+  .object({
+    merchantId: z.string().trim().min(3).max(128),
+    planId: z.string().trim().min(2).max(64),
+    interval: z.enum(['monthly', 'annual']),
+    currency: z.enum(['NGN', 'USD']),
+    callbackUrl: z.string().trim().url().optional(),
+    purpose: z.enum(['subscription_new', 'subscription_renewal', 'plan_change']).optional(),
+  })
+  .strict();
+
+export const VerifyPaymentInputSchema = z
+  .object({
+    merchantId: z.string().trim().min(3).max(128),
+    reference: z.string().trim().min(4).max(160),
+  })
+  .strict();
+
+export const AdminTrialAdjustSchema = z
+  .object({
+    merchantId: z.string().trim().min(3).max(128),
+    action: z.enum(['extend', 'shorten', 'end_now']),
+    daysDelta: z.number().int().min(1).max(90).optional(),
+    reason: z.string().trim().min(5, 'Enter a clear audit reason (min 5 characters).').max(300),
+  })
+  .strict();
+
+export const AdminMerchantStatusSchema = z
+  .object({
+    merchantId: z.string().trim().min(3).max(128),
+    action: z.enum(['suspend', 'reactivate']),
+    reason: z.string().trim().min(5, 'Enter a clear audit reason (min 5 characters).').max(300),
+  })
+  .strict();
+
+export const AdminSubscriptionOverrideSchema = z
+  .object({
+    merchantId: z.string().trim().min(3).max(128),
+    planId: z.string().trim().min(2).max(64),
+    interval: z.enum(['monthly', 'annual']),
+    durationDays: z.number().int().min(1).max(730),
+    comped: z.boolean(),
+    discountNote: z.string().trim().max(200).optional(),
+    reason: z.string().trim().min(5, 'Enter a clear audit reason (min 5 characters).').max(300),
+  })
+  .strict();
+
+export const AdminRefundSchema = z
+  .object({
+    reference: z.string().trim().min(4).max(160),
+    merchantId: z.string().trim().min(3).max(128),
+    amountMinor: z.number().int().positive().optional(),
+    reason: z.string().trim().min(5, 'Enter a clear audit reason (min 5 characters).').max(300),
+    confirmationPhrase: z.string().trim().min(3).max(60),
+  })
+  .strict();
+
+export const PlatformAdminUpsertSchema = z
+  .object({
+    uid: z.string().trim().min(3).max(128),
+    email: z.string().trim().email().max(254),
+    displayName: z.string().trim().min(2).max(100),
+    role: z.enum(['platform_super_admin', 'billing_admin', 'support_admin', 'readonly_analyst']),
+    status: z.enum(['active', 'suspended']),
+  })
+  .strict();
+
+export const PlatformSettingsUpdateSchema = z
+  .object({
+    trialDays: z.number().int().min(1).max(60),
+    gracePeriodDays: z.number().int().min(0).max(30),
+    requireCardForTrial: z.boolean(),
+    paystackTestModeOnly: z.boolean(),
+    usdInternationalPaymentsEnabled: z.boolean(),
+    supportEmail: z.string().trim().email().max(254),
+    supportPhone: z.string().trim().max(40),
+    supportHours: z.string().trim().min(2).max(120),
+    refundPolicySummary: z.string().trim().min(10).max(600),
+    cancellationPolicySummary: z.string().trim().min(10).max(600),
+    notificationTriggers: z
+      .object({
+        trialStarted: z.boolean(),
+        trialExpiryReminderDays: z.array(z.number().int().min(1).max(30)).max(5),
+        paymentSucceeded: z.boolean(),
+        paymentFailed: z.boolean(),
+        subscriptionRenewed: z.boolean(),
+        subscriptionCancelled: z.boolean(),
+        planOrLimitChanged: z.boolean(),
+        adminOverrideNotice: z.boolean(),
+      })
+      .strict(),
+  })
+  .strict();

@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import {
   AlertTriangle,
   Camera,
@@ -31,7 +31,9 @@ const MAX_FILE_BYTES = 15 * 1024 * 1024;
 export function ShelfReviewPage() {
   const navigate = useNavigate();
   const { showToast } = useToast();
-  const { activeMerchant, products, connectionStatus } = useAppStore();
+  const { activeMerchant, products, connectionStatus, entitlement, isReadOnly, isDemoMode } =
+    useAppStore();
+  const aiBlocked = !isDemoMode && (isReadOnly || entitlement.aiLimitReached);
 
   const merchantProducts = useMemo(
     () => products.filter((p) => p.merchantId === activeMerchant.id),
@@ -217,11 +219,11 @@ export function ShelfReviewPage() {
   return (
     <div>
       <PageHeader
-        title="AI shelf photo & video review"
+        title="Sticksmartix shelf photo & video review"
         subtitle="Photos give an estimate, not an exact count. For an exact figure, do a physical count."
         breadcrumbs={[
           { label: 'Stocktake', to: ROUTES.STOCKTAKE },
-          { label: 'AI shelf review' },
+          { label: 'Sticksmartix shelf review' },
         ]}
       />
 
@@ -232,7 +234,7 @@ export function ShelfReviewPage() {
         >
           <WifiOff className="h-4 w-4 shrink-0" aria-hidden="true" />
           <span>
-            AI shelf image analysis requires an active connection and is unavailable offline. Use
+            Sticksmartix shelf image analysis requires an active connection and is unavailable offline. Use
             manual stocktake while offline.
           </span>
         </div>
@@ -250,8 +252,29 @@ export function ShelfReviewPage() {
             </p>
           </div>
         </div>
-        <Badge variant="neutral">Prototype sample results</Badge>
+        <div className="flex flex-wrap items-center gap-2">
+          <Badge variant="neutral">
+            Sticksmartix scans left: {entitlement.aiScansRemaining} / {entitlement.limits.aiScansPerMonth}
+          </Badge>
+          <Badge variant="neutral">Estimated Sticksmartix review</Badge>
+        </div>
       </div>
+
+      {aiBlocked && (
+        <div
+          role="alert"
+          className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-[8px] border border-[var(--warning)]/40 bg-[var(--warning-bg)] px-4 py-3 text-[13px] text-[var(--warning)]"
+        >
+          <span>
+            {isReadOnly
+              ? 'Read-only mode active. Sticksmartix shelf scans are blocked until subscription is restored.'
+              : `Monthly Sticksmartix scan allowance (${entitlement.limits.aiScansPerMonth}) reached on ${entitlement.planName}.`}
+          </span>
+          <Link to={ROUTES.BILLING} className="font-semibold underline">
+            Upgrade plan
+          </Link>
+        </div>
+      )}
 
       {error && (
         <div
@@ -329,15 +352,6 @@ export function ShelfReviewPage() {
                   onChange={(e) => handleFileChange(e, true)}
                 />
               </label>
-
-              <Button
-                variant="secondary"
-                size="sm"
-                disabled={connectionStatus === 'Offline' || analyzing}
-                onClick={() => runAnalysis('sample_shelf_bay_2.jpg', null, false)}
-              >
-                Load sample shelf photo
-              </Button>
             </div>
 
             {qualityWarning && pendingUpload && (
@@ -389,12 +403,12 @@ export function ShelfReviewPage() {
                       <Camera className="mb-2 h-6 w-6 text-[var(--text-tertiary)]" aria-hidden="true" />
                     )}
                     <p className="text-[13px] font-medium text-[var(--text-primary)]">
-                      {isVideo ? 'Shelf pan video queued' : 'Sample shelf image loaded'}
+                      {isVideo ? 'Shelf pan video queued' : 'Shelf image loaded'}
                     </p>
                     <p className="mt-1 text-[12px] text-[var(--text-secondary)]">
                       {isVideo
-                        ? 'Simulated keyframe extraction for slow pan'
-                        : 'Simulated front-row beverage & noodle bay'}
+                        ? 'Ready for slow-pan frame review'
+                        : 'Shelf capture queued for visual review'}
                     </p>
                   </div>
                 )}
@@ -445,11 +459,11 @@ export function ShelfReviewPage() {
 
             {analyzing ? (
               <p className="py-10 text-center text-[13px] text-[var(--text-secondary)]">
-                Reviewing shelf capture (prototype estimation)...
+                Reviewing shelf capture with Sticksmartix...
               </p>
             ) : !proposal ? (
               <p className="rounded-[8px] border border-dashed border-[var(--border)] bg-[var(--app-bg)] py-10 text-center text-[13px] text-[var(--text-secondary)]">
-                Upload a shelf photo or video, or load the sample photo to inspect suggested counts.
+                Upload a shelf photo or video to inspect suggested counts.
               </p>
             ) : (
               <div className="flex flex-col gap-3">
@@ -515,7 +529,7 @@ export function ShelfReviewPage() {
                           </p>
                           <div className="mt-1.5 grid grid-cols-2 gap-2 text-[var(--text-secondary)]">
                             <div className="rounded bg-[var(--app-bg)] p-2">
-                              <span className="font-medium text-[var(--text-primary)]">AI saw: </span>
+                              <span className="font-medium text-[var(--text-primary)]">Sticksmartix saw: </span>
                               {item.extractedLabel} ({item.suggestedQuantity ?? '?'} {item.unit})
                             </div>
                             <div className="rounded bg-[var(--app-bg)] p-2">

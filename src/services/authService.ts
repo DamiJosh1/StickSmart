@@ -44,9 +44,12 @@ import {
 } from '../firebase';
 import {
   AppDomainError,
+  APPROVED_BOOTSTRAP_SUPER_ADMIN_EMAIL,
   CreateBusinessInputSchema,
   createReferenceId,
+  DEFAULT_PLANS,
   getCurrencyMinorUnits,
+  getCurrentUsageMonth,
   mapSystemRoleToUiRole,
   normalizeEmail,
   normalizeText,
@@ -58,18 +61,22 @@ import {
   type MembershipDoc,
   type MerchantCategory,
   type MerchantDoc,
+  type PlatformAdminDoc,
   type StoreDoc,
   type UserOnboardingDraft,
   type UserProfileDoc,
 } from '../shared';
 import type { AuthUser, Merchant, OperatingMode, TeamMember } from '../types';
+import { billingService, clearBillingSubscriptions } from './billingService';
 import {
-  activateDemoSandboxSession,
   getStoreState,
   resetToCleanState,
   setStoreState,
-  simulateDelay,
 } from './dataStore';
+import {
+  clearWorkspaceOperationsSubscriptions,
+  subscribeWorkspaceOperations,
+} from './workspaceFirestoreService';
 
 let activeAuthUnsub: Unsubscribe | null = null;
 let userDocUnsub: Unsubscribe | null = null;
@@ -89,6 +96,7 @@ function clearWorkspaceSubscriptions(): void {
   invitesUnsub = null;
   auditLogsUnsub?.();
   auditLogsUnsub = null;
+  clearWorkspaceOperationsSubscriptions();
   activeObservedMerchantId = '';
 }
 
@@ -97,6 +105,7 @@ function clearAllFirestoreSubscriptions(): void {
   userDocUnsub = null;
   membershipsUnsub?.();
   membershipsUnsub = null;
+  clearBillingSubscriptions();
   clearWorkspaceSubscriptions();
 }
 
@@ -173,6 +182,7 @@ function mapMerchantDocToUi(m: MerchantDoc, stores: StoreDoc[]): Merchant {
     timezone: m.timezone,
     operatingMode: mapOperatingModeFromBackend(m.operatingMode),
     onboardingCompleted: m.onboardingComplete,
+    status: m.status,
     preferences: {
       lowStockDefaultThreshold: 10,
       preferredUnits: ['pieces', 'packs', 'cartons', 'bottles', 'kg'],
@@ -339,6 +349,10 @@ function subscribeMerchantWorkspaceResources(merchantId: string, uid: string): v
       }
     );
   }
+
+  // 5. Stage 1 Shop Operations Subcollections (app_*) + Billing Subscription
+  subscribeWorkspaceOperations(merchantId);
+  billingService.subscribeMerchantBilling(merchantId);
 }
 
 async function ensureUserProfileDoc(fbUser: User, explicitDisplayName?: string): Promise<void> {
@@ -394,27 +408,39 @@ export function initAuthListener(): () => void {
 
   void testConnection();
 
-  activeAuthUnsub = onAuthStateChanged(auth, async (fbUser) => {
-    clearAllFirestoreSubscriptions();
+  const authFailsafe =
+    typeof window !== 'undefined'
+      ? window.setTimeout(() => {
+          if (!getStoreState().authReady) {
+            setStoreState((prev) => ({ ...prev, authReady: true }));
+          }
+        }, 1800)
+      : null;
 
-    if (!fbUser) {
-      if (!getStoreState().isDemoMode) {
-        resetToCleanState(true);
-      } else {
-        setStoreState((prev) => ({ ...prev, authReady: true }));
+  activeAuthUnsub = onAuthStateChanged(
+    auth,
+    async (fbUser) => {
+      if (authFailsafe !== null) {
+        window.clearTimeout(authFailsafe);
       }
-      return;
-    }
+      clearAllFirestoreSubscriptions();
+
+      if (!fbUser) {
+        resetToCleanState(true);
+        return;
+      }
 
     // Authenticated real user exits any demo sandbox session cleanly
     const uid = fbUser.uid;
     const displayName = fbUser.displayName || fbUser.email?.split('@')[0] || 'Merchant';
     const email = normalizeEmail(fbUser.email || '');
+    const isBootstrapAdmin = email === APPROVED_BOOTSTRAP_SUPER_ADMIN_EMAIL;
 
     setStoreState((prev) => ({
       ...prev,
       authReady: true,
       isDemoMode: false,
+      ...(isBootstrapAdmin ? { isPlatformAdmin: true } : {}),
       user: {
         id: uid,
         name: displayName,
@@ -431,6 +457,8 @@ export function initAuthListener(): () => void {
     } catch {
       return;
     }
+
+    billingService.subscribeGlobalBillingConfig(uid, email);
 
     // Observe own user profile (PII-isolated)
     userDocUnsub = onSnapshot(
@@ -496,7 +524,7 @@ export function initAuthListener(): () => void {
                 createdAt: tsToIso(mRaw.createdAt),
                 updatedAt: tsToIso(mRaw.updatedAt),
               };
-              if (mDoc.status === 'active') {
+              if (mDoc.status !== 'archived') {
                 loadedMerchants.push(mapMerchantDocToUi(mDoc, getStoreState().stores));
               }
             }
@@ -539,6 +567,14 @@ export function initAuthListener(): () => void {
         handleFirestoreError(error, OperationType.LIST, 'memberships', auth);
       }
     );
+  },
+  () => {
+    if (authFailsafe !== null) {
+      window.clearTimeout(authFailsafe);
+    }
+    if (!getStoreState().authReady) {
+      resetToCleanState(true);
+    }
   });
 
   return activeAuthUnsub;
@@ -547,6 +583,49 @@ export function initAuthListener(): () => void {
 export async function getAuthIdToken(): Promise<string | null> {
   if (!auth.currentUser) return null;
   return auth.currentUser.getIdToken();
+}
+
+async function resolvePlatformAdminAccess(
+  uid: string,
+  email: string,
+  displayName: string
+): Promise<{ isPlatformAdmin: boolean; platformAdminProfile: PlatformAdminDoc | null }> {
+  const normalized = normalizeEmail(email);
+  const isBootstrapOwner = normalized === APPROVED_BOOTSTRAP_SUPER_ADMIN_EMAIL;
+  if (isBootstrapOwner) {
+    return {
+      isPlatformAdmin: true,
+      platformAdminProfile: {
+        uid,
+        email: normalized,
+        displayName: displayName || 'Sticksmartix Super Admin',
+        role: 'platform_super_admin',
+        status: 'active',
+        isBootstrapOwner: true,
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+        updatedByUid: uid,
+      },
+    };
+  }
+  try {
+    const snap = await getDoc(doc(db, 'platform_admins', uid));
+    if (snap.exists()) {
+      const raw = snap.data() as Record<string, unknown>;
+      const profile: PlatformAdminDoc = {
+        ...(raw as unknown as PlatformAdminDoc),
+        createdAt: tsToIso(raw.createdAt),
+        updatedAt: tsToIso(raw.updatedAt),
+      };
+      return {
+        isPlatformAdmin: profile.status === 'active',
+        platformAdminProfile: profile,
+      };
+    }
+  } catch {
+    // Ordinary merchants cannot read non-existent platform_admins docs
+  }
+  return { isPlatformAdmin: false, platformAdminProfile: null };
 }
 
 export const authService = {
@@ -559,16 +638,29 @@ export const authService = {
       const cred = await signInWithEmailAndPassword(auth, email.trim(), password);
       await ensureUserProfileDoc(cred.user);
       const displayName = cred.user.displayName || email.split('@')[0];
+      const normalizedEmail = normalizeEmail(cred.user.email || email);
+      const adminAccess = await resolvePlatformAdminAccess(
+        cred.user.uid,
+        normalizedEmail,
+        displayName
+      );
       const mapped: AuthUser = {
         id: cred.user.uid,
         name: displayName,
-        email: normalizeEmail(cred.user.email || email),
+        email: normalizedEmail,
         role: 'Owner',
         emailVerified: Boolean(cred.user.emailVerified),
         accountStatus: 'active',
-        avatarInitials: initialsFor(displayName, email),
+        avatarInitials: initialsFor(displayName, normalizedEmail),
       };
-      setStoreState((prev) => ({ ...prev, isDemoMode: false, authReady: true, user: mapped }));
+      setStoreState((prev) => ({
+        ...prev,
+        isDemoMode: false,
+        authReady: true,
+        user: mapped,
+        isPlatformAdmin: adminAccess.isPlatformAdmin,
+        platformAdminProfile: adminAccess.platformAdminProfile ?? prev.platformAdminProfile,
+      }));
       return mapped;
     } catch (error) {
       throw new Error(mapFirebaseAuthError(error, 'login'));
@@ -584,6 +676,7 @@ export const authService = {
       await ensureUserProfileDoc(cred.user);
       const displayName = cred.user.displayName || cred.user.email?.split('@')[0] || 'Merchant';
       const email = normalizeEmail(cred.user.email || '');
+      const adminAccess = await resolvePlatformAdminAccess(cred.user.uid, email, displayName);
       const mapped: AuthUser = {
         id: cred.user.uid,
         name: displayName,
@@ -593,7 +686,14 @@ export const authService = {
         accountStatus: 'active',
         avatarInitials: initialsFor(displayName, email),
       };
-      setStoreState((prev) => ({ ...prev, isDemoMode: false, authReady: true, user: mapped }));
+      setStoreState((prev) => ({
+        ...prev,
+        isDemoMode: false,
+        authReady: true,
+        user: mapped,
+        isPlatformAdmin: adminAccess.isPlatformAdmin,
+        platformAdminProfile: adminAccess.platformAdminProfile ?? prev.platformAdminProfile,
+      }));
       return mapped;
     } catch (error) {
       throw new Error(mapFirebaseAuthError(error, 'oauth'));
@@ -675,11 +775,6 @@ export const authService = {
       }
     }
     return verified;
-  },
-
-  async enterDemoSandbox(): Promise<void> {
-    await simulateDelay(140);
-    activateDemoSandboxSession();
   },
 
   async requestPasswordReset(email: string): Promise<void> {
@@ -963,11 +1058,77 @@ export const authService = {
           updatedByUid: uid,
         };
 
+        const alreadyUsedTrial = Boolean(state.userProfile?.trialUsedMerchantId);
+        const starterLimits =
+          state.plans.find((p) => p.planId === 'starter')?.limits ?? DEFAULT_PLANS[0].limits;
+        const preferredCurrency = payload.currency === 'USD' ? 'USD' : 'NGN';
+        const trialExpiryTs = Timestamp.fromMillis(Date.now() + 7 * 24 * 60 * 60 * 1000);
+        const usageMonth = getCurrentUsageMonth();
+
         tx.set(doc(db, 'merchants', merchantId), merchantDocData);
         tx.set(doc(db, `merchants/${merchantId}/stores`, storeId), storeDocData);
         tx.set(doc(db, 'memberships', membershipId), membershipDocData);
+        tx.set(
+          doc(db, 'merchant_subscriptions', merchantId),
+          alreadyUsedTrial
+            ? {
+                merchantId,
+                planId: 'starter',
+                planVersion: 1,
+                planNameSnapshot: 'Starter',
+                state: 'incomplete',
+                preferredCurrency,
+                preferredInterval: 'monthly',
+                provider: 'none',
+                cancelAtPeriodEnd: false,
+                lockedLimits: starterLimits,
+                aiUsageMonth: usageMonth,
+                aiScansUsedThisMonth: 0,
+                createdByUid: uid,
+                createdAt: serverTimestamp(),
+                updatedAt: serverTimestamp(),
+                updatedByUid: uid,
+              }
+            : {
+                merchantId,
+                planId: 'starter',
+                planVersion: 1,
+                planNameSnapshot: 'Starter',
+                state: 'trialing',
+                preferredCurrency,
+                preferredInterval: 'monthly',
+                provider: 'none',
+                trialStartedAt: serverTimestamp(),
+                trialExpiresAt: trialExpiryTs,
+                cancelAtPeriodEnd: false,
+                lockedLimits: starterLimits,
+                aiUsageMonth: usageMonth,
+                aiScansUsedThisMonth: 0,
+                createdByUid: uid,
+                createdAt: serverTimestamp(),
+                updatedAt: serverTimestamp(),
+                updatedByUid: uid,
+              }
+        );
+
+        const notifId = `bnot_trial_${merchantId}`;
+        tx.set(doc(db, 'billing_notifications', notifId), {
+          notifId,
+          merchantId,
+          type: 'trial_started',
+          channel: 'in_app',
+          title: alreadyUsedTrial ? 'Subscription required' : '7-day free trial started',
+          message: alreadyUsedTrial
+            ? 'Your account previously used its 7-day free trial on another workspace. Choose a package on Billing to unlock paid operations.'
+            : 'Your 7-day free trial of StickSmart is active with no card required.',
+          deliveryStatus: 'sent',
+          dedupeKey: `trial_start_${merchantId}`,
+          createdAt: serverTimestamp(),
+        });
+
         tx.update(doc(db, 'users', uid), {
           activeMerchantId: merchantId,
+          ...(alreadyUsedTrial ? {} : { trialUsedMerchantId: merchantId }),
           emailVerified: true,
           onboarding: {
             state: 'complete',
@@ -1052,6 +1213,26 @@ export const authService = {
       activeMerchantId: merchantId,
       activeStoreId:
         prev.stores.find((s) => s.merchantId === merchantId && s.status === 'active')?.storeId ?? '',
+      products: [],
+      sales: [],
+      unallocatedSales: [],
+      customerPayments: [],
+      purchases: [],
+      expenses: [],
+      refunds: [],
+      stockLosses: [],
+      supplierDiscrepancies: [],
+      supplierReturns: [],
+      movements: [],
+      stocktakes: [],
+      reconciliations: [],
+      closeouts: [],
+      dailySummaries: [],
+      suppliers: [],
+      notifications: [],
+      merchantSubscription: null,
+      serverSubscriptionOverlay: null,
+      billingNotifications: [],
       user:
         prev.user && activeMem
           ? {

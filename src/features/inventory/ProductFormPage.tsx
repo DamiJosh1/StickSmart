@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { AlertTriangle, Plus, Trash2 } from 'lucide-react';
 import { useToast } from '../../app/ToastContext';
 import { Button } from '../../components/Button';
@@ -19,7 +19,7 @@ export function ProductFormPage() {
   const isEditing = Boolean(productId);
   const navigate = useNavigate();
   const { showToast } = useToast();
-  const { activeMerchant, products } = useAppStore();
+  const { activeMerchant, products, usageSnapshot, entitlement, isReadOnly } = useAppStore();
 
   const existing = isEditing ? products.find((p) => p.id === productId) : undefined;
 
@@ -208,6 +208,22 @@ export function ProductFormPage() {
           { label: isEditing ? 'Edit product' : 'Add product' },
         ]}
       />
+
+      {(isReadOnly || (!isEditing && entitlement.productLimitReached)) && (
+        <div
+          role="alert"
+          className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-[8px] border border-[var(--warning)]/40 bg-[var(--warning-bg)] px-4 py-3 text-[13px] text-[var(--warning)]"
+        >
+          <span>
+            {isReadOnly
+              ? 'Read-only mode active. New product creation and edits are blocked until billing is restored.'
+              : `Product catalogue limit (${usageSnapshot.productCount}/${entitlement.limits.maxProducts}) reached on ${entitlement.planName}.`}
+          </span>
+          <Link to={ROUTES.BILLING} className="font-semibold underline">
+            Upgrade plan
+          </Link>
+        </div>
+      )}
 
       <Card>
         <form onSubmit={handleSubmit} noValidate>

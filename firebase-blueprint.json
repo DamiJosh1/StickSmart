@@ -12,6 +12,7 @@
         "status": { "type": "string", "enum": ["active", "deactivated", "pending_deletion"] },
         "emailVerified": { "type": "boolean" },
         "activeMerchantId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]*$", "maxLength": 128 },
+        "trialUsedMerchantId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]*$", "maxLength": 128 },
         "onboarding": { "type": "object" },
         "locale": { "type": "string", "maxLength": 16 },
         "timezone": { "type": "string", "maxLength": 64 },
@@ -777,6 +778,182 @@
         "detectedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["issueId", "merchantId", "issueType", "status", "detectedAt"]
+    },
+    "AppOperationalRecord": {
+      "title": "AppOperationalRecord",
+      "description": "Tenant-isolated shop operation record persisted under /merchants/{merchantId}/app_*.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "merchantId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 }
+      },
+      "required": ["id", "merchantId"]
+    },
+    "Plan": {
+      "title": "Plan",
+      "description": "Editable platform subscription package stored at /plans/{planId}.",
+      "type": "object",
+      "properties": {
+        "planId": { "type": "string", "pattern": "^[a-z0-9_]+$", "minLength": 2, "maxLength": 64 },
+        "name": { "type": "string", "minLength": 2, "maxLength": 60 },
+        "ngnMonthlyMinor": { "type": "integer" },
+        "ngnAnnualMinor": { "type": "integer" },
+        "usdMonthlyMinor": { "type": "integer" },
+        "usdAnnualMinor": { "type": "integer" },
+        "limits": { "type": "object" },
+        "features": { "type": "object" },
+        "sortOrder": { "type": "integer" },
+        "status": { "type": "string", "enum": ["draft", "active", "archived"] },
+        "version": { "type": "integer" },
+        "effectiveAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["planId", "name", "ngnMonthlyMinor", "ngnAnnualMinor", "usdMonthlyMinor", "usdAnnualMinor", "limits", "features", "sortOrder", "status", "version", "effectiveAt", "updatedAt"]
+    },
+    "PlatformSetting": {
+      "title": "PlatformSetting",
+      "description": "Global billing, trial, grace, support and notification trigger settings at /platform_settings/{settingId}.",
+      "type": "object",
+      "properties": {
+        "settingId": { "type": "string" },
+        "trialDays": { "type": "integer" },
+        "gracePeriodDays": { "type": "integer" },
+        "requireCardForTrial": { "type": "boolean" },
+        "paystackTestModeOnly": { "type": "boolean" },
+        "usdInternationalPaymentsEnabled": { "type": "boolean" },
+        "supportEmail": { "type": "string", "format": "email" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["settingId", "trialDays", "gracePeriodDays", "requireCardForTrial", "updatedAt"]
+    },
+    "PlatformAdmin": {
+      "title": "PlatformAdmin",
+      "description": "Explicit platform administrator allowlist and role assignment at /platform_admins/{uid}.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "email": { "type": "string", "format": "email", "maxLength": 254 },
+        "displayName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "role": { "type": "string", "enum": ["platform_super_admin", "billing_admin", "support_admin", "readonly_analyst"] },
+        "status": { "type": "string", "enum": ["active", "suspended"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "displayName", "role", "status", "createdAt", "updatedAt"]
+    },
+    "PlatformAuditLog": {
+      "title": "PlatformAuditLog",
+      "description": "Immutable platform admin action log at /platform_audit_logs/{logId}.",
+      "type": "object",
+      "properties": {
+        "logId": { "type": "string" },
+        "actorUid": { "type": "string" },
+        "actorEmail": { "type": "string" },
+        "actorRole": { "type": "string" },
+        "action": { "type": "string" },
+        "targetType": { "type": "string" },
+        "targetId": { "type": "string" },
+        "reason": { "type": "string" },
+        "source": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["logId", "actorUid", "actorEmail", "actorRole", "action", "targetType", "targetId", "source", "createdAt"]
+    },
+    "MerchantSubscription": {
+      "title": "MerchantSubscription",
+      "description": "Merchant trial and paid subscription record at /merchant_subscriptions/{merchantId}.",
+      "type": "object",
+      "properties": {
+        "merchantId": { "type": "string" },
+        "planId": { "type": "string" },
+        "planVersion": { "type": "integer" },
+        "state": { "type": "string", "enum": ["trialing", "active", "past_due", "grace_period", "cancelled", "expired", "suspended", "incomplete"] },
+        "preferredCurrency": { "type": "string", "enum": ["NGN", "USD"] },
+        "preferredInterval": { "type": "string", "enum": ["monthly", "annual"] },
+        "provider": { "type": "string", "enum": ["none", "paystack", "admin_comp"] },
+        "trialStartedAt": { "type": "string", "format": "date-time" },
+        "trialExpiresAt": { "type": "string", "format": "date-time" },
+        "currentPeriodStart": { "type": "string", "format": "date-time" },
+        "currentPeriodEnd": { "type": "string", "format": "date-time" },
+        "graceEndsAt": { "type": "string", "format": "date-time" },
+        "cancelAtPeriodEnd": { "type": "boolean" },
+        "lockedLimits": { "type": "object" },
+        "aiUsageMonth": { "type": "string" },
+        "aiScansUsedThisMonth": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["merchantId", "planId", "state", "preferredCurrency", "preferredInterval", "provider", "cancelAtPeriodEnd", "lockedLimits", "aiUsageMonth", "aiScansUsedThisMonth", "createdAt", "updatedAt"]
+    },
+    "PaymentTransaction": {
+      "title": "PaymentTransaction",
+      "description": "Paystack payment transaction record at /payment_transactions/{txId}.",
+      "type": "object",
+      "properties": {
+        "txId": { "type": "string" },
+        "reference": { "type": "string" },
+        "provider": { "type": "string" },
+        "merchantId": { "type": "string" },
+        "planId": { "type": "string" },
+        "interval": { "type": "string", "enum": ["monthly", "annual"] },
+        "requestedCurrency": { "type": "string", "enum": ["NGN", "USD"] },
+        "expectedAmountMinor": { "type": "integer" },
+        "actualCurrency": { "type": "string" },
+        "actualAmountMinor": { "type": "integer" },
+        "status": { "type": "string", "enum": ["pending", "success", "failed", "abandoned", "refunded", "mismatch"] },
+        "initiatedByUid": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["txId", "reference", "provider", "merchantId", "planId", "interval", "requestedCurrency", "expectedAmountMinor", "status", "initiatedByUid", "createdAt", "updatedAt"]
+    },
+    "WebhookEvent": {
+      "title": "WebhookEvent",
+      "description": "Verified Paystack webhook delivery log at /webhook_events/{eventId}.",
+      "type": "object",
+      "properties": {
+        "eventId": { "type": "string" },
+        "provider": { "type": "string" },
+        "eventType": { "type": "string" },
+        "verifiedSignature": { "type": "boolean" },
+        "processingStatus": { "type": "string" },
+        "receivedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["eventId", "provider", "eventType", "verifiedSignature", "processingStatus", "receivedAt"]
+    },
+    "SubscriptionInvoice": {
+      "title": "SubscriptionInvoice",
+      "description": "Subscription receipt and invoice at /subscription_invoices/{invoiceId}.",
+      "type": "object",
+      "properties": {
+        "invoiceId": { "type": "string" },
+        "invoiceNumber": { "type": "string" },
+        "merchantId": { "type": "string" },
+        "paymentReference": { "type": "string" },
+        "planId": { "type": "string" },
+        "currency": { "type": "string", "enum": ["NGN", "USD"] },
+        "totalMinor": { "type": "integer" },
+        "status": { "type": "string", "enum": ["paid", "void", "refunded"] },
+        "issuedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["invoiceId", "invoiceNumber", "merchantId", "paymentReference", "planId", "currency", "totalMinor", "status", "issuedAt"]
+    },
+    "BillingNotification": {
+      "title": "BillingNotification",
+      "description": "Subscription lifecycle notification log at /billing_notifications/{notifId}.",
+      "type": "object",
+      "properties": {
+        "notifId": { "type": "string" },
+        "merchantId": { "type": "string" },
+        "type": { "type": "string" },
+        "channel": { "type": "string" },
+        "title": { "type": "string" },
+        "message": { "type": "string" },
+        "deliveryStatus": { "type": "string" },
+        "dedupeKey": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["notifId", "merchantId", "type", "channel", "title", "message", "deliveryStatus", "dedupeKey", "createdAt"]
     }
   },
   "firestore": {
@@ -811,9 +988,35 @@
     "/merchants/{merchantId}/financial_summaries/{summaryId}": { "schema": { "$ref": "#/entities/FinancialSummary" }, "description": "Rebuildable daily financial summary cache." },
     "/merchants/{merchantId}/operations/{operationKey}": { "schema": { "$ref": "#/entities/OperationJournal" }, "description": "Server idempotency & chunked operation journal." },
     "/merchants/{merchantId}/integrity_issues/{issueId}": { "schema": { "$ref": "#/entities/IntegrityIssue" }, "description": "Ledger vs balance integrity issues." },
+    "/merchants/{merchantId}/app_products/{docId}": { "schema": { "$ref": "#/entities/AppOperationalRecord" }, "description": "Stage 1 merchant product catalog records." },
+    "/merchants/{merchantId}/app_sales/{docId}": { "schema": { "$ref": "#/entities/AppOperationalRecord" }, "description": "Stage 1 merchant recorded sales." },
+    "/merchants/{merchantId}/app_unallocated_sales/{docId}": { "schema": { "$ref": "#/entities/AppOperationalRecord" }, "description": "Stage 1 unallocated daily turnover entries." },
+    "/merchants/{merchantId}/app_customer_payments/{docId}": { "schema": { "$ref": "#/entities/AppOperationalRecord" }, "description": "Stage 1 credit customer repayments." },
+    "/merchants/{merchantId}/app_purchases/{docId}": { "schema": { "$ref": "#/entities/AppOperationalRecord" }, "description": "Stage 1 stock purchases." },
+    "/merchants/{merchantId}/app_expenses/{docId}": { "schema": { "$ref": "#/entities/AppOperationalRecord" }, "description": "Stage 1 operating expenses." },
+    "/merchants/{merchantId}/app_refunds/{docId}": { "schema": { "$ref": "#/entities/AppOperationalRecord" }, "description": "Stage 1 customer refunds." },
+    "/merchants/{merchantId}/app_stock_losses/{docId}": { "schema": { "$ref": "#/entities/AppOperationalRecord" }, "description": "Stage 1 recorded stock losses." },
+    "/merchants/{merchantId}/app_supplier_discrepancies/{docId}": { "schema": { "$ref": "#/entities/AppOperationalRecord" }, "description": "Stage 1 supplier invoice discrepancies." },
+    "/merchants/{merchantId}/app_supplier_returns/{docId}": { "schema": { "$ref": "#/entities/AppOperationalRecord" }, "description": "Stage 1 returns to suppliers." },
+    "/merchants/{merchantId}/app_movements/{docId}": { "schema": { "$ref": "#/entities/AppOperationalRecord" }, "description": "Stage 1 stock movement entries." },
+    "/merchants/{merchantId}/app_stocktakes/{docId}": { "schema": { "$ref": "#/entities/AppOperationalRecord" }, "description": "Stage 1 stocktakes." },
+    "/merchants/{merchantId}/app_reconciliations/{docId}": { "schema": { "$ref": "#/entities/AppOperationalRecord" }, "description": "Stage 1 closeout checklist reconciliations." },
+    "/merchants/{merchantId}/app_closeouts/{docId}": { "schema": { "$ref": "#/entities/AppOperationalRecord" }, "description": "Stage 1 end-of-day cash closeouts." },
+    "/merchants/{merchantId}/app_suppliers/{docId}": { "schema": { "$ref": "#/entities/AppOperationalRecord" }, "description": "Stage 1 supplier profiles." },
+    "/merchants/{merchantId}/app_notifications/{docId}": { "schema": { "$ref": "#/entities/AppOperationalRecord" }, "description": "Stage 1 merchant notifications and read states." },
+    "/merchants/{merchantId}/app_preferences/{docId}": { "schema": { "$ref": "#/entities/AppOperationalRecord" }, "description": "Stage 1 merchant UI and business preferences." },
     "/memberships/{membershipId}": { "schema": { "$ref": "#/entities/Membership" }, "description": "Deterministic {merchantId}_{uid} RBAC binding." },
     "/invitations/{invitationId}": { "schema": { "$ref": "#/entities/Invitation" }, "description": "Pending and historical staff invitations." },
     "/idempotency_keys/{keyId}": { "schema": { "$ref": "#/entities/IdempotencyKey" }, "description": "Batch 1 idempotency keys." },
-    "/app_settings/{settingId}": { "schema": { "$ref": "#/entities/AppSetting" }, "description": "Read-only signed-in platform defaults." }
+    "/app_settings/{settingId}": { "schema": { "$ref": "#/entities/AppSetting" }, "description": "Read-only signed-in platform defaults." },
+    "/plans/{planId}": { "schema": { "$ref": "#/entities/Plan" }, "description": "Editable platform subscription packages." },
+    "/platform_settings/{settingId}": { "schema": { "$ref": "#/entities/PlatformSetting" }, "description": "Global platform monetization and support settings." },
+    "/platform_admins/{uid}": { "schema": { "$ref": "#/entities/PlatformAdmin" }, "description": "Explicit platform administrators." },
+    "/platform_audit_logs/{logId}": { "schema": { "$ref": "#/entities/PlatformAuditLog" }, "description": "Immutable platform admin action audit log." },
+    "/merchant_subscriptions/{merchantId}": { "schema": { "$ref": "#/entities/MerchantSubscription" }, "description": "Authoritative merchant subscription and trial records." },
+    "/payment_transactions/{txId}": { "schema": { "$ref": "#/entities/PaymentTransaction" }, "description": "Paystack payment transaction records." },
+    "/webhook_events/{eventId}": { "schema": { "$ref": "#/entities/WebhookEvent" }, "description": "Paystack webhook verification & idempotency events." },
+    "/subscription_invoices/{invoiceId}": { "schema": { "$ref": "#/entities/SubscriptionInvoice" }, "description": "Subscription invoices and receipts." },
+    "/billing_notifications/{notifId}": { "schema": { "$ref": "#/entities/BillingNotification" }, "description": "Billing & trial lifecycle notifications." }
   }
 }

@@ -1,4 +1,6 @@
+import { billingService } from './billingService';
 import { computeQuantityState, getStoreState, setStoreState, simulateDelay } from './dataStore';
+import { persistWorkspaceDoc, persistWorkspaceDocs, type WorkspaceWriteOp } from './workspaceFirestoreService';
 import { toBusinessDate } from '../utils/money';
 import type {
   Product,
@@ -30,6 +32,10 @@ export const stocktakeService = {
     confirm: boolean;
     sessionId?: string;
   }): Promise<StocktakeSession> {
+    const preState = getStoreState();
+    if (!preState.isDemoMode) {
+      billingService.assertWritable(input.merchantId, 'save a stocktake');
+    }
     await simulateDelay(240);
     const state = getStoreState();
     const merchant = state.merchants.find((m) => m.id === input.merchantId);
@@ -61,6 +67,14 @@ export const stocktakeService = {
           ? prev.stocktakes.map((s) => (s.id === sessionId ? session : s))
           : [session, ...prev.stocktakes],
       }));
+      if (!state.isDemoMode) {
+        await persistWorkspaceDoc(
+          input.merchantId,
+          'app_stocktakes',
+          session.id,
+          session as unknown as Record<string, unknown>
+        );
+      }
       return session;
     }
 
@@ -186,6 +200,38 @@ export const stocktakeService = {
       draftShelfCount: null,
     }));
 
+    if (!state.isDemoMode) {
+      const writes: WorkspaceWriteOp[] = [
+        {
+          collectionName: 'app_stocktakes',
+          docId: session.id,
+          data: session as unknown as Record<string, unknown>,
+        },
+      ];
+      for (const [pid, prod] of productUpdates.entries()) {
+        writes.push({
+          collectionName: 'app_products',
+          docId: pid,
+          data: prod as unknown as Record<string, unknown>,
+        });
+      }
+      for (const mov of movementsToAdd) {
+        writes.push({
+          collectionName: 'app_movements',
+          docId: mov.id,
+          data: mov as unknown as Record<string, unknown>,
+        });
+      }
+      for (const loss of lossesToAdd) {
+        writes.push({
+          collectionName: 'app_stock_losses',
+          docId: loss.id,
+          data: loss as unknown as Record<string, unknown>,
+        });
+      }
+      await persistWorkspaceDocs(input.merchantId, writes);
+    }
+
     return session;
   },
 
@@ -202,6 +248,10 @@ export const stocktakeService = {
     counts: StocktakeEntry[];
     confirm: boolean;
   }): Promise<ReconciliationRecord> {
+    const preState = getStoreState();
+    if (!preState.isDemoMode) {
+      billingService.assertWritable(input.merchantId, 'save cash & stock reconciliation');
+    }
     await simulateDelay(240);
     const state = getStoreState();
     const merchant = state.merchants.find((m) => m.id === input.merchantId);
@@ -236,6 +286,14 @@ export const stocktakeService = {
         ...prev,
         reconciliations: [record, ...prev.reconciliations],
       }));
+      if (!state.isDemoMode) {
+        await persistWorkspaceDoc(
+          input.merchantId,
+          'app_reconciliations',
+          record.id,
+          record as unknown as Record<string, unknown>
+        );
+      }
       return record;
     }
 
@@ -288,6 +346,31 @@ export const stocktakeService = {
       products: prev.products.map((p) => productUpdates.get(p.id) ?? p),
       movements: [...movementsToAdd, ...prev.movements],
     }));
+
+    if (!state.isDemoMode) {
+      const writes: WorkspaceWriteOp[] = [
+        {
+          collectionName: 'app_reconciliations',
+          docId: record.id,
+          data: record as unknown as Record<string, unknown>,
+        },
+      ];
+      for (const [pid, prod] of productUpdates.entries()) {
+        writes.push({
+          collectionName: 'app_products',
+          docId: pid,
+          data: prod as unknown as Record<string, unknown>,
+        });
+      }
+      for (const mov of movementsToAdd) {
+        writes.push({
+          collectionName: 'app_movements',
+          docId: mov.id,
+          data: mov as unknown as Record<string, unknown>,
+        });
+      }
+      await persistWorkspaceDocs(input.merchantId, writes);
+    }
 
     return record;
   },

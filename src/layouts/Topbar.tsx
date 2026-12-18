@@ -3,11 +3,13 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
   Bell,
   ChevronDown,
+  CreditCard,
   LogOut,
   Menu,
   RefreshCw,
   Search,
   Settings,
+  Shield,
   User,
   Wifi,
   WifiOff,
@@ -39,6 +41,7 @@ export function Topbar({ onOpenDrawer }: TopbarProps) {
     activeMerchant,
     activeStore,
     isDemoMode,
+    isPlatformAdmin,
     can,
     connectionStatus,
     simulateSyncFailure,
@@ -145,50 +148,76 @@ export function Topbar({ onOpenDrawer }: TopbarProps) {
   };
 
   return (
-    <header className="sticky top-0 z-20 flex h-16 shrink-0 items-center justify-between gap-4 border-b border-[var(--border)] bg-[var(--surface)] px-4 md:px-6 min-[1200px]:px-8">
-      {/* Left: mobile/tablet drawer button + compact lockup + context */}
-      <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
-        <div className="min-[1200px]:hidden">
+    <header className="sticky top-0 z-20 flex h-16 shrink-0 items-center justify-between gap-2 sm:gap-3 border-b border-[var(--border)] bg-[var(--surface)] px-3 sm:px-4 md:px-6 min-[1200px]:px-8">
+      {/* Left: mobile/tablet drawer button + compact lockup + desktop quick-nav tabs */}
+      <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-3">
+        <div className="shrink-0 min-[1200px]:hidden">
           <IconButton label="Open navigation menu" onClick={onOpenDrawer}>
             <Menu className="h-[18px] w-[18px]" aria-hidden="true" />
           </IconButton>
         </div>
-        <div className="min-[1200px]:hidden shrink-0">
-          <BrandWordmark size="sm" />
+        <div className="shrink-0 min-[1200px]:hidden">
+          <span className="sm:hidden">
+            <BrandWordmark size="sm" markOnly />
+          </span>
+          <span className="hidden sm:inline-flex">
+            <BrandWordmark size="sm" />
+          </span>
         </div>
-        <span className="min-[1200px]:hidden text-[var(--border-strong)]" aria-hidden="true">
+        <span className="hidden sm:inline min-[1200px]:hidden text-[var(--border-strong)]" aria-hidden="true">
           |
         </span>
-        <div className="flex min-w-0 items-center gap-2 text-[13px] leading-[18px]">
-          <span className="truncate font-medium text-[var(--text-primary)]">{matchedTitle}</span>
-          <span className="hidden text-[var(--text-tertiary)] sm:inline">/</span>
-          <span className="hidden truncate text-[var(--text-secondary)] sm:inline">
-            {activeMerchant?.name ?? 'Sticksmartix'}
+        <div className="flex min-w-0 flex-1 items-center gap-1.5 text-[13px] leading-[18px] lg:hidden">
+          <span className="hidden truncate font-semibold text-[var(--text-primary)] min-[420px]:inline">
+            {matchedTitle}
           </span>
           {activeStore && (
-            <span className="hidden truncate rounded-[6px] border border-[var(--border)] bg-[var(--app-bg)] px-2 py-0.5 text-[11px] font-medium text-[var(--text-secondary)] lg:inline">
-              {activeStore.name}
-            </span>
-          )}
-          {isDemoMode && (
-            <span className="rounded-[6px] border border-[#E7D8B6] bg-[#FFFDF7] px-2 py-0.5 text-[11px] font-medium text-[var(--warning)]">
-              Sample preview
+            <span className="hidden truncate text-[12px] text-[var(--text-secondary)] md:inline">
+              · {activeStore.name}
             </span>
           )}
         </div>
+
+        {/* Desktop quick tabs (NovaDesk rhythm in Sticksmartix teal) */}
+        <nav aria-label="Quick sections" className="hidden min-w-0 lg:flex lg:items-center lg:gap-1">
+          {[
+            { label: 'Overview', to: ROUTES.DASHBOARD },
+            { label: 'Inventory', to: ROUTES.INVENTORY },
+            { label: 'Sales', to: ROUTES.SALES },
+            ...(user?.role !== 'Staff' ? [{ label: 'Reports', to: ROUTES.REPORTS }] : []),
+            ...(can('billing.manage') ? [{ label: 'Billing', to: ROUTES.BILLING }] : []),
+          ].map((tab) => {
+            const isTabActive =
+              location.pathname === tab.to ||
+              (tab.to !== ROUTES.DASHBOARD && location.pathname.startsWith(`${tab.to}/`));
+            return (
+              <Link
+                key={tab.to}
+                to={tab.to}
+                className={`rounded-[8px] px-3 py-1.5 text-[13px] font-medium whitespace-nowrap transition-colors ${
+                  isTabActive
+                    ? 'bg-[var(--accent-pale)] font-semibold text-[var(--accent)]'
+                    : 'text-[var(--text-secondary)] hover:bg-[var(--surface-muted)] hover:text-[var(--text-primary)]'
+                }`}
+              >
+                {tab.label}
+              </Link>
+            );
+          })}
+        </nav>
       </div>
 
       {/* Right: quick lookup, connection status, notifications, account menu */}
-      <div className="flex items-center gap-2">
+      <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
         <button
           type="button"
           onClick={() => setLookupOpen(true)}
           aria-label="Quick stock lookup (Ctrl+K)"
-          className="inline-flex min-h-[44px] md:min-h-[36px] items-center gap-1.5 rounded-[8px] border border-[var(--border)] bg-[var(--app-bg)] px-2.5 text-[12px] font-medium text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] cursor-pointer"
+          className="inline-flex min-h-[40px] md:min-h-[36px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[10px] border border-[var(--border)] bg-[var(--app-bg)] px-2.5 sm:px-3 text-[12px] font-medium text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] cursor-pointer"
         >
-          <Search className="h-3.5 w-3.5 text-[var(--text-secondary)]" aria-hidden="true" />
-          <span className="hidden sm:inline">Quick stock</span>
-          <kbd className="hidden lg:inline rounded border border-[var(--border)] bg-[var(--surface)] px-1 text-[10px] text-[var(--text-tertiary)]">
+          <Search className="h-3.5 w-3.5 shrink-0 text-[var(--text-secondary)]" aria-hidden="true" />
+          <span className="hidden md:inline">Search stock...</span>
+          <kbd className="hidden xl:inline rounded border border-[var(--border)] bg-[var(--surface)] px-1 text-[10px] text-[var(--text-tertiary)]">
             Ctrl+K
           </kbd>
         </button>
@@ -394,6 +423,19 @@ export function Topbar({ onOpenDrawer }: TopbarProps) {
                 <User className="h-4 w-4 text-[var(--text-secondary)]" aria-hidden="true" />
                 <span>Profile</span>
               </button>
+              {can('billing.manage') && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAccountOpen(false);
+                    navigate(ROUTES.BILLING);
+                  }}
+                  className="flex min-h-[38px] w-full items-center gap-2.5 px-4 py-2 text-[13px] text-[var(--text-primary)] hover:bg-[var(--surface-muted)] cursor-pointer"
+                >
+                  <CreditCard className="h-4 w-4 text-[var(--text-secondary)]" aria-hidden="true" />
+                  <span>Billing &amp; Plan</span>
+                </button>
+              )}
               {can('business.manage') && (
                 <button
                   type="button"
@@ -405,6 +447,19 @@ export function Topbar({ onOpenDrawer }: TopbarProps) {
                 >
                   <Settings className="h-4 w-4 text-[var(--text-secondary)]" aria-hidden="true" />
                   <span>Business settings</span>
+                </button>
+              )}
+              {isPlatformAdmin && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAccountOpen(false);
+                    navigate(ROUTES.ADMIN);
+                  }}
+                  className="flex min-h-[38px] w-full items-center gap-2.5 px-4 py-2 text-[13px] font-medium text-[var(--accent)] hover:bg-[var(--surface-muted)] cursor-pointer"
+                >
+                  <Shield className="h-4 w-4" aria-hidden="true" />
+                  <span>Platform Super Admin</span>
                 </button>
               )}
               <div className="my-1 border-t border-[var(--border-subtle)]" />

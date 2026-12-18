@@ -136,6 +136,86 @@ service cloud.firestore {
     }
 
     // -----------------------------------------------------------------------
+    // Platform Super Admin & Monetization Subscription Helpers (Option 1)
+    // -----------------------------------------------------------------------
+    function isBootstrapSuperAdminEmail() {
+      return isVerifiedEmail()
+        && request.auth.token.email is string
+        && request.auth.token.email.lower() == 'sticksmartix@gmail.com';
+    }
+
+    function platformAdminPath(uid) {
+      return /databases/$(database)/documents/platform_admins/$(uid);
+    }
+
+    function hasActivePlatformAdminDoc(uid) {
+      return exists(platformAdminPath(uid))
+        && get(platformAdminPath(uid)).data.status == 'active';
+    }
+
+    function isPlatformAdmin() {
+      return isVerifiedEmail()
+        && (isBootstrapSuperAdminEmail() || hasActivePlatformAdminDoc(request.auth.uid));
+    }
+
+    function hasPlatformRole(roles) {
+      return isVerifiedEmail()
+        && (
+          isBootstrapSuperAdminEmail()
+          || (
+            hasActivePlatformAdminDoc(request.auth.uid)
+            && get(platformAdminPath(request.auth.uid)).data.role in roles
+          )
+        );
+    }
+
+    function subscriptionPath(merchantId) {
+      return /databases/$(database)/documents/merchant_subscriptions/$(merchantId);
+    }
+
+    function subscriptionAfterPath(merchantId) {
+      return /databases/$(database)/documents/merchant_subscriptions/$(merchantId);
+    }
+
+    function getSubscription(merchantId) {
+      return get(subscriptionPath(merchantId));
+    }
+
+    function hasWritableSubscription(merchantId) {
+      return parentMerchantExists(merchantId)
+        && get(merchantPath(merchantId)).data.status == 'active'
+        && exists(subscriptionPath(merchantId))
+        && (
+          getSubscription(merchantId).data.state == 'active'
+          || (
+            getSubscription(merchantId).data.state == 'trialing'
+            && getSubscription(merchantId).data.trialExpiresAt is timestamp
+            && getSubscription(merchantId).data.trialExpiresAt > request.time
+          )
+          || (
+            getSubscription(merchantId).data.state in ['past_due', 'grace_period']
+            && 'graceEndsAt' in getSubscription(merchantId).data
+            && getSubscription(merchantId).data.graceEndsAt is timestamp
+            && getSubscription(merchantId).data.graceEndsAt > request.time
+          )
+          || (
+            getSubscription(merchantId).data.state == 'cancelled'
+            && 'currentPeriodEnd' in getSubscription(merchantId).data
+            && getSubscription(merchantId).data.currentPeriodEnd is timestamp
+            && getSubscription(merchantId).data.currentPeriodEnd > request.time
+          )
+        );
+    }
+
+    function isValidAppRecordBase(data, merchantId, docId) {
+      return isValidId(docId)
+        && noFixtureFlag(data)
+        && data.keys().hasAll(['id', 'merchantId'])
+        && data.id == docId
+        && data.merchantId == merchantId;
+    }
+
+    // -----------------------------------------------------------------------
     // Batch 1 Entity Validation Helpers (Preserved + Permission Ceiling Bumped)
     // -----------------------------------------------------------------------
     function isValidUserPayload(data, uid) {
@@ -157,6 +237,7 @@ service cloud.firestore {
           'status',
           'emailVerified',
           'activeMerchantId',
+          'trialUsedMerchantId',
           'onboarding',
           'locale',
           'timezone',
@@ -173,6 +254,7 @@ service cloud.firestore {
         && data.status in ['active', 'deactivated', 'pending_deletion']
         && data.emailVerified is bool
         && (!('activeMerchantId' in data) || data.activeMerchantId == null || isValidId(data.activeMerchantId))
+        && (!('trialUsedMerchantId' in data) || data.trialUsedMerchantId == null || isValidId(data.trialUsedMerchantId))
         && data.onboarding is map
         && data.onboarding.keys().hasAll(['state'])
         && data.onboarding.state in ['not_started', 'in_progress', 'complete']
@@ -542,12 +624,18 @@ service cloud.firestore {
           incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'phone', 'locale', 'timezone', 'updatedAt'])
           ||
           (
-            incoming().diff(existing()).affectedKeys().hasOnly(['onboarding', 'activeMerchantId', 'lastLoginAt', 'emailVerified', 'updatedAt'])
+            incoming().diff(existing()).affectedKeys().hasOnly(['onboarding', 'activeMerchantId', 'trialUsedMerchantId', 'lastLoginAt', 'emailVerified', 'updatedAt'])
             && incoming().emailVerified == (request.auth.token.email_verified == true)
             && (
               !('activeMerchantId' in incoming())
               || incoming().activeMerchantId == null
               || existsAfter(membershipAfterPath(incoming().activeMerchantId, uid))
+            )
+            && (
+              !('trialUsedMerchantId' in incoming())
+              || !('trialUsedMerchantId' in existing())
+              || existing().trialUsedMerchantId == null
+              || incoming().trialUsedMerchantId == existing().trialUsedMerchantId
             )
           )
           ||
@@ -561,11 +649,14 @@ service cloud.firestore {
     }
 
     // -----------------------------------------------------------------------
-    // 2. /merchants/{merchantId} + Batch 1 & Batch 2 Subcollections
+    // 2. /merchants/{merchantId} + Batch 1, Stage 1 & Batch 2 Subcollections
     // -----------------------------------------------------------------------
     match /merchants/{merchantId} {
-      allow get: if isSignedIn() && isValidId(merchantId) && isActiveMember(merchantId);
-      allow list: if isSignedIn() && resource.data.ownerUid == request.auth.uid;
+      allow get: if isSignedIn()
+        && isValidId(merchantId)
+        && (isActiveMember(merchantId) || isPlatformAdmin());
+      allow list: if isPlatformAdmin()
+        || (isSignedIn() && resource.data.ownerUid == request.auth.uid);
 
       allow create: if isVerifiedEmail()
         && isValidId(merchantId)
@@ -578,6 +669,7 @@ service cloud.firestore {
         && existsAfter(membershipAfterPath(merchantId, request.auth.uid))
         && getAfter(membershipAfterPath(merchantId, request.auth.uid)).data.roleId == 'owner'
         && getAfter(membershipAfterPath(merchantId, request.auth.uid)).data.status == 'active'
+        && existsAfter(subscriptionAfterPath(merchantId))
         && ('primaryStoreId' in incoming())
         && existsAfter(/databases/$(database)/documents/merchants/$(merchantId)/stores/$(incoming().primaryStoreId));
 
@@ -589,6 +681,7 @@ service cloud.firestore {
         && (
           (
             hasPermission(merchantId, 'business.manage')
+            && hasWritableSubscription(merchantId)
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'businessName',
               'businessNameNormalized',
@@ -616,6 +709,14 @@ service cloud.firestore {
             && existsAfter(membershipAfterPath(merchantId, incoming().ownerUid))
             && getAfter(membershipAfterPath(merchantId, incoming().ownerUid)).data.roleId == 'owner'
           )
+          ||
+          (
+            hasPlatformRole(['platform_super_admin', 'billing_admin', 'support_admin'])
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+            && incoming().status in ['active', 'suspended']
+            && incoming().ownerUid == existing().ownerUid
+            && incoming().currency == existing().currency
+          )
         );
 
       allow delete: if false;
@@ -626,15 +727,20 @@ service cloud.firestore {
           && isValidId(merchantId)
           && isValidId(storeId)
           && parentMerchantExists(merchantId)
-          && hasStoreAccess(merchantId, storeId);
+          && (hasStoreAccess(merchantId, storeId) || isPlatformAdmin());
 
-        allow list: if isActiveMember(merchantId)
-          && resource.data.merchantId == merchantId
-          && (
-            getMembership(merchantId).data.storeAccess == 'all'
-            || (
-              getMembership(merchantId).data.storeIds is list
-              && resource.data.storeId in getMembership(merchantId).data.storeIds
+        allow list: if (
+            isPlatformAdmin() && resource.data.merchantId == merchantId
+          )
+          || (
+            isActiveMember(merchantId)
+            && resource.data.merchantId == merchantId
+            && (
+              getMembership(merchantId).data.storeAccess == 'all'
+              || (
+                getMembership(merchantId).data.storeIds is list
+                && resource.data.storeId in getMembership(merchantId).data.storeIds
+              )
             )
           );
 
@@ -650,13 +756,16 @@ service cloud.firestore {
             (
               existsAfter(membershipAfterPath(merchantId, request.auth.uid))
               && getAfter(membershipAfterPath(merchantId, request.auth.uid)).data.roleId == 'owner'
+              && existsAfter(subscriptionAfterPath(merchantId))
               && incoming().isPrimary == true
             )
             ||
             (
               parentMerchantExists(merchantId)
               && hasPermission(merchantId, 'stores.manage')
+              && hasWritableSubscription(merchantId)
               && incoming().isPrimary == false
+              && get(merchantPath(merchantId)).data.counters.storeCount < getSubscription(merchantId).data.lockedLimits.maxStores
             )
           );
 
@@ -665,6 +774,7 @@ service cloud.firestore {
           && isValidId(storeId)
           && parentMerchantExists(merchantId)
           && hasPermission(merchantId, 'stores.manage')
+          && hasWritableSubscription(merchantId)
           && isValidStorePayload(incoming(), merchantId, storeId)
           && isValidUpdatedTimestamp(incoming(), existing())
           && incoming().createdByUid == existing().createdByUid
@@ -1132,6 +1242,189 @@ service cloud.firestore {
           && resource.data.merchantId == merchantId;
         allow write: if false;
       }
+
+      // ---------------------------------------------------------------------
+      // Stage 1 Persistent Shop Operations Subcollections (Tenant + Subscription Enforced)
+      // ---------------------------------------------------------------------
+      match /app_products/{docId} {
+        allow read: if isValidId(docId)
+          && hasAnyPermission(merchantId, 'product.view', 'products.view')
+          && resource.data.merchantId == merchantId;
+        allow create: if isValidAppRecordBase(incoming(), merchantId, docId)
+          && hasWritableSubscription(merchantId)
+          && hasAnyPermission(merchantId, 'product.create', 'products.manage');
+        allow update: if isValidAppRecordBase(incoming(), merchantId, docId)
+          && hasWritableSubscription(merchantId)
+          && (
+            hasAnyPermission(merchantId, 'product.edit', 'products.manage')
+            || hasAnyPermission(merchantId, 'sale.create', 'sales.create')
+            || hasAnyPermission(merchantId, 'purchase.manage', 'purchases.manage')
+            || hasAnyPermission(merchantId, 'stock.adjust', 'inventory.adjust')
+          );
+        allow delete: if false;
+      }
+
+      match /app_sales/{docId} {
+        allow read: if isValidId(docId)
+          && hasAnyPermission(merchantId, 'sale.view', 'sales.view')
+          && resource.data.merchantId == merchantId;
+        allow create: if isValidAppRecordBase(incoming(), merchantId, docId)
+          && hasWritableSubscription(merchantId)
+          && hasAnyPermission(merchantId, 'sale.create', 'sales.create');
+        allow update: if isValidAppRecordBase(incoming(), merchantId, docId)
+          && hasWritableSubscription(merchantId)
+          && hasAnyPermission(merchantId, 'sale.void', 'sales.void');
+        allow delete: if false;
+      }
+
+      match /app_unallocated_sales/{docId} {
+        allow read: if isValidId(docId)
+          && hasAnyPermission(merchantId, 'sale.view', 'sales.view')
+          && resource.data.merchantId == merchantId;
+        allow create, update: if isValidAppRecordBase(incoming(), merchantId, docId)
+          && hasWritableSubscription(merchantId)
+          && hasAnyPermission(merchantId, 'sale.create', 'sales.create');
+        allow delete: if false;
+      }
+
+      match /app_customer_payments/{docId} {
+        allow read: if isValidId(docId)
+          && hasAnyPermission(merchantId, 'payment.view', 'sales.view')
+          && resource.data.merchantId == merchantId;
+        allow create: if isValidAppRecordBase(incoming(), merchantId, docId)
+          && hasWritableSubscription(merchantId)
+          && hasAnyPermission(merchantId, 'payment.create', 'sales.create');
+        allow update, delete: if false;
+      }
+
+      match /app_purchases/{docId} {
+        allow read: if isValidId(docId)
+          && hasAnyPermission(merchantId, 'purchase.view', 'purchases.manage')
+          && resource.data.merchantId == merchantId;
+        allow create, update: if isValidAppRecordBase(incoming(), merchantId, docId)
+          && hasWritableSubscription(merchantId)
+          && hasAnyPermission(merchantId, 'purchase.manage', 'purchases.manage');
+        allow delete: if false;
+      }
+
+      match /app_expenses/{docId} {
+        allow read: if isValidId(docId)
+          && hasAnyPermission(merchantId, 'expense.view', 'expenses.manage')
+          && resource.data.merchantId == merchantId;
+        allow create, update: if isValidAppRecordBase(incoming(), merchantId, docId)
+          && hasWritableSubscription(merchantId)
+          && hasAnyPermission(merchantId, 'expense.manage', 'expenses.manage');
+        allow delete: if false;
+      }
+
+      match /app_refunds/{docId} {
+        allow read: if isValidId(docId)
+          && hasAnyPermission(merchantId, 'sale.view', 'sales.view')
+          && resource.data.merchantId == merchantId;
+        allow create: if isValidAppRecordBase(incoming(), merchantId, docId)
+          && hasWritableSubscription(merchantId)
+          && hasAnyPermission(merchantId, 'sale.return', 'sales.create');
+        allow update, delete: if false;
+      }
+
+      match /app_stock_losses/{docId} {
+        allow read: if isValidId(docId)
+          && hasAnyPermission(merchantId, 'stock.view', 'inventory.view')
+          && resource.data.merchantId == merchantId;
+        allow create: if isValidAppRecordBase(incoming(), merchantId, docId)
+          && hasWritableSubscription(merchantId)
+          && hasAnyPermission(merchantId, 'stock.adjust', 'inventory.adjust');
+        allow update, delete: if false;
+      }
+
+      match /app_supplier_discrepancies/{docId} {
+        allow read: if isValidId(docId)
+          && hasAnyPermission(merchantId, 'purchase.view', 'purchases.manage')
+          && resource.data.merchantId == merchantId;
+        allow create, update: if isValidAppRecordBase(incoming(), merchantId, docId)
+          && hasWritableSubscription(merchantId)
+          && hasAnyPermission(merchantId, 'purchase.manage', 'purchases.manage');
+        allow delete: if false;
+      }
+
+      match /app_supplier_returns/{docId} {
+        allow read: if isValidId(docId)
+          && hasAnyPermission(merchantId, 'purchase.view', 'purchases.manage')
+          && resource.data.merchantId == merchantId;
+        allow create, update: if isValidAppRecordBase(incoming(), merchantId, docId)
+          && hasWritableSubscription(merchantId)
+          && hasAnyPermission(merchantId, 'purchase.return', 'purchases.manage');
+        allow delete: if false;
+      }
+
+      match /app_movements/{docId} {
+        allow read: if isValidId(docId)
+          && hasAnyPermission(merchantId, 'stock.view', 'inventory.view')
+          && resource.data.merchantId == merchantId;
+        allow create: if isValidAppRecordBase(incoming(), merchantId, docId)
+          && hasWritableSubscription(merchantId)
+          && isActiveMember(merchantId);
+        allow update, delete: if false;
+      }
+
+      match /app_stocktakes/{docId} {
+        allow read: if isValidId(docId)
+          && hasAnyPermission(merchantId, 'stock.view', 'stocktake.manage')
+          && resource.data.merchantId == merchantId;
+        allow create, update: if isValidAppRecordBase(incoming(), merchantId, docId)
+          && hasWritableSubscription(merchantId)
+          && hasAnyPermission(merchantId, 'stock.count', 'stocktake.manage');
+        allow delete: if false;
+      }
+
+      match /app_reconciliations/{docId} {
+        allow read: if isValidId(docId)
+          && hasAnyPermission(merchantId, 'payment.view', 'closeout.manage')
+          && resource.data.merchantId == merchantId;
+        allow create, update: if isValidAppRecordBase(incoming(), merchantId, docId)
+          && hasWritableSubscription(merchantId)
+          && hasAnyPermission(merchantId, 'payment.reconcile', 'closeout.manage');
+        allow delete: if false;
+      }
+
+      match /app_closeouts/{docId} {
+        allow read: if isValidId(docId)
+          && hasAnyPermission(merchantId, 'closeout.manage', 'reports.view')
+          && resource.data.merchantId == merchantId;
+        allow create, update: if isValidAppRecordBase(incoming(), merchantId, docId)
+          && hasWritableSubscription(merchantId)
+          && hasPermission(merchantId, 'closeout.manage');
+        allow delete: if false;
+      }
+
+      match /app_suppliers/{docId} {
+        allow read: if isValidId(docId)
+          && hasAnyPermission(merchantId, 'supplier.view', 'suppliers.manage')
+          && resource.data.merchantId == merchantId;
+        allow create, update: if isValidAppRecordBase(incoming(), merchantId, docId)
+          && hasWritableSubscription(merchantId)
+          && hasAnyPermission(merchantId, 'supplier.manage', 'suppliers.manage');
+        allow delete: if false;
+      }
+
+      match /app_notifications/{docId} {
+        allow read: if isValidId(docId)
+          && isActiveMember(merchantId)
+          && resource.data.merchantId == merchantId;
+        allow create, update: if isValidAppRecordBase(incoming(), merchantId, docId)
+          && isActiveMember(merchantId);
+        allow delete: if false;
+      }
+
+      match /app_preferences/{docId} {
+        allow read: if isValidId(docId)
+          && isActiveMember(merchantId)
+          && resource.data.merchantId == merchantId;
+        allow create, update: if isValidAppRecordBase(incoming(), merchantId, docId)
+          && hasWritableSubscription(merchantId)
+          && hasPermission(merchantId, 'business.manage');
+        allow delete: if false;
+      }
     }
 
     // Collection Group Query Rules (Always tenant-isolated & permission-checked)
@@ -1159,13 +1452,15 @@ service cloud.firestore {
       allow get: if isSignedIn()
         && isValidId(membershipId)
         && (
-          membershipId.matches('^.+_' + request.auth.uid + '$')
+          isPlatformAdmin()
+          || membershipId.matches('^.+_' + request.auth.uid + '$')
           || (resource != null && (resource.data.uid == request.auth.uid || isActiveMember(resource.data.merchantId)))
         );
 
       allow list: if isSignedIn()
         && (
-          resource.data.uid == request.auth.uid
+          isPlatformAdmin()
+          || resource.data.uid == request.auth.uid
           || isActiveMember(resource.data.merchantId)
         );
 
@@ -1266,6 +1561,8 @@ service cloud.firestore {
         && isValidId(invitationId)
         && parentMerchantExists(incoming().merchantId)
         && hasPermission(incoming().merchantId, 'staff.manage')
+        && hasWritableSubscription(incoming().merchantId)
+        && get(merchantPath(incoming().merchantId)).data.counters.memberCount < getSubscription(incoming().merchantId).data.lockedLimits.maxStaff
         && isValidInvitationPayload(incoming(), invitationId)
         && incoming().invitedByUid == request.auth.uid
         && incoming().status == 'pending'
@@ -1320,6 +1617,349 @@ service cloud.firestore {
     match /app_settings/{settingId} {
       allow get: if isSignedIn() && isValidId(settingId);
       allow list, write: if false;
+    }
+
+    // -----------------------------------------------------------------------
+    // 7. /plans/{planId} — Server / Super Admin Package Catalogue
+    // -----------------------------------------------------------------------
+    match /plans/{planId} {
+      allow get: if isSignedIn() && isValidId(planId);
+      allow list: if isSignedIn();
+
+      allow create, update: if hasPlatformRole(['platform_super_admin', 'billing_admin'])
+        && isValidId(planId)
+        && noFixtureFlag(incoming())
+        && incoming().keys().hasAll([
+          'planId',
+          'name',
+          'ngnMonthlyMinor',
+          'ngnAnnualMinor',
+          'usdMonthlyMinor',
+          'usdAnnualMinor',
+          'limits',
+          'features',
+          'sortOrder',
+          'status',
+          'version',
+          'effectiveAt',
+          'updatedAt'
+        ])
+        && incoming().planId == planId
+        && isValidOptionalString(incoming().name, 2, 60)
+        && incoming().ngnMonthlyMinor is int && incoming().ngnMonthlyMinor >= 0
+        && incoming().ngnAnnualMinor is int && incoming().ngnAnnualMinor >= 0
+        && incoming().usdMonthlyMinor is int && incoming().usdMonthlyMinor >= 0
+        && incoming().usdAnnualMinor is int && incoming().usdAnnualMinor >= 0
+        && incoming().limits is map
+        && incoming().limits.keys().hasAll(['maxStores', 'maxStaff', 'maxProducts', 'aiScansPerMonth'])
+        && incoming().status in ['draft', 'active', 'archived']
+        && incoming().version is int && incoming().version >= 1
+        && incoming().updatedAt is timestamp
+        && incoming().updatedAt == request.time;
+
+      allow delete: if false;
+    }
+
+    // -----------------------------------------------------------------------
+    // 8. /platform_settings/{settingId} — Global Trial, Grace & Support Policy
+    // -----------------------------------------------------------------------
+    match /platform_settings/{settingId} {
+      allow get: if isSignedIn() && isValidId(settingId);
+      allow list: if isSignedIn();
+
+      allow create, update: if hasPlatformRole(['platform_super_admin'])
+        && isValidId(settingId)
+        && noFixtureFlag(incoming())
+        && incoming().settingId == settingId
+        && incoming().trialDays is int && incoming().trialDays >= 1 && incoming().trialDays <= 60
+        && incoming().gracePeriodDays is int && incoming().gracePeriodDays >= 0 && incoming().gracePeriodDays <= 30
+        && incoming().requireCardForTrial is bool
+        && incoming().updatedAt is timestamp
+        && incoming().updatedAt == request.time;
+
+      allow delete: if false;
+    }
+
+    // -----------------------------------------------------------------------
+    // 9. /platform_admins/{uid} — Platform RBAC Registry (Bootstrap Email Enforced)
+    // -----------------------------------------------------------------------
+    match /platform_admins/{uid} {
+      allow get: if isSignedIn() && isValidId(uid) && (isOwner(uid) || isPlatformAdmin());
+      allow list: if isPlatformAdmin();
+
+      allow create: if isValidId(uid)
+        && noFixtureFlag(incoming())
+        && incoming().uid == uid
+        && isValidOptionalString(incoming().email, 3, 254)
+        && isValidOptionalString(incoming().displayName, 2, 100)
+        && incoming().role in ['platform_super_admin', 'billing_admin', 'support_admin', 'readonly_analyst']
+        && incoming().status in ['active', 'suspended']
+        && isValidCreatedTimestamps(incoming())
+        && (
+          (
+            isOwner(uid)
+            && isBootstrapSuperAdminEmail()
+            && incoming().email.lower() == 'sticksmartix@gmail.com'
+            && incoming().role == 'platform_super_admin'
+            && incoming().status == 'active'
+          )
+          || hasPlatformRole(['platform_super_admin'])
+        );
+
+      allow update: if isValidId(uid)
+        && noFixtureFlag(incoming())
+        && hasPlatformRole(['platform_super_admin'])
+        && incoming().uid == uid
+        && incoming().email == existing().email
+        && incoming().role in ['platform_super_admin', 'billing_admin', 'support_admin', 'readonly_analyst']
+        && incoming().status in ['active', 'suspended']
+        && isValidUpdatedTimestamp(incoming(), existing())
+        && !(existing().email.lower() == 'sticksmartix@gmail.com' && (incoming().status != 'active' || incoming().role != 'platform_super_admin'));
+
+      allow delete: if false;
+    }
+
+    // -----------------------------------------------------------------------
+    // 10. /platform_audit_logs/{logId} — Immutable Platform Action Trail
+    // -----------------------------------------------------------------------
+    match /platform_audit_logs/{logId} {
+      allow get, list: if hasPlatformRole(['platform_super_admin', 'billing_admin', 'support_admin', 'readonly_analyst']);
+
+      allow create: if isPlatformAdmin()
+        && isValidId(logId)
+        && noFixtureFlag(incoming())
+        && incoming().keys().hasAll([
+          'logId',
+          'actorUid',
+          'actorEmail',
+          'actorRole',
+          'action',
+          'targetType',
+          'targetId',
+          'source',
+          'createdAt'
+        ])
+        && incoming().logId == logId
+        && incoming().actorUid == request.auth.uid
+        && incoming().createdAt is timestamp
+        && incoming().createdAt == request.time;
+
+      allow update, delete: if false;
+    }
+
+    // -----------------------------------------------------------------------
+    // 11. /merchant_subscriptions/{merchantId} — Strictly Guarded Lifecycle
+    // -----------------------------------------------------------------------
+    match /merchant_subscriptions/{merchantId} {
+      allow get: if isValidId(merchantId)
+        && (isActiveMember(merchantId) || isPlatformAdmin());
+
+      allow list: if isPlatformAdmin()
+        || (isSignedIn() && resource.data.merchantId is string && isActiveMember(resource.data.merchantId));
+
+      allow create: if isVerifiedEmail()
+        && isValidId(merchantId)
+        && noFixtureFlag(incoming())
+        && incoming().merchantId == merchantId
+        && incoming().preferredCurrency in ['NGN', 'USD']
+        && incoming().preferredInterval in ['monthly', 'annual']
+        && incoming().lockedLimits is map
+        && incoming().lockedLimits.keys().hasAll(['maxStores', 'maxStaff', 'maxProducts', 'aiScansPerMonth'])
+        && incoming().aiUsageMonth is string
+        && incoming().aiScansUsedThisMonth is int && incoming().aiScansUsedThisMonth == 0
+        && isValidCreatedTimestamps(incoming())
+        && (
+          (
+            (isActiveMember(merchantId) || existsAfter(membershipAfterPath(merchantId, request.auth.uid)))
+            && incoming().provider == 'none'
+            && incoming().planId == 'starter'
+            && incoming().lockedLimits.maxStores == 1
+            && incoming().lockedLimits.maxStaff == 2
+            && incoming().lockedLimits.maxProducts == 500
+            && incoming().lockedLimits.aiScansPerMonth == 20
+            && incoming().cancelAtPeriodEnd == false
+            && (
+              (
+                incoming().state == 'trialing'
+                && incoming().trialStartedAt == request.time
+                && incoming().trialExpiresAt is timestamp
+                && incoming().trialExpiresAt >= request.time + duration.value(6, 'd')
+                && incoming().trialExpiresAt <= request.time + duration.value(7, 'd') + duration.value(15, 'm')
+                && (
+                  !('trialUsedMerchantId' in get(/databases/$(database)/documents/users/$(request.auth.uid)).data)
+                  || get(/databases/$(database)/documents/users/$(request.auth.uid)).data.trialUsedMerchantId == null
+                )
+              )
+              ||
+              (
+                incoming().state == 'incomplete'
+              )
+            )
+          )
+          || hasPlatformRole(['platform_super_admin', 'billing_admin'])
+        );
+
+      allow update: if isVerifiedEmail()
+        && isValidId(merchantId)
+        && noFixtureFlag(incoming())
+        && incoming().merchantId == merchantId
+        && isValidUpdatedTimestamp(incoming(), existing())
+        && (
+          hasPlatformRole(['platform_super_admin', 'billing_admin'])
+          ||
+          (
+            hasPlatformRole(['support_admin'])
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'state',
+              'trialStartedAt',
+              'trialExpiresAt',
+              'trialExtendedByDays',
+              'suspendedAt',
+              'suspensionReason',
+              'supportNotes',
+              'updatedAt',
+              'updatedByUid'
+            ])
+            && incoming().state in ['trialing', 'expired', 'suspended']
+            && incoming().updatedByUid == request.auth.uid
+          )
+          ||
+          (
+            hasPermission(merchantId, 'billing.manage')
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'preferredCurrency',
+              'preferredInterval',
+              'pendingPaymentReference',
+              'cancelAtPeriodEnd',
+              'cancelledAt',
+              'updatedAt',
+              'updatedByUid'
+            ])
+            && incoming().state == existing().state
+            && incoming().planId == existing().planId
+            && (
+              (!('trialExpiresAt' in existing()) && !('trialExpiresAt' in incoming()))
+              || ('trialExpiresAt' in existing() && 'trialExpiresAt' in incoming() && incoming().trialExpiresAt == existing().trialExpiresAt)
+            )
+            && incoming().updatedByUid == request.auth.uid
+          )
+          ||
+          (
+            hasPermission(merchantId, 'ai.use')
+            && hasWritableSubscription(merchantId)
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'aiUsageMonth',
+              'aiScansUsedThisMonth',
+              'updatedAt',
+              'updatedByUid'
+            ])
+            && incoming().updatedByUid == request.auth.uid
+            && incoming().aiScansUsedThisMonth is int
+            && (
+              (incoming().aiUsageMonth != existing().aiUsageMonth && incoming().aiScansUsedThisMonth == 1)
+              || (incoming().aiUsageMonth == existing().aiUsageMonth && incoming().aiScansUsedThisMonth == existing().aiScansUsedThisMonth + 1)
+            )
+            && incoming().aiScansUsedThisMonth <= existing().lockedLimits.aiScansPerMonth
+          )
+        );
+
+      allow delete: if false;
+    }
+
+    // -----------------------------------------------------------------------
+    // 12. /payment_transactions/{txId} — Paystack References & Audit
+    // -----------------------------------------------------------------------
+    match /payment_transactions/{txId} {
+      allow get: if isValidId(txId)
+        && (isPlatformAdmin() || (resource != null && hasPermission(resource.data.merchantId, 'billing.manage')));
+
+      allow list: if isPlatformAdmin()
+        || (isSignedIn() && resource.data.merchantId is string && hasPermission(resource.data.merchantId, 'billing.manage'));
+
+      allow create: if isVerifiedEmail()
+        && isValidId(txId)
+        && noFixtureFlag(incoming())
+        && incoming().txId == txId
+        && isValidId(incoming().merchantId)
+        && incoming().requestedCurrency in ['NGN', 'USD']
+        && incoming().expectedAmountMinor is int && incoming().expectedAmountMinor >= 0
+        && isValidCreatedTimestamps(incoming())
+        && (
+          hasPlatformRole(['platform_super_admin', 'billing_admin'])
+          ||
+          (
+            hasPermission(incoming().merchantId, 'billing.manage')
+            && incoming().status == 'pending'
+            && incoming().initiatedByUid == request.auth.uid
+          )
+        );
+
+      allow update: if hasPlatformRole(['platform_super_admin', 'billing_admin'])
+        && isValidId(txId)
+        && noFixtureFlag(incoming())
+        && incoming().txId == txId
+        && incoming().merchantId == existing().merchantId
+        && isValidUpdatedTimestamp(incoming(), existing());
+
+      allow delete: if false;
+    }
+
+    // -----------------------------------------------------------------------
+    // 13. /webhook_events/{eventId} — Verified Paystack Webhook Idempotency
+    // -----------------------------------------------------------------------
+    match /webhook_events/{eventId} {
+      allow get, list: if hasPlatformRole(['platform_super_admin', 'billing_admin', 'readonly_analyst']);
+
+      allow create, update: if hasPlatformRole(['platform_super_admin', 'billing_admin'])
+        && isValidId(eventId)
+        && noFixtureFlag(incoming())
+        && incoming().eventId == eventId;
+
+      allow delete: if false;
+    }
+
+    // -----------------------------------------------------------------------
+    // 14. /subscription_invoices/{invoiceId} — Invoices & Receipts
+    // -----------------------------------------------------------------------
+    match /subscription_invoices/{invoiceId} {
+      allow get: if isValidId(invoiceId)
+        && (isPlatformAdmin() || (resource != null && hasPermission(resource.data.merchantId, 'billing.manage')));
+
+      allow list: if isPlatformAdmin()
+        || (isSignedIn() && resource.data.merchantId is string && hasPermission(resource.data.merchantId, 'billing.manage'));
+
+      allow create, update: if hasPlatformRole(['platform_super_admin', 'billing_admin'])
+        && isValidId(invoiceId)
+        && noFixtureFlag(incoming())
+        && incoming().invoiceId == invoiceId
+        && isValidId(incoming().merchantId);
+
+      allow delete: if false;
+    }
+
+    // -----------------------------------------------------------------------
+    // 15. /billing_notifications/{notifId} — Lifecycle Delivery & Dedupe Log
+    // -----------------------------------------------------------------------
+    match /billing_notifications/{notifId} {
+      allow get: if isValidId(notifId)
+        && (isPlatformAdmin() || (resource != null && isActiveMember(resource.data.merchantId)));
+
+      allow list: if isPlatformAdmin()
+        || (isSignedIn() && resource.data.merchantId is string && isActiveMember(resource.data.merchantId));
+
+      allow create: if isValidId(notifId)
+        && noFixtureFlag(incoming())
+        && incoming().notifId == notifId
+        && isValidId(incoming().merchantId)
+        && incoming().createdAt is timestamp
+        && incoming().createdAt == request.time
+        && (
+          isPlatformAdmin()
+          || isActiveMember(incoming().merchantId)
+          || existsAfter(membershipAfterPath(incoming().merchantId, request.auth.uid))
+        );
+
+      allow update, delete: if false;
     }
   }
 }
