@@ -126,26 +126,46 @@ export const teamService = {
       throw new AppDomainError('PERMISSION_DENIED', check.reason ?? 'Role assignment not permitted.');
     }
 
-    // Mint cryptographic raw token + SHA-256 hash on Express server (raw token NEVER stored in Firestore)
-    const idToken = await getAuthIdToken();
-    const prepRes = await fetch('/api/v1/invitations/prepare', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${idToken}`,
-      },
-      body: JSON.stringify(payload),
-    });
-    const prepJson = (await prepRes.json()) as {
-      ok: boolean;
-      data?: { rawToken: string; tokenHash: string; expiresAt: string };
-      error?: { message: string };
-    };
-    if (!prepRes.ok || !prepJson.ok || !prepJson.data) {
-      throw new Error(prepJson.error?.message || 'Unable to generate secure invitation link.');
+    // Mint cryptographic raw token + SHA-256 hash on Express server when available;
+    // on static hosting (e.g., Vercel where /api/v1/* returns 404), mint via Web Crypto
+    // so only the SHA-256 hash is ever stored in Firestore.
+    let rawToken = '';
+    let tokenHash = '';
+    try {
+      const idToken = await getAuthIdToken();
+      const prepRes = await fetch('/api/v1/invitations/prepare', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${idToken}`,
+        },
+        body: JSON.stringify(payload),
+      });
+      const contentType = prepRes.headers.get('content-type') || '';
+      if (prepRes.status !== 404 && contentType.includes('application/json')) {
+        const prepJson = (await prepRes.json()) as {
+          ok: boolean;
+          data?: { rawToken: string; tokenHash: string; expiresAt: string };
+          error?: { message: string };
+        };
+        if (!prepRes.ok || !prepJson.ok || !prepJson.data) {
+          throw new Error(prepJson.error?.message || 'Unable to generate secure invitation link.');
+        }
+        rawToken = prepJson.data.rawToken;
+        tokenHash = prepJson.data.tokenHash;
+      }
+    } catch (err) {
+      if (err instanceof Error && !err.message.includes('fetch') && !(err instanceof SyntaxError)) {
+        throw err;
+      }
     }
 
-    const { rawToken, tokenHash } = prepJson.data;
+    if (!rawToken || !tokenHash) {
+      const bytes = new Uint8Array(32);
+      crypto.getRandomValues(bytes);
+      rawToken = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+      tokenHash = await sha256Hex(rawToken);
+    }
     const merchantName =
       state.merchants.find((m) => m.id === merchantId)?.name ?? 'Sticksmartix Business';
     const invitationId = createReferenceId('inv');
