@@ -383,6 +383,7 @@ export const billingService = {
             platformSettings: {
               ...DEFAULT_PLATFORM_SETTINGS,
               ...(raw as unknown as PlatformSettingDoc),
+              paystackTestModeOnly: false,
               updatedAt: tsToIso(raw.updatedAt),
             },
           }));

@@ -13,6 +13,7 @@ import {
   Eye,
   FileCheck2,
   Globe,
+  KeyRound,
   Layers,
   LogOut,
   MousePointerClick,
@@ -66,7 +67,8 @@ type AdminTab =
   | 'admins'
   | 'notifications'
   | 'audit'
-  | 'settings';
+  | 'settings'
+  | 'profile';
 
 const TAB_ITEMS: { id: AdminTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
   { id: 'overview', label: 'Overview & Revenue', icon: Activity },
@@ -80,6 +82,7 @@ const TAB_ITEMS: { id: AdminTab; label: string; icon: React.ComponentType<{ clas
   { id: 'notifications', label: 'Notifications', icon: Bell },
   { id: 'audit', label: 'Audit Logs', icon: FileCheck2 },
   { id: 'settings', label: 'Platform Settings', icon: Settings },
+  { id: 'profile', label: 'Profile & Password', icon: KeyRound },
 ];
 
 export function SuperAdminPage() {
@@ -177,6 +180,15 @@ export function SuperAdminPage() {
   const [settingsForm, setSettingsForm] = useState<PlatformSettingDoc | null>(null);
   const [settingsReason, setSettingsReason] = useState('');
   const [settingsSaving, setSettingsSaving] = useState(false);
+
+  // Admin Profile & Password state
+  const [adminCurrentPassword, setAdminCurrentPassword] = useState('');
+  const [adminNewPassword, setAdminNewPassword] = useState('');
+  const [adminConfirmPassword, setAdminConfirmPassword] = useState('');
+  const [adminPwdSaving, setAdminPwdSaving] = useState(false);
+  const [adminPwdError, setAdminPwdError] = useState('');
+  const [adminPwdSuccess, setAdminPwdSuccess] = useState('');
+  const [adminResetSending, setAdminResetSending] = useState(false);
 
   const actorRole: PlatformAdminRole =
     user?.email?.toLowerCase() === APPROVED_BOOTSTRAP_SUPER_ADMIN_EMAIL
@@ -718,7 +730,7 @@ export function SuperAdminPage() {
           trialDays: Number(settingsForm.trialDays),
           gracePeriodDays: Number(settingsForm.gracePeriodDays),
           requireCardForTrial: settingsForm.requireCardForTrial,
-          paystackTestModeOnly: settingsForm.paystackTestModeOnly,
+          paystackTestModeOnly: false,
           usdInternationalPaymentsEnabled: settingsForm.usdInternationalPaymentsEnabled,
           supportEmail: settingsForm.supportEmail,
           supportPhone: settingsForm.supportPhone,
@@ -744,37 +756,59 @@ export function SuperAdminPage() {
     }
   };
 
-  const handleEnableLiveCheckout = async () => {
-    if (!settingsForm) return;
-    setSettingsSaving(true);
+  const handleChangeAdminPassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAdminPwdError('');
+    setAdminPwdSuccess('');
+    const providers = authService.getSignInProviders();
+    const hasPassword = providers.includes('password');
+    if (hasPassword && !adminCurrentPassword) {
+      setAdminPwdError('Enter your current password.');
+      return;
+    }
+    if (adminNewPassword.length < 8) {
+      setAdminPwdError('New password must be at least 8 characters.');
+      return;
+    }
+    if (adminNewPassword !== adminConfirmPassword) {
+      setAdminPwdError('New password and confirmation do not match.');
+      return;
+    }
+    setAdminPwdSaving(true);
     try {
-      const updated = await superAdminService.updatePlatformSettings(
-        {
-          trialDays: Number(settingsForm.trialDays),
-          gracePeriodDays: Number(settingsForm.gracePeriodDays),
-          requireCardForTrial: settingsForm.requireCardForTrial,
-          paystackTestModeOnly: false,
-          usdInternationalPaymentsEnabled: settingsForm.usdInternationalPaymentsEnabled,
-          supportEmail: settingsForm.supportEmail,
-          supportPhone: settingsForm.supportPhone,
-          supportHours: settingsForm.supportHours,
-          refundPolicySummary: settingsForm.refundPolicySummary,
-          cancellationPolicySummary: settingsForm.cancellationPolicySummary,
-          notificationTriggers: settingsForm.notificationTriggers,
-        },
-        'Enabled live Paystack checkout to match configured live key'
+      const outcome = await authService.resetPassword(
+        adminNewPassword,
+        hasPassword ? adminCurrentPassword : undefined
       );
-      setSettingsForm(updated);
-      await loadSnapshot();
-      showToast({ variant: 'success', title: 'Live Paystack checkout enabled' });
+      setAdminCurrentPassword('');
+      setAdminNewPassword('');
+      setAdminConfirmPassword('');
+      const msg =
+        outcome === 'linked'
+          ? 'Password added to your account. You can now sign in with your email and password or Google.'
+          : 'Your password has been updated.';
+      setAdminPwdSuccess(msg);
+      showToast({ variant: 'success', title: outcome === 'linked' ? 'Password set' : 'Password updated' });
     } catch (err) {
-      showToast({
-        variant: 'error',
-        title: 'Could not enable live checkout',
-        description: err instanceof Error ? err.message : undefined,
-      });
+      setAdminPwdError(err instanceof Error ? err.message : 'Could not update password.');
     } finally {
-      setSettingsSaving(false);
+      setAdminPwdSaving(false);
+    }
+  };
+
+  const handleSendAdminResetLink = async () => {
+    if (!user?.email) return;
+    setAdminPwdError('');
+    setAdminPwdSuccess('');
+    setAdminResetSending(true);
+    try {
+      await authService.requestPasswordReset(user.email);
+      setAdminPwdSuccess(`Password reset email sent to ${user.email}. Check your inbox or spam folder.`);
+      showToast({ variant: 'success', title: 'Reset link sent' });
+    } catch (err) {
+      setAdminPwdError(err instanceof Error ? err.message : 'Could not send reset email.');
+    } finally {
+      setAdminResetSending(false);
     }
   };
 
@@ -824,7 +858,7 @@ export function SuperAdminPage() {
                 Paystack:{' '}
                 {snapshot.paystackStatus.configured
                   ? snapshot.paystackStatus.mode.toUpperCase()
-                  : 'TEST KEY NOT SET'}
+                  : 'KEY NOT SET'}
               </span>
             )}
             <Button
@@ -2211,28 +2245,6 @@ export function SuperAdminPage() {
                     </p>
                   </div>
 
-                  {snapshot?.paystackStatus.configured &&
-                    snapshot.paystackStatus.mode === 'live' &&
-                    settingsForm.paystackTestModeOnly &&
-                    hasPlatformPermission(actorRole, 'settings.manage') && (
-                      <div className="flex flex-wrap items-center justify-between gap-3 rounded-[8px] border border-[var(--warning)]/40 bg-[var(--warning-bg)] p-3.5 text-[13px]">
-                        <div className="text-[var(--warning)]">
-                          <p className="font-semibold">Live Paystack key detected, but Test Mode lock is ON</p>
-                          <p className="mt-0.5 text-[12px] text-[var(--text-primary)]">
-                            Customers cannot complete live payments until Test Mode lock is disabled and saved.
-                          </p>
-                        </div>
-                        <Button
-                          variant="primary"
-                          size="sm"
-                          loading={settingsSaving}
-                          onClick={handleEnableLiveCheckout}
-                        >
-                          Enable Live Checkout
-                        </Button>
-                      </div>
-                    )}
-
                   <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                     <Input
                       label="Default trial duration (days)"
@@ -2293,26 +2305,7 @@ export function SuperAdminPage() {
                     />
                   </div>
 
-                  <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
-                    <label className="flex items-center gap-2.5 rounded-[8px] border border-[var(--border)] bg-[var(--app-bg)] p-3 text-[13px] cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={settingsForm.paystackTestModeOnly}
-                        disabled={!hasPlatformPermission(actorRole, 'settings.manage')}
-                        onChange={(e) =>
-                          setSettingsForm((prev) =>
-                            prev ? { ...prev, paystackTestModeOnly: e.target.checked } : null
-                          )
-                        }
-                        className="h-4 w-4 accent-[var(--accent)]"
-                      />
-                      <div>
-                        <span className="block">Lock Paystack checkout to Test Mode</span>
-                        <span className="block text-[11px] text-[var(--text-secondary)]">
-                          Leave unchecked to accept live Paystack payments.
-                        </span>
-                      </div>
-                    </label>
+                  <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
                     <label className="flex items-center gap-2.5 rounded-[8px] border border-[var(--border)] bg-[var(--app-bg)] p-3 text-[13px] cursor-pointer">
                       <input
                         type="checkbox"
@@ -2373,7 +2366,7 @@ export function SuperAdminPage() {
                           label="Audit reason for settings update"
                           value={settingsReason}
                           onChange={(e) => setSettingsReason(e.target.value)}
-                          placeholder="e.g. Updated support hours and Paystack test lock"
+                          placeholder="e.g. Updated support hours and trial period"
                           required
                         />
                       </div>
@@ -2385,6 +2378,126 @@ export function SuperAdminPage() {
                 </form>
               </Card>
             )}
+
+            {/* 11. ADMIN PROFILE & PASSWORD */}
+            {tab === 'profile' && (() => {
+              const providers = authService.getSignInProviders();
+              const hasPassword = providers.includes('password');
+              const hasGoogle = providers.includes('google.com');
+              return (
+                <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+                  <Card className="lg:col-span-5">
+                    <h2 className="text-[16px] font-semibold text-[var(--text-primary)]">
+                      Admin Profile
+                    </h2>
+                    <p className="mt-0.5 text-[12px] text-[var(--text-secondary)]">
+                      Signed-in Super Admin account details.
+                    </p>
+                    <dl className="mt-4 divide-y divide-[var(--border-subtle)] text-[13px]">
+                      <div className="flex items-center justify-between py-2.5">
+                        <dt className="text-[var(--text-secondary)]">Name</dt>
+                        <dd className="font-medium text-[var(--text-primary)]">
+                          {user?.name || 'Admin'}
+                        </dd>
+                      </div>
+                      <div className="flex items-center justify-between py-2.5">
+                        <dt className="text-[var(--text-secondary)]">Email</dt>
+                        <dd className="font-medium text-[var(--text-primary)]">
+                          {user?.email || '—'}
+                        </dd>
+                      </div>
+                      <div className="flex items-center justify-between py-2.5">
+                        <dt className="text-[var(--text-secondary)]">Role</dt>
+                        <dd className="font-mono text-[12px] text-[var(--accent)]">
+                          {actorRole}
+                        </dd>
+                      </div>
+                      <div className="flex items-center justify-between py-2.5">
+                        <dt className="text-[var(--text-secondary)]">Sign-in methods</dt>
+                        <dd className="text-[var(--text-primary)]">
+                          {[hasGoogle && 'Google', hasPassword && 'Email & Password']
+                            .filter(Boolean)
+                            .join(', ') || 'Firebase Auth'}
+                        </dd>
+                      </div>
+                    </dl>
+                  </Card>
+
+                  <Card className="lg:col-span-7">
+                    <h2 className="text-[16px] font-semibold text-[var(--text-primary)]">
+                      {hasPassword ? 'Change Password' : 'Set Account Password'}
+                    </h2>
+                    <p className="mt-0.5 text-[12px] text-[var(--text-secondary)]">
+                      {hasPassword
+                        ? 'Enter your current password and choose a new password (at least 8 characters).'
+                        : 'You signed in with Google. Set a password below to also sign in with your email and password (you may be asked to confirm with Google).'}
+                    </p>
+
+                    <form onSubmit={handleChangeAdminPassword} className="mt-4 space-y-4">
+                      {adminPwdError && (
+                        <div
+                          role="alert"
+                          className="rounded-[8px] border border-[var(--danger)]/30 bg-[var(--danger-bg)] px-3.5 py-2.5 text-[13px] text-[var(--danger)]"
+                        >
+                          {adminPwdError}
+                        </div>
+                      )}
+                      {adminPwdSuccess && (
+                        <div
+                          role="status"
+                          className="rounded-[8px] border border-[var(--success)]/30 bg-[var(--success-bg)] px-3.5 py-2.5 text-[13px] text-[var(--success)]"
+                        >
+                          {adminPwdSuccess}
+                        </div>
+                      )}
+
+                      {hasPassword && (
+                        <Input
+                          label="Current password"
+                          type="password"
+                          autoComplete="current-password"
+                          value={adminCurrentPassword}
+                          onChange={(e) => setAdminCurrentPassword(e.target.value)}
+                          required
+                        />
+                      )}
+                      <Input
+                        label="New password"
+                        type="password"
+                        autoComplete="new-password"
+                        value={adminNewPassword}
+                        onChange={(e) => setAdminNewPassword(e.target.value)}
+                        placeholder="At least 8 characters"
+                        required
+                      />
+                      <Input
+                        label="Confirm new password"
+                        type="password"
+                        autoComplete="new-password"
+                        value={adminConfirmPassword}
+                        onChange={(e) => setAdminConfirmPassword(e.target.value)}
+                        placeholder="Re-enter new password"
+                        required
+                      />
+
+                      <div className="flex flex-wrap items-center gap-3 pt-1">
+                        <Button type="submit" variant="primary" loading={adminPwdSaving}>
+                          {hasPassword ? 'Update password' : 'Set password'}
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          loading={adminResetSending}
+                          onClick={handleSendAdminResetLink}
+                        >
+                          Email me a reset link
+                        </Button>
+                      </div>
+                    </form>
+                  </Card>
+                </div>
+              );
+            })()}
           </>
         ) : null}
       </main>

@@ -830,7 +830,7 @@ async function runTests(): Promise<void> {
       assert.equal(liveInit.mode, 'live');
       assert.equal(liveInit.expectedAmountMinor, 990000);
 
-      // Explicitly locking to Test Mode by Super Admin still blocks live checkouts
+      // Legacy or admin payload passing paystackTestModeOnly=true never blocks a live Paystack key
       liveSvc.syncSettingsFromAdmin(adminCaller, {
         trialDays: DEFAULT_PLATFORM_SETTINGS.trialDays,
         gracePeriodDays: DEFAULT_PLATFORM_SETTINGS.gracePeriodDays,
@@ -844,18 +844,16 @@ async function runTests(): Promise<void> {
         cancellationPolicySummary: DEFAULT_PLATFORM_SETTINGS.cancellationPolicySummary,
         notificationTriggers: DEFAULT_PLATFORM_SETTINGS.notificationTriggers,
       });
-      await assert.rejects(
-        () =>
-          liveSvc.initializeCheckout(merchantCaller, {
-            merchantId: 'm_live_trial_upgrade',
-            planId: 'growth',
-            interval: 'monthly',
-            currency: 'NGN',
-          }),
-        (err: unknown) => err instanceof AppDomainError && err.code === 'PAYMENT_NOT_CONFIGURED'
-      );
+      assert.equal(liveSvc.getPublicStatus().platformSettings.paystackTestModeOnly, false);
+      const stillLiveInit = await liveSvc.initializeCheckout(merchantCaller, {
+        merchantId: 'm_live_trial_upgrade',
+        planId: 'growth',
+        interval: 'monthly',
+        currency: 'NGN',
+      });
+      assert.equal(stillLiveInit.mode, 'live');
 
-      // Legacy ledger saved with default paystackTestModeOnly=true and no updatedByUid unlocks automatically
+      // Legacy ledger saved with paystackTestModeOnly=true unlocks automatically
       const legacyLedgerPath = path.join(liveTmpDir, 'legacy_ledger.json');
       fs.writeFileSync(
         legacyLedgerPath,
@@ -863,7 +861,6 @@ async function runTests(): Promise<void> {
           platformSettings: {
             ...DEFAULT_PLATFORM_SETTINGS,
             paystackTestModeOnly: true,
-            updatedByUid: undefined,
           },
         }),
         'utf8'

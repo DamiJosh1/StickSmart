@@ -89,7 +89,6 @@ export function BillingPage() {
     paymentTransactions,
     subscriptionInvoices,
     isDemoMode,
-    isPlatformAdmin,
   } = useAppStore();
   const liveNowMs = useLiveNow(serverTimeOffsetMs);
   const trialCountdown = entitlement.isTrialing
@@ -621,24 +620,6 @@ export function BillingPage() {
               settlement on Paystack requires merchant international-payout approval on the company
               Paystack account.
             </span>
-          </div>
-        )}
-
-        {platformSettings.paystackTestModeOnly && isPlatformAdmin && (
-          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-[8px] border border-[var(--warning)]/40 bg-[var(--warning-bg)] px-3.5 py-2.5 text-[12px] text-[var(--warning)]">
-            <div className="flex items-start gap-2">
-              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-              <span>
-                Checkout is currently locked to Test Mode in your saved Platform Settings. Open Super Admin settings to enable live Paystack payments.
-              </span>
-            </div>
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={() => navigate(ROUTES.ADMIN)}
-            >
-              Open Admin Settings
-            </Button>
           </div>
         )}
 

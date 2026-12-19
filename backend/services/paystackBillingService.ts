@@ -226,9 +226,7 @@ export class PaystackBillingService {
           ? {
               ...defaults.platformSettings,
               ...parsed.platformSettings,
-              paystackTestModeOnly: parsed.platformSettings.updatedByUid
-                ? Boolean(parsed.platformSettings.paystackTestModeOnly)
-                : false,
+              paystackTestModeOnly: false,
               notificationTriggers: {
                 ...defaults.platformSettings.notificationTriggers,
                 ...(parsed.platformSettings.notificationTriggers ?? {}),
@@ -336,7 +334,7 @@ export class PaystackBillingService {
         trialDays: s.trialDays,
         gracePeriodDays: s.gracePeriodDays,
         requireCardForTrial: s.requireCardForTrial,
-        paystackTestModeOnly: s.paystackTestModeOnly,
+        paystackTestModeOnly: false,
         usdInternationalPaymentsEnabled: s.usdInternationalPaymentsEnabled,
         supportEmail: s.supportEmail,
         supportPhone: s.supportPhone,
@@ -465,17 +463,11 @@ export class PaystackBillingService {
     if (!secretKey) {
       throw new AppDomainError(
         'PAYMENT_NOT_CONFIGURED',
-        'Paystack server secret key (PAYSTACK_SECRET_KEY) is not configured yet. Configure live or test credentials on the server before initiating checkout.'
+        'Paystack server secret key (PAYSTACK_SECRET_KEY) is not configured yet. Configure it on the server before initiating checkout.'
       );
     }
 
     const mode: 'test' | 'live' = secretKey.startsWith('sk_live_') ? 'live' : 'test';
-    if (this.state.platformSettings.paystackTestModeOnly && mode === 'live') {
-      throw new AppDomainError(
-        'PAYMENT_NOT_CONFIGURED',
-        'Platform settings currently lock checkout to Paystack Test Mode. Disable "Lock Paystack checkout to Test Mode" in Super Admin settings to accept live payments.'
-      );
-    }
 
     const reference = createReferenceId('psk');
     const nowIso = new Date().toISOString();
@@ -1274,6 +1266,7 @@ export class PaystackBillingService {
     const updated: PlatformSettingDoc = {
       settingId: 'global',
       ...parsed,
+      paystackTestModeOnly: false,
       trialExpiryBehavior: 'read_only',
       updatedAt: nowIso,
       updatedByUid: caller.uid,

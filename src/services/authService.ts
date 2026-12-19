@@ -2,6 +2,7 @@ import {
   createUserWithEmailAndPassword,
   EmailAuthProvider,
   GoogleAuthProvider,
+  linkWithCredential,
   onAuthStateChanged,
   reauthenticateWithCredential,
   reauthenticateWithPopup,
@@ -915,18 +916,32 @@ export const authService = {
     }
   },
 
-  async resetPassword(newPassword: string, currentPassword?: string): Promise<void> {
+  getSignInProviders(): string[] {
+    return auth.currentUser?.providerData.map((p) => p.providerId) ?? [];
+  },
+
+  async resetPassword(newPassword: string, currentPassword?: string): Promise<'updated' | 'linked'> {
     if (newPassword.length < 8) {
       throw new Error('New password must be at least 8 characters.');
     }
-    if (!auth.currentUser) {
+    const user = auth.currentUser;
+    if (!user) {
       throw new Error('Sign in to update your password.');
     }
+    const hasPasswordProvider = user.providerData.some((p) => p.providerId === 'password');
     try {
-      if (!hasRecentAuthentication(auth.currentUser)) {
-        await this.reauthenticateCurrentUser(currentPassword);
+      if (!hasRecentAuthentication(user)) {
+        await this.reauthenticateCurrentUser(hasPasswordProvider ? currentPassword : undefined);
       }
-      await updatePassword(auth.currentUser, newPassword);
+      if (hasPasswordProvider) {
+        await updatePassword(user, newPassword);
+        return 'updated';
+      }
+      if (!user.email) {
+        throw new Error('Your account does not have an email address for password sign-in.');
+      }
+      await linkWithCredential(user, EmailAuthProvider.credential(user.email, newPassword));
+      return 'linked';
     } catch (error) {
       throw new Error(mapFirebaseAuthError(error, 'password_update'));
     }
