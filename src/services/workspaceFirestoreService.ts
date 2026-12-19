@@ -2,7 +2,9 @@ import {
   collection,
   doc,
   onSnapshot,
+  query,
   setDoc,
+  where,
   writeBatch,
   type Unsubscribe,
 } from 'firebase/firestore';
@@ -175,7 +177,7 @@ export function subscribeWorkspaceOperations(merchantId: string): void {
   ) => {
     const colPath = `merchants/${merchantId}/${collectionName}`;
     const unsub = onSnapshot(
-      collection(db, colPath),
+      query(collection(db, colPath), where('merchantId', '==', merchantId)),
       (snap) => {
         const docs = snap.docs.map((d) => d.data() as T);
         apply(docs);

@@ -806,6 +806,80 @@ async function runTests(): Promise<void> {
     assert.equal(exactSummary.todayClicks, 19);
   }
 
+  // -------------------------------------------------------------------------
+  // 8. Live Paystack Key Allowed by Default, Admin Lock Still Enforced
+  // -------------------------------------------------------------------------
+  {
+    assert.equal(DEFAULT_PLATFORM_SETTINGS.paystackTestModeOnly, false);
+    const liveTmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sticksmart-live-paystack-'));
+    const liveLedgerPath = path.join(liveTmpDir, 'ledger.json');
+    try {
+      const liveSvc = new PaystackBillingService({
+        secretKey: 'sk_live_sticksmart_unit_secret',
+        webhookSecret: 'whsec_live_sticksmart_unit_webhook',
+        ledgerFilePath: liveLedgerPath,
+        fetcher: mockFetcher,
+      });
+      const liveInit = await liveSvc.initializeCheckout(merchantCaller, {
+        merchantId: 'm_live_trial_upgrade',
+        merchantName: 'Trial Early Upgrade Shop',
+        planId: 'growth',
+        interval: 'monthly',
+        currency: 'NGN',
+      });
+      assert.equal(liveInit.mode, 'live');
+      assert.equal(liveInit.expectedAmountMinor, 990000);
+
+      // Explicitly locking to Test Mode by Super Admin still blocks live checkouts
+      liveSvc.syncSettingsFromAdmin(adminCaller, {
+        trialDays: DEFAULT_PLATFORM_SETTINGS.trialDays,
+        gracePeriodDays: DEFAULT_PLATFORM_SETTINGS.gracePeriodDays,
+        requireCardForTrial: DEFAULT_PLATFORM_SETTINGS.requireCardForTrial,
+        paystackTestModeOnly: true,
+        usdInternationalPaymentsEnabled: DEFAULT_PLATFORM_SETTINGS.usdInternationalPaymentsEnabled,
+        supportEmail: DEFAULT_PLATFORM_SETTINGS.supportEmail,
+        supportPhone: DEFAULT_PLATFORM_SETTINGS.supportPhone,
+        supportHours: DEFAULT_PLATFORM_SETTINGS.supportHours,
+        refundPolicySummary: DEFAULT_PLATFORM_SETTINGS.refundPolicySummary,
+        cancellationPolicySummary: DEFAULT_PLATFORM_SETTINGS.cancellationPolicySummary,
+        notificationTriggers: DEFAULT_PLATFORM_SETTINGS.notificationTriggers,
+      });
+      await assert.rejects(
+        () =>
+          liveSvc.initializeCheckout(merchantCaller, {
+            merchantId: 'm_live_trial_upgrade',
+            planId: 'growth',
+            interval: 'monthly',
+            currency: 'NGN',
+          }),
+        (err: unknown) => err instanceof AppDomainError && err.code === 'PAYMENT_NOT_CONFIGURED'
+      );
+
+      // Legacy ledger saved with default paystackTestModeOnly=true and no updatedByUid unlocks automatically
+      const legacyLedgerPath = path.join(liveTmpDir, 'legacy_ledger.json');
+      fs.writeFileSync(
+        legacyLedgerPath,
+        JSON.stringify({
+          platformSettings: {
+            ...DEFAULT_PLATFORM_SETTINGS,
+            paystackTestModeOnly: true,
+            updatedByUid: undefined,
+          },
+        }),
+        'utf8'
+      );
+      const legacySvc = new PaystackBillingService({
+        secretKey: 'sk_live_sticksmart_unit_secret',
+        webhookSecret: 'whsec_live_sticksmart_unit_webhook',
+        ledgerFilePath: legacyLedgerPath,
+        fetcher: mockFetcher,
+      });
+      assert.equal(legacySvc.getPublicStatus().platformSettings.paystackTestModeOnly, false);
+    } finally {
+      fs.rmSync(liveTmpDir, { recursive: true, force: true });
+    }
+  }
+
   console.log('All monetization, trial, Paystack webhook, Super Admin, and security rules checks passed.');
 }
 

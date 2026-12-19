@@ -244,7 +244,7 @@ export const DEFAULT_PLATFORM_SETTINGS: PlatformSettingDoc = {
   gracePeriodDays: 3,
   requireCardForTrial: false,
   trialExpiryBehavior: 'read_only',
-  paystackTestModeOnly: true,
+  paystackTestModeOnly: false,
   usdInternationalPaymentsEnabled: false,
   supportEmail: APPROVED_BOOTSTRAP_SUPER_ADMIN_EMAIL,
   supportPhone: '',

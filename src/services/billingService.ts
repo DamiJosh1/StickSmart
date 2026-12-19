@@ -115,7 +115,25 @@ export function resolveEffectiveSubscription(
 
   const fsUpdated = Date.parse(fsSub.updatedAt || '');
   const srvUpdated = Date.parse(srvSub.updatedAt || '');
-  if (!Number.isNaN(srvUpdated) && (Number.isNaN(fsUpdated) || srvUpdated >= fsUpdated)) {
+  const srvPeriodEnd = Date.parse(srvSub.currentPeriodEnd || '');
+  const srvHasActivePaidPeriod =
+    srvSub.state === 'active' &&
+    Boolean(srvSub.lastPaymentReference) &&
+    !Number.isNaN(srvPeriodEnd) &&
+    srvPeriodEnd > getServerNowMs(snapshot);
+  const fsHasOwnPaidOrOverride =
+    fsSub.manualOverride ||
+    fsSub.comped ||
+    (fsSub.state === 'active' &&
+      Boolean(fsSub.lastPaymentReference) &&
+      fsSub.lastPaymentReference !== srvSub.lastPaymentReference &&
+      !Number.isNaN(fsUpdated) &&
+      (Number.isNaN(srvUpdated) || fsUpdated > srvUpdated));
+
+  if (
+    (srvHasActivePaidPeriod && !fsHasOwnPaidOrOverride) ||
+    (!Number.isNaN(srvUpdated) && (Number.isNaN(fsUpdated) || srvUpdated >= fsUpdated))
+  ) {
     return {
       ...fsSub,
       ...srvSub,

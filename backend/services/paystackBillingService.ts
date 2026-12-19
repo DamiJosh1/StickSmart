@@ -226,6 +226,9 @@ export class PaystackBillingService {
           ? {
               ...defaults.platformSettings,
               ...parsed.platformSettings,
+              paystackTestModeOnly: parsed.platformSettings.updatedByUid
+                ? Boolean(parsed.platformSettings.paystackTestModeOnly)
+                : false,
               notificationTriggers: {
                 ...defaults.platformSettings.notificationTriggers,
                 ...(parsed.platformSettings.notificationTriggers ?? {}),
@@ -462,7 +465,7 @@ export class PaystackBillingService {
     if (!secretKey) {
       throw new AppDomainError(
         'PAYMENT_NOT_CONFIGURED',
-        'Paystack server secret key (PAYSTACK_SECRET_KEY) is not configured yet. Configure test credentials on the server before initiating checkout.'
+        'Paystack server secret key (PAYSTACK_SECRET_KEY) is not configured yet. Configure live or test credentials on the server before initiating checkout.'
       );
     }
 
@@ -470,7 +473,7 @@ export class PaystackBillingService {
     if (this.state.platformSettings.paystackTestModeOnly && mode === 'live') {
       throw new AppDomainError(
         'PAYMENT_NOT_CONFIGURED',
-        'Platform settings currently lock checkout to Paystack Test Mode.'
+        'Platform settings currently lock checkout to Paystack Test Mode. Disable "Lock Paystack checkout to Test Mode" in Super Admin settings to accept live payments.'
       );
     }
 

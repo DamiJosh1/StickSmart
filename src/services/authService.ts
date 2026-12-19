@@ -228,39 +228,54 @@ function subscribeMerchantWorkspaceResources(merchantId: string, uid: string): v
   clearWorkspaceSubscriptions();
   activeObservedMerchantId = merchantId;
 
-  // 1. Stores subcollection
-  const storesPath = `merchants/${merchantId}/stores`;
-  storesUnsub = onSnapshot(
-    query(collection(db, storesPath)),
-    (snap) => {
-      const storeDocs: StoreDoc[] = snap.docs.map((d) => {
-        const raw = d.data() as Record<string, unknown>;
-        return {
-          ...(raw as unknown as StoreDoc),
-          createdAt: tsToIso(raw.createdAt),
-          updatedAt: tsToIso(raw.updatedAt),
-        };
-      });
-      setStoreState((prev) => {
-        const otherStores = prev.stores.filter((s) => s.merchantId !== merchantId);
-        const mergedStores = [...otherStores, ...storeDocs];
-        const firstActive = storeDocs.find((s) => s.status === 'active');
-        const currentStoreStillActive = storeDocs.some(
-          (s) => s.storeId === prev.activeStoreId && s.status === 'active'
-        );
-        return {
-          ...prev,
-          stores: mergedStores,
-          activeStoreId: currentStoreStillActive
-            ? prev.activeStoreId
-            : firstActive?.storeId ?? prev.activeStoreId,
-        };
-      });
-    },
-    (error) => {
-      handleFirestoreError(error, OperationType.LIST, storesPath, auth);
-    }
+  const myMem = getStoreState().memberships.find(
+    (m) => m.merchantId === merchantId && m.uid === uid
   );
+
+  // 1. Stores subcollection (explicit merchantId filter satisfies Firestore list rule check)
+  const storesPath = `merchants/${merchantId}/stores`;
+  const restrictedStoreIds =
+    myMem && myMem.storeAccess === 'selected' ? myMem.storeIds.slice(0, 10) : null;
+  if (restrictedStoreIds === null || restrictedStoreIds.length > 0) {
+    const storesQuery = restrictedStoreIds
+      ? query(
+          collection(db, storesPath),
+          where('merchantId', '==', merchantId),
+          where('storeId', 'in', restrictedStoreIds)
+        )
+      : query(collection(db, storesPath), where('merchantId', '==', merchantId));
+    storesUnsub = onSnapshot(
+      storesQuery,
+      (snap) => {
+        const storeDocs: StoreDoc[] = snap.docs.map((d) => {
+          const raw = d.data() as Record<string, unknown>;
+          return {
+            ...(raw as unknown as StoreDoc),
+            createdAt: tsToIso(raw.createdAt),
+            updatedAt: tsToIso(raw.updatedAt),
+          };
+        });
+        setStoreState((prev) => {
+          const otherStores = prev.stores.filter((s) => s.merchantId !== merchantId);
+          const mergedStores = [...otherStores, ...storeDocs];
+          const firstActive = storeDocs.find((s) => s.status === 'active');
+          const currentStoreStillActive = storeDocs.some(
+            (s) => s.storeId === prev.activeStoreId && s.status === 'active'
+          );
+          return {
+            ...prev,
+            stores: mergedStores,
+            activeStoreId: currentStoreStillActive
+              ? prev.activeStoreId
+              : firstActive?.storeId ?? prev.activeStoreId,
+          };
+        });
+      },
+      (error) => {
+        handleFirestoreError(error, OperationType.LIST, storesPath, auth);
+      }
+    );
+  }
 
   // 2. Active merchant team roster (memberships where merchantId == active)
   teamUnsub = onSnapshot(
@@ -301,9 +316,6 @@ function subscribeMerchantWorkspaceResources(merchantId: string, uid: string): v
   );
 
   // 3. Pending / historical invitations (readable if actor has staff.manage)
-  const myMem = getStoreState().memberships.find(
-    (m) => m.merchantId === merchantId && m.uid === uid
-  );
   const canManageStaff =
     myMem?.roleId === 'owner' || myMem?.permissions?.includes('staff.manage');
   if (canManageStaff) {
@@ -334,15 +346,17 @@ function subscribeMerchantWorkspaceResources(merchantId: string, uid: string): v
   if (canViewAudit) {
     const auditPath = `merchants/${merchantId}/audit_logs`;
     auditLogsUnsub = onSnapshot(
-      query(collection(db, auditPath), orderBy('createdAt', 'desc'), limit(50)),
+      query(collection(db, auditPath), where('merchantId', '==', merchantId), limit(50)),
       (snap) => {
-        const logs: AuditLogDoc[] = snap.docs.map((d) => {
-          const raw = d.data() as Record<string, unknown>;
-          return {
-            ...(raw as unknown as AuditLogDoc),
-            createdAt: tsToIso(raw.createdAt),
-          };
-        });
+        const logs: AuditLogDoc[] = snap.docs
+          .map((d) => {
+            const raw = d.data() as Record<string, unknown>;
+            return {
+              ...(raw as unknown as AuditLogDoc),
+              createdAt: tsToIso(raw.createdAt),
+            };
+          })
+          .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
         setStoreState((prev) => ({ ...prev, auditLogs: logs }));
       },
       () => {
@@ -944,11 +958,17 @@ export const authService = {
     const validated = parseStrictInput(OnboardingDraftSaveSchema, draft);
     if (getStoreState().isDemoMode || !auth.currentUser) return;
     const uid = auth.currentUser.uid;
+    const cleanDraft: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(validated)) {
+      if (value !== undefined) {
+        cleanDraft[key] = value;
+      }
+    }
     try {
       await updateDoc(doc(db, 'users', uid), {
         onboarding: {
           state: 'in_progress',
-          draft: validated,
+          draft: cleanDraft,
           updatedAt: serverTimestamp(),
         },
         emailVerified: Boolean(auth.currentUser.emailVerified),

@@ -744,6 +744,40 @@ export function SuperAdminPage() {
     }
   };
 
+  const handleEnableLiveCheckout = async () => {
+    if (!settingsForm) return;
+    setSettingsSaving(true);
+    try {
+      const updated = await superAdminService.updatePlatformSettings(
+        {
+          trialDays: Number(settingsForm.trialDays),
+          gracePeriodDays: Number(settingsForm.gracePeriodDays),
+          requireCardForTrial: settingsForm.requireCardForTrial,
+          paystackTestModeOnly: false,
+          usdInternationalPaymentsEnabled: settingsForm.usdInternationalPaymentsEnabled,
+          supportEmail: settingsForm.supportEmail,
+          supportPhone: settingsForm.supportPhone,
+          supportHours: settingsForm.supportHours,
+          refundPolicySummary: settingsForm.refundPolicySummary,
+          cancellationPolicySummary: settingsForm.cancellationPolicySummary,
+          notificationTriggers: settingsForm.notificationTriggers,
+        },
+        'Enabled live Paystack checkout to match configured live key'
+      );
+      setSettingsForm(updated);
+      await loadSnapshot();
+      showToast({ variant: 'success', title: 'Live Paystack checkout enabled' });
+    } catch (err) {
+      showToast({
+        variant: 'error',
+        title: 'Could not enable live checkout',
+        description: err instanceof Error ? err.message : undefined,
+      });
+    } finally {
+      setSettingsSaving(false);
+    }
+  };
+
   const handleSaveSupportNote = async () => {
     if (!inspectedMerchant) return;
     try {
@@ -2177,6 +2211,28 @@ export function SuperAdminPage() {
                     </p>
                   </div>
 
+                  {snapshot?.paystackStatus.configured &&
+                    snapshot.paystackStatus.mode === 'live' &&
+                    settingsForm.paystackTestModeOnly &&
+                    hasPlatformPermission(actorRole, 'settings.manage') && (
+                      <div className="flex flex-wrap items-center justify-between gap-3 rounded-[8px] border border-[var(--warning)]/40 bg-[var(--warning-bg)] p-3.5 text-[13px]">
+                        <div className="text-[var(--warning)]">
+                          <p className="font-semibold">Live Paystack key detected, but Test Mode lock is ON</p>
+                          <p className="mt-0.5 text-[12px] text-[var(--text-primary)]">
+                            Customers cannot complete live payments until Test Mode lock is disabled and saved.
+                          </p>
+                        </div>
+                        <Button
+                          variant="primary"
+                          size="sm"
+                          loading={settingsSaving}
+                          onClick={handleEnableLiveCheckout}
+                        >
+                          Enable Live Checkout
+                        </Button>
+                      </div>
+                    )}
+
                   <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                     <Input
                       label="Default trial duration (days)"
@@ -2250,7 +2306,12 @@ export function SuperAdminPage() {
                         }
                         className="h-4 w-4 accent-[var(--accent)]"
                       />
-                      <span>Lock Paystack checkout to Test Mode</span>
+                      <div>
+                        <span className="block">Lock Paystack checkout to Test Mode</span>
+                        <span className="block text-[11px] text-[var(--text-secondary)]">
+                          Leave unchecked to accept live Paystack payments.
+                        </span>
+                      </div>
                     </label>
                     <label className="flex items-center gap-2.5 rounded-[8px] border border-[var(--border)] bg-[var(--app-bg)] p-3 text-[13px] cursor-pointer">
                       <input

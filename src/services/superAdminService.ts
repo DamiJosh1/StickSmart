@@ -9,6 +9,7 @@ import {
   setDoc,
   Timestamp,
   updateDoc,
+  where,
 } from 'firebase/firestore';
 import { auth, db, handleFirestoreError, OperationType } from '../firebase';
 import {
@@ -393,7 +394,12 @@ export const superAdminService = {
     const storesEntries = await Promise.all(
       merchants.map(async (m) => {
         try {
-          const stSnap = await getDocs(collection(db, `merchants/${m.merchantId}/stores`));
+          const stSnap = await getDocs(
+            query(
+              collection(db, `merchants/${m.merchantId}/stores`),
+              where('merchantId', '==', m.merchantId)
+            )
+          );
           const list: StoreDoc[] = stSnap.docs.map((d) => {
             const raw = d.data() as Record<string, unknown>;
             return {

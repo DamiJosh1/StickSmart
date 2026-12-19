@@ -93,16 +93,18 @@ export function OnboardingPage() {
     else if (draft.operatingMode === 'simple_shop') setOperatingMode('Simple shop');
   }, [userProfile]);
 
-  const persistDraft = (targetStep: number) => {
+  const persistDraft = (targetStep: number, storeNameOverride?: string) => {
     const draft: UserOnboardingDraft = {
-      businessName: businessName.trim() || undefined,
-      country: country.trim() || undefined,
-      currency: currency.trim() || undefined,
-      timezone: timezone.trim() || undefined,
       operatingMode: mapOperatingModeToBackend(operatingMode),
-      primaryStoreName: primaryStoreName.trim() || undefined,
-      primaryStoreAddress: primaryStoreAddress.trim() || undefined,
       step: targetStep,
+      ...(businessName.trim() ? { businessName: businessName.trim() } : {}),
+      ...(country.trim() ? { country: country.trim() } : {}),
+      ...(currency.trim() ? { currency: currency.trim() } : {}),
+      ...(timezone.trim() ? { timezone: timezone.trim() } : {}),
+      ...((storeNameOverride ?? primaryStoreName).trim()
+        ? { primaryStoreName: (storeNameOverride ?? primaryStoreName).trim() }
+        : {}),
+      ...(primaryStoreAddress.trim() ? { primaryStoreAddress: primaryStoreAddress.trim() } : {}),
     };
     void authService.saveOnboardingDraft(draft).catch(() => {
       // Non-blocking background draft save
@@ -115,13 +117,15 @@ export function OnboardingPage() {
       setStepError('Enter your business name to continue.');
       return;
     }
+    let resolvedStoreName = primaryStoreName;
     if (step === 2 && !primaryStoreName.trim()) {
-      setPrimaryStoreName(`${businessName.trim()} — Main Store`);
+      resolvedStoreName = `${businessName.trim()} — Main Store`;
+      setPrimaryStoreName(resolvedStoreName);
     }
     if (step < 4) {
       const nextStep = (step + 1) as 1 | 2 | 3 | 4;
       setStep(nextStep);
-      persistDraft(nextStep);
+      persistDraft(nextStep, resolvedStoreName);
     }
   };
 

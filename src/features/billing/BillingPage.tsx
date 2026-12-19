@@ -89,6 +89,7 @@ export function BillingPage() {
     paymentTransactions,
     subscriptionInvoices,
     isDemoMode,
+    isPlatformAdmin,
   } = useAppStore();
   const liveNowMs = useLiveNow(serverTimeOffsetMs);
   const trialCountdown = entitlement.isTrialing
@@ -118,6 +119,7 @@ export function BillingPage() {
   } | null>(null);
 
   const verifiedCallbackRef = useRef<string>('');
+  const billingMessageRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (effectiveSubscription?.preferredCurrency) {
@@ -217,6 +219,7 @@ export function BillingPage() {
   };
 
   const handleCheckout = async (plan: PlanDoc) => {
+    if (checkingOutPlanId !== null) return;
     setBillingMessage(null);
     setCheckingOutPlanId(plan.planId);
     try {
@@ -246,6 +249,9 @@ export function BillingPage() {
       const msg = err instanceof Error ? err.message : 'Unable to start Paystack checkout.';
       setBillingMessage({ tone: 'danger', text: msg });
       showToast({ variant: 'error', title: 'Checkout unavailable', description: msg });
+      requestAnimationFrame(() => {
+        billingMessageRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      });
     } finally {
       setCheckingOutPlanId(null);
     }
@@ -345,6 +351,7 @@ export function BillingPage() {
 
       {billingMessage && (
         <div
+          ref={billingMessageRef}
           role="status"
           className={`mb-5 flex items-start gap-2.5 rounded-[8px] border px-4 py-3 text-[13px] ${
             billingMessage.tone === 'success'
@@ -545,8 +552,9 @@ export function BillingPage() {
               Subscription packages
             </h2>
             <p className="mt-0.5 text-[13px] text-[var(--text-secondary)]">
-              Select your preferred billing currency and cycle. Annual billing grants 12 months for
-              the price of 10 months.
+              {entitlement.isTrialing
+                ? 'You can subscribe anytime before your 7-day trial ends to activate your paid plan immediately. Annual billing grants 12 months for the price of 10 months.'
+                : 'Select your preferred billing currency and cycle. Annual billing grants 12 months for the price of 10 months.'}
             </p>
           </div>
 
@@ -616,13 +624,32 @@ export function BillingPage() {
           </div>
         )}
 
+        {platformSettings.paystackTestModeOnly && isPlatformAdmin && (
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-[8px] border border-[var(--warning)]/40 bg-[var(--warning-bg)] px-3.5 py-2.5 text-[12px] text-[var(--warning)]">
+            <div className="flex items-start gap-2">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+              <span>
+                Checkout is currently locked to Test Mode in your saved Platform Settings. Open Super Admin settings to enable live Paystack payments.
+              </span>
+            </div>
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => navigate(ROUTES.ADMIN)}
+            >
+              Open Admin Settings
+            </Button>
+          </div>
+        )}
+
         <div className="mt-5 grid grid-cols-1 gap-4 md:grid-cols-3">
           {activePlans.map((plan) => {
             const minorAmount = getPlanPriceMinor(plan, currency, interval);
             const isCurrentPlan =
               entitlement.isPaidActive && entitlement.planId === plan.planId;
+            const isThisPlanCheckingOut = checkingOutPlanId === plan.planId;
             const disabled =
-              isDemoMode || entitlement.isSuspended || minorAmount <= 0 || checkingOutPlanId !== null;
+              isDemoMode || entitlement.isSuspended || minorAmount <= 0 || isThisPlanCheckingOut;
 
             return (
               <div
@@ -705,11 +732,14 @@ export function BillingPage() {
                     variant={isCurrentPlan ? 'secondary' : 'primary'}
                     className="w-full"
                     disabled={disabled}
-                    loading={checkingOutPlanId === plan.planId}
+                    loading={isThisPlanCheckingOut}
+                    aria-disabled={checkingOutPlanId !== null && !isThisPlanCheckingOut ? true : undefined}
                     leftIcon={<CreditCard className="h-4 w-4" />}
                     onClick={() => handleCheckout(plan)}
                   >
-                    {isCurrentPlan
+                    {isThisPlanCheckingOut
+                      ? 'Starting checkout...'
+                      : isCurrentPlan
                       ? `Renew ${plan.name} via Paystack`
                       : `Subscribe with Paystack`}
                   </Button>
