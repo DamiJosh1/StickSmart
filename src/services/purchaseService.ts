@@ -302,11 +302,11 @@ export const purchaseService = {
       });
 
       // Only add stock for usable goods received (substitute goes to substitute product)
-      if (outcome === 'Substituted' && substituteProd && receivedQty > 0) {
+      if (outcome === 'Substituted' && substituteProd && baseReceived > 0) {
         const subNextQty =
           substituteProd.expectedQuantity !== null
-            ? substituteProd.expectedQuantity + receivedQty
-            : receivedQty;
+            ? substituteProd.expectedQuantity + baseReceived
+            : baseReceived;
         productUpdates.set(substituteProd.id, {
           ...substituteProd,
           expectedQuantity: subNextQty,
@@ -323,7 +323,7 @@ export const purchaseService = {
           merchantId: input.merchantId,
           productId: substituteProd.id,
           productName: substituteProd.name,
-          change: receivedQty,
+          change: baseReceived,
           unit: substituteProd.baseUnit,
           reason: 'Purchase received',
           reference: ref,
@@ -439,16 +439,57 @@ export const purchaseService = {
       }
     }
 
-    const isPartial = purchaseItems.some(
+    const finalItems: PurchaseItem[] =
+      existingPurchase && existingPurchase.status === 'Partial'
+        ? (() => {
+            const merged = existingPurchase.items.map((prevItem) => ({ ...prevItem }));
+            for (const incomingItem of purchaseItems) {
+              const matchIdx = merged.findIndex(
+                (m) =>
+                  m.productId === incomingItem.productId &&
+                  m.unit.toLowerCase() === incomingItem.unit.toLowerCase()
+              );
+              if (matchIdx >= 0) {
+                const prevItem = merged[matchIdx];
+                const totalRcv = prevItem.receivedQuantity + incomingItem.receivedQuantity;
+                const totalDmg = (prevItem.damagedQuantity || 0) + (incomingItem.damagedQuantity || 0);
+                const totalBaseRcv =
+                  (prevItem.baseUnitReceivedQuantity || 0) + incomingItem.baseUnitReceivedQuantity;
+                const stillShort = Math.max(0, prevItem.orderedQuantity - totalRcv - totalDmg);
+                merged[matchIdx] = {
+                  ...prevItem,
+                  receivedQuantity: totalRcv,
+                  damagedQuantity: totalDmg,
+                  baseUnitReceivedQuantity: totalBaseRcv,
+                  costPerUnit: incomingItem.costPerUnit ?? prevItem.costPerUnit,
+                  outcome:
+                    stillShort === 0
+                      ? totalDmg > 0
+                        ? 'Damaged'
+                        : 'Fully received'
+                      : totalRcv > 0
+                      ? 'Partially received'
+                      : incomingItem.outcome,
+                  notes: incomingItem.notes || prevItem.notes,
+                };
+              } else {
+                merged.push(incomingItem);
+              }
+            }
+            return merged;
+          })()
+        : purchaseItems;
+
+    const isPartial = finalItems.some(
       (item) =>
-        item.receivedQuantity < item.orderedQuantity ||
+        item.receivedQuantity + (item.damagedQuantity || 0) < item.orderedQuantity ||
         item.outcome === 'Partially received' ||
         item.outcome === 'Not delivered' ||
         item.outcome === 'Substituted'
     );
-    const hasCosts = purchaseItems.some((item) => item.costPerUnit !== undefined);
+    const hasCosts = finalItems.some((item) => item.costPerUnit !== undefined);
     const totalCost = hasCosts
-      ? purchaseItems.reduce(
+      ? finalItems.reduce(
           (sum, item) => sum + (item.costPerUnit ?? 0) * item.receivedQuantity,
           0
         )
@@ -466,7 +507,7 @@ export const purchaseService = {
       invoiceStatus,
       purchaseDate: input.purchaseDate,
       businessDate: bDate,
-      items: purchaseItems,
+      items: finalItems,
       status: isPartial ? 'Partial' : 'Received',
       recordStatus: isOffline ? 'Pending sync' : 'Confirmed',
       totalCost,

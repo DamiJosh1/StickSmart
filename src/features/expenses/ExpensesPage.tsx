@@ -17,6 +17,7 @@ import { expenseService, isStockPurchaseDescription } from '../../services/expen
 import type { Expense, ExpenseCategory, PaymentMethod } from '../../types';
 import { formatDateTime } from '../../utils/formatters';
 import { formatKobo, nairaToKobo, toBusinessDate } from '../../utils/money';
+import { readImageAsCompactDataUrl } from '../../utils/imageDataUrl';
 
 const EXPENSE_CATEGORIES: ExpenseCategory[] = [
   'Transportation',
@@ -312,8 +313,9 @@ export function ExpensesPage() {
                     const file = e.target.files?.[0];
                     if (file) {
                       setReceiptName(file.name);
-                      const url = URL.createObjectURL(file);
-                      setReceiptUrl(url);
+                      void readImageAsCompactDataUrl(file).then((dataUrl) => {
+                        setReceiptUrl(dataUrl ?? '');
+                      });
                     }
                   }}
                   className="block w-full text-[12px] text-[var(--text-secondary)]"

@@ -221,7 +221,9 @@ export const billingService = {
         headers: { Authorization: `Bearer ${token}` },
       });
       if (!res.ok) return;
-      const json = (await res.json()) as {
+      const contentType = res.headers.get('content-type') || '';
+      if (!contentType.includes('application/json')) return;
+      const json = (await res.json().catch(() => null)) as {
         ok?: boolean;
         data?: {
           serverTimeIso?: string;
@@ -229,8 +231,8 @@ export const billingService = {
           transactions?: PaymentTransactionDoc[];
           invoices?: SubscriptionInvoiceDoc[];
         };
-      };
-      if (!json.ok || !json.data) return;
+      } | null;
+      if (!json?.ok || !json.data) return;
 
       const serverIso = json.data.serverTimeIso;
       const offsetMs = serverIso && !Number.isNaN(Date.parse(serverIso))

@@ -132,6 +132,13 @@ export function ProductFormPage() {
       }
     }
 
+    if (!isEditing && initialQty.trim() !== '') {
+      const parsedInitial = Number(initialQty);
+      if (Number.isNaN(parsedInitial) || parsedInitial < 0) {
+        nextErrors.initialQty = 'Opening stock quantity must be zero or a positive number.';
+      }
+    }
+
     setErrors(nextErrors);
     if (Object.keys(nextErrors).length > 0) return;
 
@@ -309,6 +316,7 @@ export function ProductFormPage() {
                 min="0"
                 value={initialQty}
                 onChange={(e) => setInitialQty(e.target.value)}
+                error={errors.initialQty}
                 helperText="Leave blank if uncounted — stock will be marked Unknown."
               />
             )}

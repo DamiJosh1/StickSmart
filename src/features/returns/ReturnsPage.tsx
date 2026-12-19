@@ -379,17 +379,17 @@ export function ReturnsPage() {
                   label="Supplier"
                   value={supId}
                   onChange={(e) => {
-                    setSupId(e.target.value);
+                    const nextSupId = e.target.value;
+                    setSupId(nextSupId);
                     const nextPur = purchases.find(
                       (p) =>
                         p.merchantId === mId &&
                         p.status !== 'Awaiting delivery' &&
-                        p.supplierId === e.target.value
+                        (!nextSupId || p.supplierId === nextSupId)
                     );
-                    if (nextPur) {
-                      setPurId(nextPur.id);
-                      if (nextPur.items[0]?.productId) setSupProdId(nextPur.items[0].productId);
-                    }
+                    setPurId(nextPur?.id ?? '');
+                    const nextProdId = nextPur?.items.find((it) => it.productId && it.receivedQuantity > 0)?.productId ?? '';
+                    setSupProdId(nextProdId);
                   }}
                   options={[
                     { value: '', label: 'All suppliers' },
@@ -403,7 +403,8 @@ export function ReturnsPage() {
                   onChange={(e) => {
                     setPurId(e.target.value);
                     const p = supPurchases.find((x) => x.id === e.target.value);
-                    if (p?.items[0]?.productId) setSupProdId(p.items[0].productId);
+                    const nextProdId = p?.items.find((it) => it.productId && it.receivedQuantity > 0)?.productId ?? '';
+                    setSupProdId(nextProdId);
                   }}
                   options={supPurchases.map((p) => ({
                     value: p.id,

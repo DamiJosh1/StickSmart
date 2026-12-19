@@ -33,6 +33,7 @@ interface DraftLine {
   id: string;
   productId: string;
   quantity: number;
+  quantityInput?: string;
   unit: string;
   unitPrice: string;
   discountAmount: string;
@@ -732,7 +733,11 @@ export function RecordSalePage() {
                                 setLines((prev) =>
                                   prev.map((l) =>
                                     l.id === line.id
-                                      ? { ...l, quantity: Math.max(1, l.quantity - 1) }
+                                      ? {
+                                          ...l,
+                                          quantity: Math.max(1, l.quantity - 1),
+                                          quantityInput: undefined,
+                                        }
                                       : l
                                   )
                                 )
@@ -745,12 +750,39 @@ export function RecordSalePage() {
                               id={`qty-${line.id}`}
                               type="number"
                               min="1"
-                              value={line.quantity}
-                              onChange={(e) =>
+                              inputMode="numeric"
+                              value={line.quantityInput ?? String(line.quantity)}
+                              onChange={(e) => {
+                                const raw = e.target.value;
+                                const parsed = Number(raw);
                                 setLines((prev) =>
                                   prev.map((l) =>
                                     l.id === line.id
-                                      ? { ...l, quantity: Math.max(1, Number(e.target.value) || 1) }
+                                      ? {
+                                          ...l,
+                                          quantityInput: raw,
+                                          ...(raw.trim() !== '' &&
+                                          !Number.isNaN(parsed) &&
+                                          parsed >= 1
+                                            ? { quantity: parsed }
+                                            : {}),
+                                        }
+                                      : l
+                                  )
+                                );
+                              }}
+                              onBlur={() =>
+                                setLines((prev) =>
+                                  prev.map((l) =>
+                                    l.id === line.id
+                                      ? {
+                                          ...l,
+                                          quantity: Math.max(
+                                            1,
+                                            Number(l.quantityInput ?? l.quantity) || 1
+                                          ),
+                                          quantityInput: undefined,
+                                        }
                                       : l
                                   )
                                 )
@@ -763,7 +795,13 @@ export function RecordSalePage() {
                               onClick={() =>
                                 setLines((prev) =>
                                   prev.map((l) =>
-                                    l.id === line.id ? { ...l, quantity: l.quantity + 1 } : l
+                                    l.id === line.id
+                                      ? {
+                                          ...l,
+                                          quantity: l.quantity + 1,
+                                          quantityInput: undefined,
+                                        }
+                                      : l
                                   )
                                 )
                               }

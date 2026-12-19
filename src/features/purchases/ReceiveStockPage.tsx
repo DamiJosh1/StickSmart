@@ -100,21 +100,38 @@ export function ReceiveStockPage() {
         setSupplierId(existing.supplierId ?? '');
         setPurchaseDate(new Date().toISOString().slice(0, 10));
         setInvoiceReference(existing.invoiceReference ?? '');
+        const isPartialFollowUp = existing.status === 'Partial';
+        const remainingLines = existing.items
+          .map((item, idx) => {
+            const remaining = isPartialFollowUp
+              ? Math.max(
+                  0,
+                  item.orderedQuantity - item.receivedQuantity - (item.damagedQuantity || 0)
+                )
+              : item.orderedQuantity;
+            return { item, idx, remaining };
+          })
+          .filter((entry) => !isPartialFollowUp || entry.remaining > 0);
+        const sourceLines =
+          remainingLines.length > 0
+            ? remainingLines
+            : existing.items.map((item, idx) => ({ item, idx, remaining: 0 }));
+
         setLines(
-          existing.items.map((item, idx) => ({
+          sourceLines.map(({ item, idx, remaining }) => ({
             id: `pl_ex_${idx}`,
             productId: item.productId,
             createNewName: '',
             isCreatingNew: false,
             extractedDescription: item.extractedDescription,
-            orderedQuantity: String(item.orderedQuantity),
-            receivedQuantity: String(item.orderedQuantity),
+            orderedQuantity: String(remaining),
+            receivedQuantity: String(remaining),
             damagedQuantity: '0',
             unit: item.unit,
             conversionToBase: '',
             rememberConversion: true,
             costPerUnit: item.costPerUnit !== undefined ? String(item.costPerUnit) : '',
-            outcome: 'Fully received',
+            outcome: remaining > 0 ? 'Fully received' : 'Not delivered',
             substituteProductId: '',
             notes: item.notes ?? '',
             matchConfidence: item.matchConfidence,

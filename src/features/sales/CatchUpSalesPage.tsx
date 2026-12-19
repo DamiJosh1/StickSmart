@@ -21,6 +21,7 @@ interface CatchUpRow {
   id: string;
   productId: string;
   quantity: number;
+  quantityInput?: string;
   unit: string;
   unitPrice: string;
 }
@@ -143,6 +144,12 @@ export function CatchUpSalesPage() {
         title: 'Unallocated takings recorded',
         description: `${rec.reference} added to Sales revenue. Allocate products later when you count.`,
       });
+    } catch (err) {
+      showToast({
+        variant: 'error',
+        title: 'Unable to record takings',
+        description: err instanceof Error ? err.message : 'Check the amount and try again.',
+      });
     } finally {
       setSaving(false);
     }
@@ -189,6 +196,12 @@ export function CatchUpSalesPage() {
         variant: 'success',
         title: 'Turnover allocated to products',
         description: `Converted ${allocatingRecord.reference} into itemized sale ${sale.reference}.`,
+      });
+    } catch (err) {
+      showToast({
+        variant: 'error',
+        title: 'Unable to allocate turnover',
+        description: err instanceof Error ? err.message : 'Check item details and try again.',
       });
     } finally {
       setSaving(false);
@@ -398,12 +411,34 @@ export function CatchUpSalesPage() {
                         label={method === 'approximate' ? 'Approx qty' : 'Qty'}
                         type="number"
                         min="1"
-                        value={row.quantity}
-                        onChange={(e) =>
+                        inputMode="numeric"
+                        value={row.quantityInput ?? String(row.quantity)}
+                        onChange={(e) => {
+                          const raw = e.target.value;
+                          const parsed = Number(raw);
                           setRows((prev) =>
                             prev.map((r) =>
                               r.id === row.id
-                                ? { ...r, quantity: Math.max(1, Number(e.target.value) || 1) }
+                                ? {
+                                    ...r,
+                                    quantityInput: raw,
+                                    ...(raw.trim() !== '' && !Number.isNaN(parsed) && parsed >= 1
+                                      ? { quantity: parsed }
+                                      : {}),
+                                  }
+                                : r
+                            )
+                          );
+                        }}
+                        onBlur={() =>
+                          setRows((prev) =>
+                            prev.map((r) =>
+                              r.id === row.id
+                                ? {
+                                    ...r,
+                                    quantity: Math.max(1, Number(r.quantityInput ?? r.quantity) || 1),
+                                    quantityInput: undefined,
+                                  }
                                 : r
                             )
                           )
@@ -559,11 +594,35 @@ export function CatchUpSalesPage() {
                   label="Qty"
                   type="number"
                   min="1"
-                  value={r.quantity}
-                  onChange={(e) =>
+                  inputMode="numeric"
+                  value={r.quantityInput ?? String(r.quantity)}
+                  onChange={(e) => {
+                    const raw = e.target.value;
+                    const parsed = Number(raw);
                     setAllocRows((prev) =>
                       prev.map((row) =>
-                        row.id === r.id ? { ...row, quantity: Number(e.target.value) || 1 } : row
+                        row.id === r.id
+                          ? {
+                              ...row,
+                              quantityInput: raw,
+                              ...(raw.trim() !== '' && !Number.isNaN(parsed) && parsed >= 1
+                                ? { quantity: parsed }
+                                : {}),
+                            }
+                          : row
+                      )
+                    );
+                  }}
+                  onBlur={() =>
+                    setAllocRows((prev) =>
+                      prev.map((row) =>
+                        row.id === r.id
+                          ? {
+                              ...row,
+                              quantity: Math.max(1, Number(row.quantityInput ?? row.quantity) || 1),
+                              quantityInput: undefined,
+                            }
+                          : row
                       )
                     )
                   }

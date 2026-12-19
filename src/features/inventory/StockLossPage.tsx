@@ -16,6 +16,7 @@ import { resolveUnitMultiplier } from '../../services/salesService';
 import type { StockLossReason } from '../../types';
 import { formatDateTime } from '../../utils/formatters';
 import { formatKobo, nairaToKobo, toBusinessDate } from '../../utils/money';
+import { readImageAsCompactDataUrl } from '../../utils/imageDataUrl';
 
 const LOSS_REASONS: StockLossReason[] = [
   'Damaged',
@@ -245,7 +246,9 @@ export function StockLossPage() {
                     const file = e.target.files?.[0];
                     if (file) {
                       setPhotoName(file.name);
-                      setPhotoUrl(URL.createObjectURL(file));
+                      void readImageAsCompactDataUrl(file).then((dataUrl) => {
+                        setPhotoUrl(dataUrl ?? '');
+                      });
                     }
                   }}
                   className="block w-full text-[12px] text-[var(--text-secondary)]"
