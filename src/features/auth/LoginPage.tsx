@@ -53,6 +53,15 @@ export function LoginPage() {
   const [infoMsg, setInfoMsg] = useState('');
   const [loading, setLoading] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
+  const [resendCooldown, setResendCooldown] = useState(0);
+
+  useEffect(() => {
+    if (resendCooldown <= 0) return;
+    const id = window.setInterval(() => {
+      setResendCooldown((prev) => (prev <= 1 ? 0 : prev - 1));
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [resendCooldown]);
 
   const registerHref = redirectParam
     ? `${ROUTES.REGISTER}?redirect=${encodeURIComponent(redirectParam)}`
@@ -137,10 +146,7 @@ export function LoginPage() {
     setInfoMsg('');
     setGoogleLoading(true);
     try {
-      const outcome = await authService.loginWithGoogle(rememberMe);
-      if (outcome === 'REDIRECT_PENDING') {
-        return;
-      }
+      await authService.loginWithGoogle(rememberMe);
       navigateAfterAuth();
     } catch (err) {
       setFormError(err instanceof Error ? err.message : 'Unable to sign in with Google right now.');
@@ -150,11 +156,15 @@ export function LoginPage() {
   };
 
   const handleResendVerification = async () => {
+    if (resendCooldown > 0) return;
     setFormError('');
     setInfoMsg('');
     try {
       await authService.resendVerificationEmail();
-      setInfoMsg('Verification link sent. Open your inbox, verify your email, then click "I\'ve verified my email".');
+      setResendCooldown(60);
+      setInfoMsg(
+        'Verification link sent from noreply@cobalt-math-95gvv.firebaseapp.com. Check your Inbox, Spam, or Junk folder, then click "I\'ve verified my email".'
+      );
     } catch (err) {
       setFormError(err instanceof Error ? err.message : 'Could not send verification email.');
     }
@@ -172,6 +182,26 @@ export function LoginPage() {
   };
 
   const showAdminVerificationCard = Boolean(user && isPlatformAdmin && !user.emailVerified);
+
+  useEffect(() => {
+    if (!showAdminVerificationCard) return;
+    const onFocusOrVisible = () => {
+      if (document.visibilityState === 'visible') {
+        void authService
+          .refreshEmailVerification()
+          .then((verified) => {
+            if (verified) navigateAfterAuth();
+          })
+          .catch(() => {});
+      }
+    };
+    window.addEventListener('focus', onFocusOrVisible);
+    document.addEventListener('visibilitychange', onFocusOrVisible);
+    return () => {
+      window.removeEventListener('focus', onFocusOrVisible);
+      document.removeEventListener('visibilitychange', onFocusOrVisible);
+    };
+  }, [showAdminVerificationCard]);
 
   return (
     <AuthLayout
@@ -233,8 +263,16 @@ export function LoginPage() {
               <Button type="button" variant="primary" size="sm" onClick={handleCheckVerification}>
                 I&apos;ve verified my email
               </Button>
-              <Button type="button" variant="secondary" size="sm" onClick={handleResendVerification}>
-                Resend verification email
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                disabled={resendCooldown > 0}
+                onClick={handleResendVerification}
+              >
+                {resendCooldown > 0
+                  ? `Resend email (${resendCooldown}s)`
+                  : 'Resend verification email'}
               </Button>
               <Button
                 type="button"

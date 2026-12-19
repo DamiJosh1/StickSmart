@@ -115,10 +115,19 @@ export function mapFirebaseAuthError(error: unknown, context: AuthErrorContext =
       return 'Sign-in was cancelled before completion.';
 
     case 'auth/popup-blocked':
-      return 'Pop-up sign-in was blocked by your browser. Redirecting or allow pop-ups for this site and try again.';
+      return 'Pop-up sign-in was blocked by your browser. Allow pop-ups for this site and tap Google again, or sign in with your email and password.';
 
     case 'auth/operation-not-supported-in-this-environment':
-      return 'Google pop-up sign-in is not supported in this browser view. Try opening the site directly in Safari or Chrome.';
+      return 'Google pop-up sign-in is not supported in this browser view. Open Sticksmartix directly in Safari or Chrome, or sign in with your email and password.';
+
+    case 'auth/missing-initial-state':
+    case 'auth/bad-request': {
+      const host =
+        typeof window !== 'undefined' && window.location?.hostname
+          ? window.location.hostname
+          : 'this domain';
+      return `Google sign-in could not complete on "${host}". Confirm "${host}" is added under Firebase Console → Authentication → Settings → Authorized domains, allow pop-ups, and try again (or use email and password).`;
+    }
 
     case 'auth/unauthorized-domain': {
       const host =
@@ -141,7 +150,34 @@ export function mapFirebaseAuthError(error: unknown, context: AuthErrorContext =
     case 'auth/invalid-action-code':
       return 'This verification or reset link has expired or already been used. Request a new link.';
 
+    case 'auth/unauthorized-continue-uri':
+    case 'auth/invalid-continue-uri':
+    case 'auth/missing-continue-uri':
+      return 'This site domain is not allowlisted for verification links yet. Add this domain under Firebase Console → Authentication → Settings → Authorized domains.';
+
+    case 'auth/internal-error': {
+      if (context === 'oauth') {
+        const host =
+          typeof window !== 'undefined' && window.location?.hostname
+            ? window.location.hostname
+            : 'this domain';
+        return `Google sign-in was interrupted on "${host}". Allow pop-ups for this site and verify "${host}" is in Firebase Authorized domains, or sign in with email and password.`;
+      }
+      return 'Unable to complete your request right now. Please try again.';
+    }
+
     default:
+      if (
+        context === 'oauth' &&
+        error instanceof Error &&
+        /requested action is invalid/i.test(error.message)
+      ) {
+        const host =
+          typeof window !== 'undefined' && window.location?.hostname
+            ? window.location.hostname
+            : 'this domain';
+        return `Google sign-in could not verify "${host}". Add "${host}" under Firebase Console → Authentication → Settings → Authorized domains, allow pop-ups, and try again.`;
+      }
       if (
         error instanceof Error &&
         error.message &&
@@ -152,6 +188,9 @@ export function mapFirebaseAuthError(error: unknown, context: AuthErrorContext =
       }
       if (context === 'register') {
         return 'Could not create your account right now. Please try again.';
+      }
+      if (context === 'verify_email') {
+        return 'Could not send the verification email right now. Check your internet connection or try again in a minute.';
       }
       if (context === 'password_reset') {
         return 'Unable to process your reset request right now. Please try again.';

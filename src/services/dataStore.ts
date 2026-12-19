@@ -70,6 +70,8 @@ export interface AppStateSnapshot {
   authReady: boolean;
   workspacesLoaded: boolean;
   authError: string | null;
+  verificationEmailSent: boolean | null;
+  verificationEmailError: string | null;
   isDemoMode: boolean;
   user: AuthUser | null;
   userProfile: UserProfileDoc | null;
@@ -151,6 +153,8 @@ export function createCleanInitialState(authReady = false): AppStateSnapshot {
     authReady,
     workspacesLoaded: authReady,
     authError: null,
+    verificationEmailSent: null,
+    verificationEmailError: null,
     isDemoMode: false,
     user: null,
     userProfile: null,

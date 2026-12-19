@@ -34,7 +34,16 @@ const OPERATING_MODES: { value: OperatingMode; title: string; desc: string }[] =
 export function OnboardingPage() {
   const navigate = useNavigate();
   const { showToast } = useToast();
-  const { authReady, user, userProfile, hasWorkspace, isDemoMode, isPlatformAdmin } = useAppStore();
+  const {
+    authReady,
+    user,
+    userProfile,
+    hasWorkspace,
+    isDemoMode,
+    isPlatformAdmin,
+    verificationEmailSent,
+    verificationEmailError,
+  } = useAppStore();
 
   useEffect(() => {
     if (authReady && user?.emailVerified && isPlatformAdmin && !hasWorkspace) {
@@ -56,9 +65,18 @@ export function OnboardingPage() {
   const [submitting, setSubmitting] = useState(false);
   const [verifyingCheck, setVerifyingCheck] = useState(false);
   const [resendingVerify, setResendingVerify] = useState(false);
+  const [resendCooldown, setResendCooldown] = useState(0);
 
   const clientRequestIdRef = useRef<string>(createReferenceId('onb'));
   const hydratedDraftRef = useRef(false);
+
+  useEffect(() => {
+    if (resendCooldown <= 0) return;
+    const id = window.setInterval(() => {
+      setResendCooldown((prev) => (prev <= 1 ? 0 : prev - 1));
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [resendCooldown]);
 
   useEffect(() => {
     if (hydratedDraftRef.current) return;
@@ -116,14 +134,17 @@ export function OnboardingPage() {
   };
 
   const handleResendVerification = async () => {
+    if (resendCooldown > 0) return;
     setResendingVerify(true);
     setStepError('');
     try {
       await authService.resendVerificationEmail();
+      setResendCooldown(60);
       showToast({
         variant: 'success',
         title: 'Verification email sent',
-        description: 'Open the link in your email inbox, then check verification status.',
+        description:
+          'Check your Inbox as well as Spam / Junk / Promotions for an email from cobalt-math-95gvv.firebaseapp.com.',
       });
     } catch (err) {
       setStepError(err instanceof Error ? err.message : 'Unable to send verification email.');
@@ -181,6 +202,21 @@ export function OnboardingPage() {
   const stepLabels = ['Business details', 'Primary store', 'Operating mode', 'Review & launch'];
   const effectiveStoreName = primaryStoreName.trim() || `${businessName.trim() || 'Business'} — Main Store`;
   const emailVerified = Boolean(user?.emailVerified) || isDemoMode;
+
+  useEffect(() => {
+    if (emailVerified || isDemoMode) return;
+    const onFocusOrVisible = () => {
+      if (document.visibilityState === 'visible') {
+        void authService.refreshEmailVerification().catch(() => {});
+      }
+    };
+    window.addEventListener('focus', onFocusOrVisible);
+    document.addEventListener('visibilitychange', onFocusOrVisible);
+    return () => {
+      window.removeEventListener('focus', onFocusOrVisible);
+      document.removeEventListener('visibilitychange', onFocusOrVisible);
+    };
+  }, [emailVerified, isDemoMode]);
 
   return (
     <div className="min-h-screen bg-[var(--app-bg)] px-4 py-8 md:px-6">
@@ -243,6 +279,62 @@ export function OnboardingPage() {
             })}
           </ol>
         </nav>
+
+        {!emailVerified && (
+          <div
+            role={verificationEmailError ? 'alert' : 'status'}
+            className={`mb-5 rounded-[10px] border p-4 ${
+              verificationEmailError
+                ? 'border-[var(--danger)]/35 bg-[var(--danger-bg)]'
+                : 'border-[#E7D8B6] bg-[#FFFDF7]'
+            }`}
+          >
+            <div className="flex items-start gap-2.5">
+              <MailCheck
+                className={`mt-0.5 h-4 w-4 shrink-0 ${
+                  verificationEmailError ? 'text-[var(--danger)]' : 'text-[var(--warning)]'
+                }`}
+                aria-hidden="true"
+              />
+              <div className="min-w-0 flex-1 text-[13px]">
+                <p className="font-semibold text-[var(--text-primary)]">
+                  {verificationEmailError
+                    ? `Verification email could not be sent to ${user?.email}`
+                    : `Confirm ${user?.email} to launch your workspace`}
+                </p>
+                <p className="mt-1 text-[12px] leading-[18px] text-[var(--text-secondary)]">
+                  {verificationEmailError
+                    ? verificationEmailError
+                    : verificationEmailSent === false
+                    ? 'The confirmation email did not go through automatically. Click Resend below to try again.'
+                    : 'We sent a confirmation link from noreply@cobalt-math-95gvv.firebaseapp.com. If you do not see it within 2 minutes, check your Spam, Junk, or Promotions folder.'}
+                </p>
+                <div className="mt-3 flex flex-wrap items-center gap-2">
+                  <Button
+                    size="sm"
+                    variant="primary"
+                    loading={verifyingCheck}
+                    leftIcon={<RefreshCw className="h-3.5 w-3.5" />}
+                    onClick={handleCheckVerification}
+                  >
+                    I&apos;ve verified my email
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    loading={resendingVerify}
+                    disabled={resendCooldown > 0}
+                    onClick={handleResendVerification}
+                  >
+                    {resendCooldown > 0
+                      ? `Resend email (${resendCooldown}s)`
+                      : 'Resend verification email'}
+                  </Button>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
 
         <Card>
           {step === 1 && (
@@ -409,37 +501,9 @@ export function OnboardingPage() {
               </div>
 
               {!emailVerified && (
-                <div className="rounded-[8px] border border-[#E7D8B6] bg-[#FFFDF7] p-4">
-                  <div className="flex items-start gap-2.5">
-                    <MailCheck className="mt-0.5 h-4 w-4 shrink-0 text-[var(--warning)]" />
-                    <div className="text-[13px]">
-                      <p className="font-semibold text-[var(--text-primary)]">
-                        Verify {user?.email} to create your workspace
-                      </p>
-                      <p className="mt-1 text-[12px] text-[var(--text-secondary)]">
-                        Open the verification link sent to your email address, then click refresh.
-                      </p>
-                      <div className="mt-3 flex flex-wrap gap-2">
-                        <Button
-                          size="sm"
-                          variant="primary"
-                          loading={verifyingCheck}
-                          leftIcon={<RefreshCw className="h-3.5 w-3.5" />}
-                          onClick={handleCheckVerification}
-                        >
-                          I've verified my email
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="secondary"
-                          loading={resendingVerify}
-                          onClick={handleResendVerification}
-                        >
-                          Resend verification email
-                        </Button>
-                      </div>
-                    </div>
-                  </div>
+                <div className="rounded-[8px] border border-[#E7D8B6] bg-[#FFFDF7] px-3.5 py-2.5 text-[12px] text-[var(--text-secondary)]">
+                  Complete email verification using the banner above to enable{' '}
+                  <strong className="text-[var(--text-primary)]">Create workspace</strong>.
                 </div>
               )}
 

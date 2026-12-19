@@ -55,6 +55,10 @@ export function createApp(billingService: PaystackBillingService = defaultPaysta
     })
   );
   app.use(attachReferenceId);
+  app.use((_req, res, next) => {
+    res.setHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
+    next();
+  });
 
   const requireAdmin = createPlatformAdminMiddleware(billingService);
 

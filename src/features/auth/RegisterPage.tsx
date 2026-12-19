@@ -117,10 +117,7 @@ export function RegisterPage() {
     setFormError('');
     setGoogleLoading(true);
     try {
-      const outcome = await authService.loginWithGoogle(true);
-      if (outcome === 'REDIRECT_PENDING') {
-        return;
-      }
+      await authService.loginWithGoogle(true);
       const latest = getStoreState();
       if (latest.isPlatformAdmin && latest.user?.emailVerified) {
         navigate(ROUTES.ADMIN, { replace: true });

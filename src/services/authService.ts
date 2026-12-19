@@ -1,7 +1,6 @@
 import {
   createUserWithEmailAndPassword,
   EmailAuthProvider,
-  getRedirectResult,
   GoogleAuthProvider,
   onAuthStateChanged,
   reauthenticateWithCredential,
@@ -10,7 +9,6 @@ import {
   sendPasswordResetEmail,
   signInWithEmailAndPassword,
   signInWithPopup,
-  signInWithRedirect,
   signOut,
   updatePassword,
   updateProfile,
@@ -433,18 +431,6 @@ export function initAuthListener(): () => void {
 
   void testConnection();
 
-  void getRedirectResult(auth).catch((error) => {
-    const code =
-      typeof error === 'object' && error !== null && 'code' in error
-        ? String((error as { code?: unknown }).code ?? '')
-        : '';
-    if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
-      return;
-    }
-    const friendly = mapFirebaseAuthError(error, 'oauth');
-    setStoreState((prev) => ({ ...prev, authError: friendly }));
-  });
-
   const authFailsafe =
     typeof window !== 'undefined'
       ? window.setTimeout(() => {
@@ -490,6 +476,16 @@ export function initAuthListener(): () => void {
         avatarInitials: initialsFor(displayName, email),
       },
     }));
+
+    // Resolve platform admin status before workspaces finish loading so admins route straight to /admin
+    const resolvedAdmin = await resolvePlatformAdminAccess(uid, email, displayName);
+    if (resolvedAdmin.isPlatformAdmin) {
+      setStoreState((prev) => ({
+        ...prev,
+        isPlatformAdmin: true,
+        platformAdminProfile: resolvedAdmin.platformAdminProfile ?? prev.platformAdminProfile,
+      }));
+    }
 
     try {
       await ensureUserProfileDoc(fbUser);
@@ -630,6 +626,42 @@ export async function getAuthIdToken(): Promise<string | null> {
   return auth.currentUser.getIdToken();
 }
 
+async function sendVerificationEmailWithFallback(fbUser: User): Promise<void> {
+  const continueUrl =
+    typeof window !== 'undefined' && window.location?.origin
+      ? `${window.location.origin}/onboarding`
+      : undefined;
+
+  if (
+    continueUrl &&
+    !continueUrl.includes('localhost') &&
+    !continueUrl.includes('127.0.0.1') &&
+    continueUrl.startsWith('https://')
+  ) {
+    try {
+      await sendEmailVerification(fbUser, {
+        url: continueUrl,
+        handleCodeInApp: false,
+      });
+      return;
+    } catch (err) {
+      const code =
+        typeof err === 'object' && err !== null && 'code' in err
+          ? String((err as { code?: unknown }).code ?? '')
+          : '';
+      if (
+        code !== 'auth/unauthorized-continue-uri' &&
+        code !== 'auth/invalid-continue-uri' &&
+        code !== 'auth/missing-continue-uri'
+      ) {
+        throw err;
+      }
+    }
+  }
+
+  await sendEmailVerification(fbUser);
+}
+
 async function resolvePlatformAdminAccess(
   uid: string,
   email: string,
@@ -712,7 +744,7 @@ export const authService = {
     }
   },
 
-  async loginWithGoogle(rememberMe = true): Promise<AuthUser | 'REDIRECT_PENDING'> {
+  async loginWithGoogle(rememberMe = true): Promise<AuthUser> {
     const provider = new GoogleAuthProvider();
     provider.setCustomParameters({ prompt: 'select_account' });
     setStoreState((prev) => ({ ...prev, authError: null }));
@@ -754,21 +786,6 @@ export const authService = {
       }));
       return mapped;
     } catch (error) {
-      const code =
-        typeof error === 'object' && error !== null && 'code' in error
-          ? String((error as { code?: unknown }).code ?? '')
-          : '';
-      if (
-        code === 'auth/popup-blocked' ||
-        code === 'auth/operation-not-supported-in-this-environment'
-      ) {
-        try {
-          await signInWithRedirect(auth, provider);
-          return 'REDIRECT_PENDING';
-        } catch (redirectError) {
-          throw new Error(mapFirebaseAuthError(redirectError, 'oauth'));
-        }
-      }
       throw new Error(mapFirebaseAuthError(error, 'oauth'));
     }
   },
@@ -788,10 +805,15 @@ export const authService = {
       } catch {
         // Non-blocking profile display name update
       }
+      let verificationEmailSent = false;
+      let verificationEmailError: string | null = null;
       try {
-        await sendEmailVerification(cred.user);
-      } catch {
-        // Verification email delivery issues shouldn't crash user profile creation
+        await sendVerificationEmailWithFallback(cred.user);
+        verificationEmailSent = true;
+      } catch (verifyErr) {
+        verificationEmailSent = false;
+        verificationEmailError = mapFirebaseAuthError(verifyErr, 'verify_email');
+        console.warn('[authService] Verification email failed on signup:', verifyErr);
       }
       try {
         await ensureUserProfileDoc(cred.user, name.trim());
@@ -816,6 +838,8 @@ export const authService = {
         authReady: true,
         workspacesLoaded: true,
         authError: null,
+        verificationEmailSent,
+        verificationEmailError,
         user: mapped,
         merchants: [],
         activeMerchantId: '',
@@ -834,9 +858,20 @@ export const authService = {
       throw new Error('Sign in first to request a verification email.');
     }
     try {
-      await sendEmailVerification(auth.currentUser);
+      await sendVerificationEmailWithFallback(auth.currentUser);
+      setStoreState((prev) => ({
+        ...prev,
+        verificationEmailSent: true,
+        verificationEmailError: null,
+      }));
     } catch (error) {
-      throw new Error(mapFirebaseAuthError(error, 'verify_email'));
+      const msg = mapFirebaseAuthError(error, 'verify_email');
+      setStoreState((prev) => ({
+        ...prev,
+        verificationEmailSent: false,
+        verificationEmailError: msg,
+      }));
+      throw new Error(msg);
     }
   },
 
@@ -849,6 +884,7 @@ export const authService = {
     }
     setStoreState((prev) => ({
       ...prev,
+      ...(verified ? { verificationEmailError: null, verificationEmailSent: null } : {}),
       user: prev.user ? { ...prev.user, emailVerified: verified } : null,
     }));
     if (verified) {
