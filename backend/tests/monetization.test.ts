@@ -714,7 +714,7 @@ async function runTests(): Promise<void> {
     const rootDir = process.cwd();
     const rulesText = fs.readFileSync(path.join(rootDir, 'firestore.rules'), 'utf8');
     assert.ok(rulesText.includes('trialUsedMerchantId'), 'Single-trial marker must be enforced in firestore.rules');
-    assert.ok(rulesText.includes('sticksmartix@gmail.com'), 'Bootstrap admin email must be anchored in firestore.rules');
+    assert.ok(rulesText.includes('officialdylalux@gmail.com'), 'Bootstrap admin email must be anchored in firestore.rules');
     assert.ok(rulesText.includes('platform_audit_logs'), 'platform_audit_logs rules must exist');
     assert.ok(
       /match \/platform_audit_logs[\s\S]*allow update, delete: if false/.test(rulesText),

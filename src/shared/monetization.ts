@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-export const APPROVED_BOOTSTRAP_SUPER_ADMIN_EMAIL = 'sticksmartix@gmail.com';
+export const APPROVED_BOOTSTRAP_SUPER_ADMIN_EMAIL = 'officialdylalux@gmail.com';
 
 export type BillingCurrency = 'NGN' | 'USD';
 export type BillingInterval = 'monthly' | 'annual';
@@ -246,7 +246,7 @@ export const DEFAULT_PLATFORM_SETTINGS: PlatformSettingDoc = {
   trialExpiryBehavior: 'read_only',
   paystackTestModeOnly: false,
   usdInternationalPaymentsEnabled: false,
-  supportEmail: APPROVED_BOOTSTRAP_SUPER_ADMIN_EMAIL,
+  supportEmail: 'sticksmartix@gmail.com',
   supportPhone: '',
   supportHours: 'Mon - Sat, 8:00 AM - 6:00 PM WAT',
   refundPolicySummary:
