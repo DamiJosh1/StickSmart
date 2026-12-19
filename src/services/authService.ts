@@ -627,38 +627,9 @@ export async function getAuthIdToken(): Promise<string | null> {
 }
 
 async function sendVerificationEmailWithFallback(fbUser: User): Promise<void> {
-  const continueUrl =
-    typeof window !== 'undefined' && window.location?.origin
-      ? `${window.location.origin}/onboarding`
-      : undefined;
-
-  if (
-    continueUrl &&
-    !continueUrl.includes('localhost') &&
-    !continueUrl.includes('127.0.0.1') &&
-    continueUrl.startsWith('https://')
-  ) {
-    try {
-      await sendEmailVerification(fbUser, {
-        url: continueUrl,
-        handleCodeInApp: false,
-      });
-      return;
-    } catch (err) {
-      const code =
-        typeof err === 'object' && err !== null && 'code' in err
-          ? String((err as { code?: unknown }).code ?? '')
-          : '';
-      if (
-        code !== 'auth/unauthorized-continue-uri' &&
-        code !== 'auth/invalid-continue-uri' &&
-        code !== 'auth/missing-continue-uri'
-      ) {
-        throw err;
-      }
-    }
-  }
-
+  // Send once using Firebase's hosted handler directly so unlisted external domains
+  // (e.g., custom Vercel URLs) never fail with unauthorized-continue-uri and trigger
+  // a second send that burns through Firebase's too-many-requests rate limit.
   await sendEmailVerification(fbUser);
 }
 

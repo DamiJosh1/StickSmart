@@ -43,6 +43,24 @@ const LINE_OUTCOMES: PurchaseLineOutcome[] = [
   'Substituted',
 ];
 
+function singularizeUnit(unit: string): string {
+  const clean = unit.trim();
+  const lower = clean.toLowerCase();
+  if (lower === 'pieces') return 'piece';
+  if (lower === 'packs') return 'pack';
+  if (lower === 'cartons') return 'carton';
+  if (lower === 'bottles') return 'bottle';
+  if (lower === 'boxes') return 'box';
+  if (lower === 'bags') return 'bag';
+  if (lower === 'crates') return 'crate';
+  if (lower === 'dozens') return 'dozen';
+  if (lower === 'rolls') return 'roll';
+  if (lower === 'tins') return 'tin';
+  if (lower === 'jars') return 'jar';
+  if (lower === 'units') return 'unit';
+  return clean || 'unit';
+}
+
 export function ReceiveStockPage() {
   const navigate = useNavigate();
   const location = useLocation();
@@ -234,7 +252,11 @@ export function ReceiveStockPage() {
         return false;
       }
       const ordered = Number(line.orderedQuantity);
-      const received = Number(line.receivedQuantity);
+      if (line.outcome !== 'Not delivered' && line.receivedQuantity.trim() === '') {
+        setError('Enter the usable received quantity (or select Not delivered if 0 units arrived).');
+        return false;
+      }
+      const received = line.receivedQuantity.trim() === '' ? 0 : Number(line.receivedQuantity);
       if (Number.isNaN(ordered) || ordered < 0 || Number.isNaN(received) || received < 0) {
         setError('Ordered and received quantities must be zero or positive numbers.');
         return false;
@@ -547,15 +569,21 @@ export function ReceiveStockPage() {
                           type="number"
                           min="0"
                           value={line.orderedQuantity}
-                          onChange={(e) =>
+                          onChange={(e) => {
+                            const val = e.target.value;
                             setLines((prev) =>
-                              prev.map((item) =>
-                                item.id === line.id
-                                  ? { ...item, orderedQuantity: e.target.value }
-                                  : item
-                              )
-                            )
-                          }
+                              prev.map((item) => {
+                                if (item.id !== line.id) return item;
+                                return {
+                                  ...item,
+                                  orderedQuantity: val,
+                                  // Keep Usable received qty synced while outcome is Fully received
+                                  receivedQuantity:
+                                    item.outcome === 'Fully received' ? val : item.receivedQuantity,
+                                };
+                              })
+                            );
+                          }}
                         />
                       </div>
 
@@ -564,15 +592,28 @@ export function ReceiveStockPage() {
                           label="Usable received qty"
                           type="number"
                           min="0"
-                          disabled={line.outcome === 'Not delivered'}
+                          inputMode="decimal"
+                          placeholder="0"
                           value={line.receivedQuantity}
+                          helperText={
+                            line.outcome === 'Not delivered'
+                              ? 'Set to 0. Type a qty if goods arrived.'
+                              : undefined
+                          }
                           onChange={(e) => {
                             const val = e.target.value;
                             setLines((prev) =>
                               prev.map((item) => {
                                 if (item.id !== line.id) return item;
+                                // Never lock or flip to Not delivered while user clears input to type a new qty
+                                if (val.trim() === '') {
+                                  return { ...item, receivedQuantity: '' };
+                                }
                                 const ord = Number(item.orderedQuantity) || 0;
-                                const rcv = Number(val) || 0;
+                                const rcv = Number(val);
+                                if (Number.isNaN(rcv) || rcv < 0) {
+                                  return { ...item, receivedQuantity: val };
+                                }
                                 const autoOutcome: PurchaseLineOutcome =
                                   item.outcome === 'Damaged' || item.outcome === 'Substituted'
                                     ? item.outcome
@@ -632,7 +673,7 @@ export function ReceiveStockPage() {
 
                       <div className="md:col-span-3">
                         <Input
-                          label={`Cost per ${line.unit}`}
+                          label={`Cost per ${singularizeUnit(line.unit)}`}
                           type="number"
                           min="0"
                           value={line.costPerUnit}
@@ -743,6 +784,19 @@ export function ReceiveStockPage() {
           <p className="mt-1 text-[13px] text-[var(--text-secondary)]">
             Inventory will increase only by the usable received quantities below. Missing or damaged goods become open supplier discrepancies.
           </p>
+
+          {lines.every((l) => (Number(l.receivedQuantity) || 0) <= 0) && (
+            <div
+              role="alert"
+              className="mt-4 flex items-start gap-2.5 rounded-[8px] border border-[var(--warning)]/40 bg-[var(--warning-bg)] px-4 py-3 text-[13px] text-[var(--warning)]"
+            >
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+              <span>
+                <strong>No stock will be added.</strong> Every line has 0 usable received quantity.
+                Tap <strong>Back to edit</strong> to enter the quantity delivered if goods arrived.
+              </span>
+            </div>
+          )}
 
           <dl className="mt-4 grid grid-cols-1 gap-3 rounded-[8px] bg-[var(--app-bg)] p-4 text-[13px] sm:grid-cols-3">
             <div>

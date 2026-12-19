@@ -46,9 +46,8 @@ export function OnboardingPage() {
   } = useAppStore();
 
   useEffect(() => {
-    if (authReady && user?.emailVerified && isPlatformAdmin && !hasWorkspace) {
-      navigate(ROUTES.ADMIN, { replace: true });
-    }
+    if (!authReady || !user || !isPlatformAdmin || hasWorkspace) return;
+    navigate(user.emailVerified ? ROUTES.ADMIN : ROUTES.LOGIN, { replace: true });
   }, [authReady, user, isPlatformAdmin, hasWorkspace, navigate]);
 
   const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
