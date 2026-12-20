@@ -14,6 +14,25 @@ import type { ProductUnit } from '../../types';
 
 const STANDARD_UNITS = ['pieces', 'bottles', 'packs', 'cartons', 'kg', 'g', 'litres', 'ml', '__custom__'];
 
+function singularizeUnit(unit: string): string {
+  const clean = unit.trim();
+  const lower = clean.toLowerCase();
+  if (lower === 'pieces') return 'piece';
+  if (lower === 'bottles') return 'bottle';
+  if (lower === 'packs') return 'pack';
+  if (lower === 'cartons') return 'carton';
+  if (lower === 'litres') return 'litre';
+  if (lower === 'boxes') return 'box';
+  if (lower === 'bags') return 'bag';
+  if (lower === 'crates') return 'crate';
+  if (lower === 'dozens') return 'dozen';
+  if (lower === 'rolls') return 'roll';
+  if (lower === 'tins') return 'tin';
+  if (lower === 'jars') return 'jar';
+  if (lower === 'units') return 'unit';
+  return clean || 'unit';
+}
+
 export function ProductFormPage() {
   const { productId } = useParams<{ productId: string }>();
   const isEditing = Boolean(productId);
@@ -91,6 +110,7 @@ export function ProductFormPage() {
   }
 
   const effectiveUnit = unitSelect === '__custom__' ? customUnit.trim() : unitSelect;
+  const singularUnit = singularizeUnit(effectiveUnit || 'unit');
 
   const applyMetricHelper = (preset: 'kg_g' | 'l_ml') => {
     const unit = preset === 'kg_g' ? 'kg' : 'litres';
@@ -278,10 +298,11 @@ export function ProductFormPage() {
               />
             ) : (
               <Input
-                label={`Selling price per ${effectiveUnit || 'unit'} (${activeMerchant.currency})`}
+                label={`Selling price per ${singularUnit} (${activeMerchant.currency})`}
                 type="number"
                 min="0"
                 step="any"
+                inputMode="decimal"
                 value={defaultSellingPrice}
                 onChange={(e) => setDefaultSellingPrice(e.target.value)}
               />
@@ -289,20 +310,22 @@ export function ProductFormPage() {
 
             {unitSelect === '__custom__' && (
               <Input
-                label={`Selling price per ${effectiveUnit || 'unit'} (${activeMerchant.currency})`}
+                label={`Selling price per ${singularUnit} (${activeMerchant.currency})`}
                 type="number"
                 min="0"
                 step="any"
+                inputMode="decimal"
                 value={defaultSellingPrice}
                 onChange={(e) => setDefaultSellingPrice(e.target.value)}
               />
             )}
 
             <Input
-              label={`Purchase cost price per ${effectiveUnit || 'unit'} (${activeMerchant.currency}, optional)`}
+              label={`Purchase cost price per ${singularUnit} (${activeMerchant.currency}, optional)`}
               type="number"
               min="0"
               step="any"
+              inputMode="decimal"
               placeholder="Leave blank if Unknown"
               value={currentCostInput}
               onChange={(e) => setCurrentCostInput(e.target.value)}
@@ -311,13 +334,16 @@ export function ProductFormPage() {
 
             {!isEditing && (
               <Input
-                label="Opening physical quantity (optional)"
+                label={`Opening quantity in ${effectiveUnit || 'units'} (optional)`}
                 type="number"
                 min="0"
+                step="any"
+                inputMode="decimal"
+                placeholder="e.g. 10"
                 value={initialQty}
                 onChange={(e) => setInitialQty(e.target.value)}
                 error={errors.initialQty}
-                helperText="Leave blank if uncounted — stock will be marked Unknown."
+                helperText={`How many ${effectiveUnit || 'units'} do you currently have in stock? Leave blank if uncounted — stock will be marked Unknown.`}
               />
             )}
 
@@ -363,7 +389,7 @@ export function ProductFormPage() {
               <span>
                 {marginSummary.isBelowCost
                   ? `Warning: selling price is ₦${Math.abs(marginSummary.diff).toLocaleString()} below purchase cost.`
-                  : `Estimated margin: +₦${marginSummary.diff.toLocaleString()} per ${effectiveUnit} (${marginSummary.pct}%).`}
+                  : `Estimated margin: +₦${marginSummary.diff.toLocaleString()} per ${singularUnit} (${marginSummary.pct}%).`}
               </span>
             </div>
           )}
