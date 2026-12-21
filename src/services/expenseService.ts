@@ -110,6 +110,8 @@ export const expenseService = {
       amendedAfterClose: isClosedDay || undefined,
     };
 
+    const prevExpenses = getStoreState().expenses;
+    const prevKeys = getStoreState().processedIdempotencyKeys;
     setStoreState((prev) => ({
       ...prev,
       expenses: [newExpense, ...prev.expenses],
@@ -118,12 +120,21 @@ export const expenseService = {
         : [...prev.processedIdempotencyKeys, key],
     }));
 
-    await persistWorkspaceDoc(
-      input.merchantId,
-      'app_expenses',
-      newExpense.id,
-      newExpense as unknown as Record<string, unknown>
-    );
+    try {
+      await persistWorkspaceDoc(
+        input.merchantId,
+        'app_expenses',
+        newExpense.id,
+        newExpense as unknown as Record<string, unknown>
+      );
+    } catch (error) {
+      setStoreState((prev) => ({
+        ...prev,
+        expenses: prevExpenses,
+        processedIdempotencyKeys: prevKeys,
+      }));
+      throw error;
+    }
 
     return newExpense;
   },
@@ -195,6 +206,7 @@ export const expenseService = {
     };
 
     const reversedOrig: Expense = { ...orig, recordStatus: 'Reversed' };
+    const prevExpenses = getStoreState().expenses;
     setStoreState((prev) => ({
       ...prev,
       expenses: [
@@ -204,23 +216,31 @@ export const expenseService = {
       ],
     }));
 
-    await persistWorkspaceDocs(orig.merchantId, [
-      {
-        collectionName: 'app_expenses',
-        docId: reversedOrig.id,
-        data: reversedOrig as unknown as Record<string, unknown>,
-      },
-      {
-        collectionName: 'app_expenses',
-        docId: reversalRow.id,
-        data: reversalRow as unknown as Record<string, unknown>,
-      },
-      {
-        collectionName: 'app_expenses',
-        docId: replacementRow.id,
-        data: replacementRow as unknown as Record<string, unknown>,
-      },
-    ]);
+    try {
+      await persistWorkspaceDocs(orig.merchantId, [
+        {
+          collectionName: 'app_expenses',
+          docId: reversedOrig.id,
+          data: reversedOrig as unknown as Record<string, unknown>,
+        },
+        {
+          collectionName: 'app_expenses',
+          docId: reversalRow.id,
+          data: reversalRow as unknown as Record<string, unknown>,
+        },
+        {
+          collectionName: 'app_expenses',
+          docId: replacementRow.id,
+          data: replacementRow as unknown as Record<string, unknown>,
+        },
+      ]);
+    } catch (error) {
+      setStoreState((prev) => ({
+        ...prev,
+        expenses: prevExpenses,
+      }));
+      throw error;
+    }
 
     return replacementRow;
   },

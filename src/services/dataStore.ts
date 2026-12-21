@@ -39,6 +39,12 @@ import type {
   UnallocatedSaleRecord,
 } from '../types';
 
+import {
+  loadLanguagePreference,
+  persistLanguagePreference,
+  type AppLanguage,
+} from '../i18n/language';
+
 const RANGE_STORAGE_KEY = 'sticksmart_calculator_range_v1';
 const HIDE_BALANCES_STORAGE_KEY = 'sticksmart_hide_balances_v1';
 
@@ -66,6 +72,11 @@ export function setBalancesHidden(hidden: boolean): void {
 
 export function toggleBalancesHidden(): void {
   setBalancesHidden(!getStoreState().balancesHidden);
+}
+
+export function setAppLanguage(language: AppLanguage): void {
+  persistLanguagePreference(language);
+  setStoreState((prev) => (prev.language === language ? prev : { ...prev, language }));
 }
 
 function loadSessionCalculatorRange(): CalculatorDateRange {
@@ -141,6 +152,7 @@ export interface AppStateSnapshot {
   serverTimeOffsetMs: number;
   calculatorRange: CalculatorDateRange;
   balancesHidden: boolean;
+  language: AppLanguage;
   processedIdempotencyKeys: string[];
   connectionStatus: SyncConnectionStatus;
   simulateSyncFailure: boolean;
@@ -227,6 +239,7 @@ export function createCleanInitialState(authReady = false): AppStateSnapshot {
     serverTimeOffsetMs: 0,
     calculatorRange: loadSessionCalculatorRange(),
     balancesHidden: loadBalancesHiddenPreference(),
+    language: loadLanguagePreference(),
     processedIdempotencyKeys: [],
     connectionStatus: typeof navigator !== 'undefined' && !navigator.onLine ? 'Offline' : 'Online',
     simulateSyncFailure: false,

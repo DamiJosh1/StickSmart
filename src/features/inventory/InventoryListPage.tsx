@@ -10,6 +10,7 @@ import {
   StockQuantityIndicator,
 } from '../../components/StatusIndicator';
 import { useAppStore } from '../../hooks/useAppStore';
+import { t } from '../../i18n/language';
 import { setStoreState } from '../../services/dataStore';
 import {
   buildInventoryDetailRoute,
@@ -29,6 +30,7 @@ export function InventoryListPage() {
     products,
     inventoryFilterState,
     balancesHidden,
+    language,
     user,
     can,
     workspaceDataLoaded,
@@ -108,7 +110,7 @@ export function InventoryListPage() {
   const columns: DataTableColumn<Product>[] = [
     {
       key: 'name',
-      header: 'Product',
+      header: t(language, 'inv.colProduct'),
       render: (row) => (
         <div className="flex items-center gap-3">
           {row.photoUrl ? (
@@ -138,14 +140,14 @@ export function InventoryListPage() {
     },
     {
       key: 'category',
-      header: 'Category',
+      header: t(language, 'inv.colCategory'),
       render: (row) => (
         <span className="text-[var(--text-secondary)]">{row.category || 'Uncategorised'}</span>
       ),
     },
     {
       key: 'quantity',
-      header: 'Available quantity',
+      header: t(language, 'inv.colQuantity'),
       align: 'right',
       render: (row) => (
         <span className="font-medium text-[var(--text-primary)] tabular-nums">
@@ -155,12 +157,12 @@ export function InventoryListPage() {
     },
     {
       key: 'unit',
-      header: 'Unit',
+      header: t(language, 'inv.colUnit'),
       render: (row) => <span className="text-[var(--text-secondary)]">{row.baseUnit}</span>,
     },
     {
       key: 'status',
-      header: 'Stock status',
+      header: t(language, 'inv.colStatus'),
       render: (row) => (
         <div className="flex flex-wrap items-center gap-1.5">
           <StockConfidenceIndicator confidence={row.status.confidence} />
@@ -170,7 +172,7 @@ export function InventoryListPage() {
     },
     {
       key: 'updated',
-      header: 'Last updated',
+      header: t(language, 'inv.colUpdated'),
       render: (row) => (
         <span className="text-[12px] text-[var(--text-secondary)]">
           {formatRelativeDate(row.updatedAt)}
@@ -179,7 +181,7 @@ export function InventoryListPage() {
     },
     {
       key: 'actions',
-      header: 'Actions',
+      header: t(language, 'inv.colActions'),
       align: 'right',
       hideOnMobile: true,
       render: (row) => (
@@ -189,14 +191,14 @@ export function InventoryListPage() {
             size="sm"
             onClick={() => navigate(buildInventoryDetailRoute(row.id))}
           >
-            View
+            {t(language, 'inv.view')}
           </Button>
           <Button
             variant="secondary"
             size="sm"
             onClick={() => navigate(buildInventoryEditRoute(row.id))}
           >
-            Edit
+            {t(language, 'inv.edit')}
           </Button>
         </div>
       ),
@@ -206,7 +208,7 @@ export function InventoryListPage() {
   return (
     <div>
       <PageHeader
-        title="Inventory"
+        title={t(language, 'inv.title')}
         subtitle={`${merchantProducts.length} product(s) tracked in ${activeMerchant.name}`}
         actions={
           <Button
@@ -214,7 +216,7 @@ export function InventoryListPage() {
             leftIcon={<Plus className="h-[18px] w-[18px]" />}
             onClick={() => navigate(ROUTES.INVENTORY_NEW)}
           >
-            Add product
+            {t(language, 'inv.addProduct')}
           </Button>
         }
       />
@@ -223,32 +225,32 @@ export function InventoryListPage() {
         <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
           <div className="rounded-[12px] border border-[var(--border)] bg-[var(--surface)] px-4 py-3">
             <p className="text-[12px] font-medium text-[var(--text-secondary)]">
-              Est. selling value of stock
+              {t(language, 'inv.sellValueCard')}
             </p>
             <p className="mt-1 text-[20px] leading-[26px] font-semibold tabular-nums text-[var(--accent)]">
               {formatMaybeMaskedKobo(
                 stockValuation.retailValueKobo,
                 activeMerchant.currency,
                 balancesHidden,
-                { incompleteLabel: 'Price not set' }
+                { incompleteLabel: t(language, 'topbar.priceNotSet') }
               )}
             </p>
             <p className="mt-0.5 text-[11px] text-[var(--text-tertiary)]">
-              Deducts automatically when sales are recorded
+              {t(language, 'inv.sellValueSub')}
             </p>
           </div>
 
           {canViewCost && (
             <div className="rounded-[12px] border border-[var(--border)] bg-[var(--surface)] px-4 py-3">
               <p className="text-[12px] font-medium text-[var(--text-secondary)]">
-                Est. cost value (capital tied up)
+                {t(language, 'inv.costValueCard')}
               </p>
               <p className="mt-1 text-[20px] leading-[26px] font-semibold tabular-nums text-[var(--text-primary)]">
                 {formatMaybeMaskedKobo(
                   stockValuation.costValueKobo,
                   activeMerchant.currency,
                   balancesHidden,
-                  { incompleteLabel: 'Cost not set' }
+                  { incompleteLabel: t(language, 'topbar.costNotSet') }
                 )}
               </p>
               <p className="mt-0.5 text-[11px] text-[var(--text-tertiary)]">
@@ -261,7 +263,7 @@ export function InventoryListPage() {
 
           <div className="rounded-[12px] border border-[var(--border)] bg-[var(--surface)] px-4 py-3">
             <p className="text-[12px] font-medium text-[var(--text-secondary)]">
-              Counted units on hand
+              {t(language, 'inv.countedUnitsCard')}
             </p>
             <p className="mt-1 text-[20px] leading-[26px] font-semibold tabular-nums text-[var(--text-primary)]">
               {stockValuation.totalUnitsOnHand.toLocaleString('en-NG')}
@@ -280,8 +282,8 @@ export function InventoryListPage() {
         <div className="md:col-span-5">
           <SearchInput
             id="inv-search"
-            label="Search products by name, alias, or SKU"
-            placeholder="Search by name, alias, or SKU"
+            label={t(language, 'inv.searchPlaceholder')}
+            placeholder={t(language, 'inv.searchPlaceholder')}
             value={inventoryFilterState.search}
             onChange={(val) => updateFilter({ search: val })}
           />
@@ -297,7 +299,7 @@ export function InventoryListPage() {
             onChange={(e) => updateFilter({ category: e.target.value })}
             className="min-h-[44px] md:min-h-[40px] w-full rounded-[8px] border border-[var(--border)] bg-[var(--surface)] px-3 text-[13px] text-[var(--text-primary)]"
           >
-            <option value="all">All categories</option>
+            <option value="all">{t(language, 'inv.allCategories')}</option>
             {categories.map((cat) => (
               <option key={cat} value={cat}>
                 {cat}
@@ -316,7 +318,7 @@ export function InventoryListPage() {
             onChange={(e) => updateFilter({ status: e.target.value })}
             className="min-h-[44px] md:min-h-[40px] w-full rounded-[8px] border border-[var(--border)] bg-[var(--surface)] px-3 text-[13px] text-[var(--text-primary)]"
           >
-            <option value="all">All statuses</option>
+            <option value="all">{t(language, 'inv.allStatuses')}</option>
             <option value="Verified">Verified</option>
             <option value="Estimated">Estimated</option>
             <option value="Unknown">Unknown</option>

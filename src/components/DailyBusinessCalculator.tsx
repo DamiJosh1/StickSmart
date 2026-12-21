@@ -10,6 +10,7 @@ import {
   Truck,
 } from 'lucide-react';
 import { useAppStore } from '../hooks/useAppStore';
+import { t } from '../i18n/language';
 import { ROUTES } from '../routes/routes';
 import {
   getMerchantDailyBusiness,
@@ -41,6 +42,7 @@ export function DailyBusinessCalculator() {
     stockLosses,
     closeouts,
     balancesHidden,
+    language,
   } = useAppStore();
 
   const [drillMetric, setDrillMetric] = useState<CalculatorMetricKey | null>(null);
@@ -78,28 +80,41 @@ export function DailyBusinessCalculator() {
     calc.completeness.level === 'Complete'
       ? 'success'
       : calc.completeness.level === 'Partial'
-      ? 'warning'
+      ? 'info'
       : calc.completeness.level === 'Incomplete'
       ? 'warning'
       : 'neutral';
 
+  const completenessStatusLabel =
+    calc.completeness.level === 'Complete'
+      ? t(language, 'calc.statusComplete')
+      : calc.completeness.level === 'Partial'
+      ? t(language, 'calc.statusPartial')
+      : calc.completeness.level === 'Incomplete'
+      ? t(language, 'calc.statusIncomplete')
+      : t(language, 'calc.statusEmpty');
+
   const explainObj = explainMetric ? calc.explanations[explainMetric] : null;
+  const viewSupporting = t(language, 'calc.viewSupporting');
+  const howCalcTitle = t(language, 'calc.howCalculated');
+  const waitingCost = t(language, 'calc.waitingCostFallback');
 
   return (
     <Card className="mb-6">
-      {/* Header row with DateRangeSelector & Completeness indicator */}
+      {/* Header row with DateRangeSelector, Auto-updates badge & Status indicator */}
       <div className="flex flex-col gap-4 border-b border-[var(--border-subtle)] pb-4 lg:flex-row lg:items-start lg:justify-between">
         <div>
           <div className="flex flex-wrap items-center gap-2">
             <h2 className="text-[16px] leading-[24px] font-semibold text-[var(--text-primary)]">
-              Daily business calculator
+              {t(language, 'calc.title')}
             </h2>
+            <Badge variant="success">{t(language, 'calc.autoLive')}</Badge>
             <Badge variant={completenessBadgeVariant}>
-              Data status: {calc.completeness.level}
+              {t(language, 'calc.statusPrefix')} {completenessStatusLabel}
             </Badge>
           </div>
           <p className="mt-1 text-[12px] text-[var(--text-secondary)]">
-            Tap any figure for supporting records or choose ? to inspect how it is calculated.
+            {t(language, 'calc.subtitle')}
           </p>
         </div>
 
@@ -116,22 +131,35 @@ export function DailyBusinessCalculator() {
             leftIcon={<ClipboardCheck className="h-4 w-4" />}
             onClick={() => navigate(ROUTES.CLOSEOUT)}
           >
-            End-of-day closeout
+            {t(language, 'calc.closeoutBtn')}
           </Button>
         </div>
       </div>
 
-      {/* Completeness / Zero-sales / Loss notices */}
+      {/* Friendly helpful note (NOT a broken error!) */}
       {calc.completeness.reasons.length > 0 && (
-        <div className="mt-4 rounded-[8px] border border-[var(--border)] bg-[var(--app-bg)] px-3.5 py-2.5 text-[12px] text-[var(--text-secondary)]">
-          <span className="font-semibold text-[var(--text-primary)]">Calculation notes: </span>
-          {calc.completeness.reasons.join(' • ')}
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-[8px] border border-[var(--border)] bg-[var(--app-bg)] px-3.5 py-2.5 text-[12px] text-[var(--text-secondary)]">
+          <span>
+            <span className="font-semibold text-[var(--text-primary)]">
+              {t(language, 'calc.notesHeading')}
+            </span>
+            {calc.completeness.reasons.join(' • ')}
+          </span>
+          {(calc.missingCostLineCount > 0 || calc.unallocatedSalesKobo > 0) && (
+            <button
+              type="button"
+              onClick={() => navigate(ROUTES.INVENTORY)}
+              className="shrink-0 font-semibold text-[var(--accent)] hover:underline cursor-pointer"
+            >
+              {t(language, 'calc.addCostHint')} →
+            </button>
+          )}
         </div>
       )}
 
       {calc.isZeroSalesWithRecords && (
         <div className="mt-3 rounded-[8px] border border-[#E7D8B6] bg-[#FFFDF7] px-3.5 py-2.5 text-[12px] text-[var(--text-primary)]">
-          No confirmed sales recorded for this period yet — purchases or operating expenses recorded for these dates are shown below.
+          {t(language, 'calc.zeroSalesNotice')}
         </div>
       )}
 
@@ -145,27 +173,31 @@ export function DailyBusinessCalculator() {
       {/* 7 Primary KPI Tiles */}
       <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <MetricTile
-          title="Sales revenue"
+          title={t(language, 'calc.salesRevenue')}
           valueKobo={calc.netSalesRevenueKobo}
           currency={currency}
           masked={balancesHidden}
+          supportingRecordsLabel={viewSupporting}
+          explainTitle={howCalcTitle}
           subtitle={
             calc.discountsKobo > 0 || calc.refundsKobo > 0
-              ? `Gross ${formatMaybeMaskedKobo(calc.grossSalesKobo, currency, balancesHidden)} after discounts & refunds`
-              : `${calc.supportingIds.salesRevenue.length} confirmed sale record(s)`
+              ? `Gross ${formatMaybeMaskedKobo(calc.grossSalesKobo, currency, balancesHidden)}`
+              : `${calc.supportingIds.salesRevenue.length} ${t(language, 'calc.salesRevenueSub')}`
           }
           onInspectRecords={() => setDrillMetric('salesRevenue')}
           onExplain={() => setExplainMetric('salesRevenue')}
         />
 
         <MetricTile
-          title="Money collected"
+          title={t(language, 'calc.moneyCollected')}
           valueKobo={calc.moneyCollectedKobo}
           currency={currency}
           masked={balancesHidden}
+          supportingRecordsLabel={viewSupporting}
+          explainTitle={howCalcTitle}
           subtitle={
             balancesHidden
-              ? 'Cash • Transfer • POS hidden'
+              ? 'Cash • Transfer • POS'
               : `Cash ${formatKobo(calc.cashCollectedKobo, currency)} • Transfer ${formatKobo(calc.transferCollectedKobo, currency)} • POS ${formatKobo(calc.cardOtherCollectedKobo, currency)}`
           }
           onInspectRecords={() => setDrillMetric('moneyCollected')}
@@ -173,67 +205,80 @@ export function DailyBusinessCalculator() {
         />
 
         <MetricTile
-          title="Cost of goods sold"
+          title={t(language, 'calc.cogs')}
           valueKobo={calc.cogsKobo}
           currency={currency}
           masked={balancesHidden}
-          subtitle="From product purchase costs"
+          supportingRecordsLabel={viewSupporting}
+          explainTitle={howCalcTitle}
+          incompleteValueLabel={waitingCost}
+          subtitle={t(language, 'calc.cogsSub')}
           incompleteReason={
             calc.missingCostLineCount > 0
-              ? `${formatMaybeMaskedKobo(calc.knownCogsKobo, currency, balancesHidden)} known; ${calc.missingCostLineCount} line(s) missing cost`
-              : 'Waiting on unallocated sales breakdown'
+              ? `${formatMaybeMaskedKobo(calc.knownCogsKobo, currency, balancesHidden)} (${calc.missingCostLineCount} ${t(language, 'calc.waitingCostFallback').toLowerCase()})`
+              : t(language, 'calc.unallocatedFallback')
           }
           onInspectRecords={() => setDrillMetric('cogs')}
           onExplain={() => setExplainMetric('cogs')}
         />
 
         <MetricTile
-          title="Gross profit"
+          title={t(language, 'calc.grossProfit')}
           valueKobo={calc.grossProfitKobo}
           currency={currency}
           masked={balancesHidden}
+          supportingRecordsLabel={viewSupporting}
+          explainTitle={howCalcTitle}
+          incompleteValueLabel={t(language, 'calc.incompleteCostsFallback')}
           tone="positive"
-          subtitle="Sales revenue minus cost of goods"
-          incompleteReason="Incomplete until missing product costs are added"
+          subtitle={t(language, 'calc.grossProfitSub')}
+          incompleteReason={t(language, 'calc.grossProfitIncomplete')}
           onInspectRecords={() => setDrillMetric('grossProfit')}
           onExplain={() => setExplainMetric('grossProfit')}
         />
 
         <MetricTile
-          title="Recorded expenses"
+          title={t(language, 'calc.expenses')}
           valueKobo={calc.recordedExpensesKobo}
           currency={currency}
           masked={balancesHidden}
-          subtitle={`${calc.supportingIds.recordedExpenses.length} operating expense(s) (excludes stock bought)`}
+          supportingRecordsLabel={viewSupporting}
+          explainTitle={howCalcTitle}
+          subtitle={`${calc.supportingIds.recordedExpenses.length} ${t(language, 'calc.expensesSub')}`}
           onInspectRecords={() => setDrillMetric('recordedExpenses')}
           onExplain={() => setExplainMetric('recordedExpenses')}
         />
 
         <MetricTile
-          title="Estimated operating result"
+          title={t(language, 'calc.operatingResult')}
           valueKobo={calc.estimatedOperatingResultKobo}
           currency={currency}
           masked={balancesHidden}
+          supportingRecordsLabel={viewSupporting}
+          explainTitle={howCalcTitle}
+          incompleteValueLabel={t(language, 'calc.incompleteCostsFallback')}
           tone={
             calc.estimatedOperatingResultKobo !== null && calc.estimatedOperatingResultKobo < 0
               ? 'negative'
               : 'positive'
           }
-          subtitle="Gross profit minus operating expenses"
-          incompleteReason="Incomplete until COGS is complete"
+          subtitle={t(language, 'calc.operatingResultSub')}
+          incompleteReason={t(language, 'calc.operatingResultIncomplete')}
           onInspectRecords={() => setDrillMetric('estimatedOperatingResult')}
           onExplain={() => setExplainMetric('estimatedOperatingResult')}
         />
 
         <MetricTile
-          title="Outstanding credit"
+          title={t(language, 'calc.credit')}
           valueKobo={calc.outstandingCreditKobo}
           currency={currency}
           masked={balancesHidden}
+          supportingRecordsLabel={viewSupporting}
+          explainTitle={howCalcTitle}
           subtitle={
             calc.openCreditCustomerCount > 0
-              ? `Confirmed balance across ${calc.openCreditCustomerCount} customer account(s)`
-              : 'No unpaid credit balances'
+              ? `${calc.openCreditCustomerCount} customer account(s)`
+              : t(language, 'calc.creditEmpty')
           }
           onInspectRecords={() => setDrillMetric('outstandingCredit')}
           onExplain={() => setExplainMetric('outstandingCredit')}
@@ -247,10 +292,10 @@ export function DailyBusinessCalculator() {
               onClick={() => navigate(ROUTES.INVENTORY)}
               className="flex w-full items-center justify-between text-left hover:text-[var(--accent)] cursor-pointer"
             >
-              <span className="text-[var(--text-secondary)]">Goods on hand (live)</span>
+              <span className="text-[var(--text-secondary)]">{t(language, 'calc.goodsOnHand')}</span>
               <span className="font-semibold tabular-nums text-[var(--accent)]">
                 {formatMaybeMaskedKobo(stockValuation.primaryValueKobo, currency, balancesHidden, {
-                  incompleteLabel: 'Not set',
+                  incompleteLabel: t(language, 'topbar.notSet'),
                 })}
               </span>
             </button>
@@ -259,7 +304,7 @@ export function DailyBusinessCalculator() {
               onClick={() => setDrillMetric('goodsBought')}
               className="flex w-full items-center justify-between text-left hover:text-[var(--accent)] cursor-pointer"
             >
-              <span className="text-[var(--text-secondary)]">Goods bought (received)</span>
+              <span className="text-[var(--text-secondary)]">{t(language, 'calc.goodsBought')}</span>
               <span className="font-semibold tabular-nums text-[var(--text-primary)]">
                 {formatMaybeMaskedKobo(calc.goodsBoughtConfirmedKobo, currency, balancesHidden)}
               </span>
@@ -269,9 +314,9 @@ export function DailyBusinessCalculator() {
               onClick={() => setDrillMetric('goodsSold')}
               className="flex w-full items-center justify-between text-left hover:text-[var(--accent)] cursor-pointer"
             >
-              <span className="text-[var(--text-secondary)]">Goods sold</span>
+              <span className="text-[var(--text-secondary)]">{t(language, 'calc.goodsSold')}</span>
               <span className="font-semibold tabular-nums text-[var(--text-primary)]">
-                {calc.goodsSoldDistinctProducts} product(s)
+                {calc.goodsSoldDistinctProducts} item(s)
               </span>
             </button>
             <button
@@ -279,7 +324,7 @@ export function DailyBusinessCalculator() {
               onClick={() => setDrillMetric('stockLosses')}
               className="flex w-full items-center justify-between text-left hover:text-[var(--accent)] cursor-pointer"
             >
-              <span className="text-[var(--text-secondary)]">Stock losses (separate)</span>
+              <span className="text-[var(--text-secondary)]">{t(language, 'calc.stockLosses')}</span>
               <span className="font-semibold tabular-nums text-[var(--text-primary)]">
                 {formatMaybeMaskedKobo(calc.stockLossesKobo, currency, balancesHidden)}
               </span>
@@ -291,7 +336,7 @@ export function DailyBusinessCalculator() {
             onClick={() => setShowGoodsDetail((v) => !v)}
             className="mt-3 inline-flex items-center justify-between border-t border-[var(--border-subtle)] pt-2 text-[12px] font-medium text-[var(--accent)] cursor-pointer"
           >
-            <span>{showGoodsDetail ? 'Hide breakdown & excluded' : 'Show goods & excluded'}</span>
+            <span>{showGoodsDetail ? t(language, 'calc.hideBreakdown') : t(language, 'calc.showBreakdown')}</span>
             {showGoodsDetail ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
           </button>
         </div>
@@ -306,16 +351,16 @@ export function DailyBusinessCalculator() {
               <div className="flex items-center gap-2">
                 <Receipt className="h-4 w-4 text-[var(--accent)]" />
                 <h3 className="text-[13px] font-semibold text-[var(--text-primary)]">
-                  Goods sold (grouped by product & unit)
+                  {t(language, 'calc.goodsSoldHeading')}
                 </h3>
               </div>
               <span className="text-[11px] text-[var(--text-tertiary)]">
-                {calc.goodsSoldLines.length} line(s)
+                {calc.goodsSoldLines.length}
               </span>
             </div>
             {calc.goodsSoldLines.length === 0 ? (
               <p className="mt-2 text-[12px] text-[var(--text-secondary)]">
-                No confirmed product sales in this period.
+                {t(language, 'calc.noGoodsSold')}
               </p>
             ) : (
               <ul className="mt-2.5 divide-y divide-[var(--border-subtle)] text-[12px]">
@@ -346,7 +391,7 @@ export function DailyBusinessCalculator() {
                 <div className="flex items-center gap-2">
                   <PackageCheck className="h-4 w-4 text-[var(--accent)]" />
                   <h3 className="text-[13px] font-semibold text-[var(--text-primary)]">
-                    Goods bought (confirmed deliveries only)
+                    {t(language, 'calc.goodsBoughtHeading')}
                   </h3>
                 </div>
                 <span className="text-[12px] font-semibold tabular-nums text-[var(--text-primary)]">
@@ -355,7 +400,7 @@ export function DailyBusinessCalculator() {
               </div>
               {calc.goodsBoughtLines.length === 0 ? (
                 <p className="mt-2 text-[12px] text-[var(--text-secondary)]">
-                  No confirmed stock deliveries in this period.
+                  {t(language, 'calc.noGoodsBought')}
                 </p>
               ) : (
                 <ul className="mt-2.5 divide-y divide-[var(--border-subtle)] text-[12px]">
@@ -385,7 +430,7 @@ export function DailyBusinessCalculator() {
                   <div className="flex items-center gap-2">
                     <Truck className="h-4 w-4 text-[var(--warning)]" />
                     <h3 className="text-[13px] font-semibold text-[var(--text-primary)]">
-                      Not included ({calc.excludedRecords.length})
+                      {t(language, 'calc.notIncludedHeading')} ({calc.excludedRecords.length})
                     </h3>
                   </div>
                 </div>
@@ -403,7 +448,7 @@ export function DailyBusinessCalculator() {
                         onClick={() => navigate(ex.actionRoute)}
                         className="shrink-0 font-medium text-[var(--accent)] hover:underline cursor-pointer"
                       >
-                        Review
+                        {t(language, 'calc.review')}
                       </button>
                     </li>
                   ))}
@@ -418,7 +463,7 @@ export function DailyBusinessCalculator() {
       <Modal
         open={Boolean(explainMetric)}
         onClose={() => setExplainMetric(null)}
-        title={explainObj ? `How "${explainObj.title}" is calculated` : 'Calculation details'}
+        title={explainObj ? `${explainObj.title}` : t(language, 'calc.howCalculated')}
         description={calc.range.labelInWords}
         maxWidthClass="max-w-md"
         footer={
@@ -432,11 +477,11 @@ export function DailyBusinessCalculator() {
                   setDrillMetric(target);
                 }}
               >
-                Inspect supporting records
+                {t(language, 'calc.inspectRecords')}
               </Button>
             )}
             <Button variant="primary" onClick={() => setExplainMetric(null)}>
-              Done
+              {t(language, 'calc.done')}
             </Button>
           </>
         }
@@ -445,7 +490,7 @@ export function DailyBusinessCalculator() {
           <div className="space-y-3 text-[13px]">
             <div>
               <p className="text-[11px] font-semibold uppercase tracking-wide text-[var(--text-tertiary)]">
-                Formula
+                {t(language, 'calc.formulaLabel')}
               </p>
               <p className="mt-1 rounded-[8px] border border-[var(--border)] bg-[var(--app-bg)] p-3 font-medium text-[var(--text-primary)]">
                 {explainObj.formula}
@@ -453,15 +498,15 @@ export function DailyBusinessCalculator() {
             </div>
             <div>
               <p className="text-[11px] font-semibold uppercase tracking-wide text-[var(--text-tertiary)]">
-                Figures for selected period
+                {t(language, 'calc.figuresLabel')}
               </p>
               <p className="mt-1 font-medium tabular-nums text-[var(--text-primary)]">
                 {explainObj.substitutedValues}
               </p>
             </div>
             <div className="flex items-center gap-4 text-[12px] text-[var(--text-secondary)]">
-              <span>Included records: {explainObj.includedCount}</span>
-              <span>Excluded / uncosted: {explainObj.excludedCount}</span>
+              <span>{t(language, 'calc.includedLabel')}: {explainObj.includedCount}</span>
+              <span>{t(language, 'calc.excludedLabel')}: {explainObj.excludedCount}</span>
             </div>
             {explainObj.warnings.length > 0 && (
               <div className="rounded-[8px] border border-[#E7D8B6] bg-[#FFFDF7] p-3 text-[12px] text-[var(--text-primary)]">

@@ -6,6 +6,7 @@ import {
   CreditCard,
   Eye,
   EyeOff,
+  Globe,
   LogOut,
   Menu,
   Package,
@@ -22,9 +23,10 @@ import { IconButton } from '../components/IconButton';
 import { QuickStockLookupModal } from '../components/QuickStockLookupModal';
 import { ConnectionStatusIndicator } from '../components/StatusIndicator';
 import { useAppStore } from '../hooks/useAppStore';
+import { LANGUAGE_OPTIONS, t, type AppLanguage } from '../i18n/language';
 import { ROUTE_TITLES, ROUTES } from '../routes/routes';
 import { authService } from '../services/authService';
-import { setStoreState, toggleBalancesHidden } from '../services/dataStore';
+import { setAppLanguage, setStoreState, toggleBalancesHidden } from '../services/dataStore';
 import { getComputedNotifications } from '../services/notificationService';
 import { settingsService } from '../services/settingsService';
 import { formatRelativeDate } from '../utils/formatters';
@@ -58,6 +60,7 @@ export function Topbar({ onOpenDrawer }: TopbarProps) {
     refunds,
     stockLosses,
     balancesHidden,
+    language,
   } = store;
 
   const [notifOpen, setNotifOpen] = useState(false);
@@ -183,12 +186,12 @@ export function Topbar({ onOpenDrawer }: TopbarProps) {
       >
         <Package className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]" aria-hidden="true" />
         <span className={mobile ? 'sr-only' : 'hidden xl:inline text-[var(--text-secondary)]'}>
-          Stock:
+          {t(language, 'topbar.stockLabel')}
         </span>
         <span className="font-semibold tabular-nums text-[var(--accent)]">
           {formatMaybeMaskedKobo(stockValuation.primaryValueKobo, currency, balancesHidden, {
             compact: true,
-            incompleteLabel: 'Not set',
+            incompleteLabel: t(language, 'topbar.notSet'),
           })}
         </span>
       </button>
@@ -203,16 +206,16 @@ export function Topbar({ onOpenDrawer }: TopbarProps) {
       <div className="flex items-start justify-between gap-2">
         <div>
           <p className="text-[13px] font-semibold text-[var(--text-primary)]">
-            Estimated goods worth
+            {t(language, 'topbar.stockWorthTitle')}
           </p>
           <p className="mt-0.5 text-[11px] text-[var(--text-secondary)]">
-            Updates live as you sell, receive, or count stock.
+            {t(language, 'topbar.stockWorthDesc')}
           </p>
         </div>
         <button
           type="button"
           onClick={toggleBalancesHidden}
-          aria-label={balancesHidden ? 'Show balances' : 'Hide balances'}
+          aria-label={balancesHidden ? t(language, 'topbar.showBalances') : t(language, 'topbar.hideBalances')}
           className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-[6px] text-[var(--text-secondary)] hover:bg-[var(--surface-muted)] hover:text-[var(--text-primary)] cursor-pointer"
         >
           {balancesHidden ? (
@@ -225,20 +228,20 @@ export function Topbar({ onOpenDrawer }: TopbarProps) {
 
       <div className="mt-3 space-y-2 border-t border-[var(--border-subtle)] pt-3 text-[12px]">
         <div className="flex items-center justify-between gap-2">
-          <span className="text-[var(--text-secondary)]">Selling value (est.)</span>
+          <span className="text-[var(--text-secondary)]">{t(language, 'topbar.sellingValue')}</span>
           <span className="font-semibold tabular-nums text-[var(--text-primary)]">
             {formatMaybeMaskedKobo(stockValuation.retailValueKobo, currency, balancesHidden, {
-              incompleteLabel: 'Price not set',
+              incompleteLabel: t(language, 'topbar.priceNotSet'),
             })}
           </span>
         </div>
 
         {canViewCost && (
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[var(--text-secondary)]">Cost value (capital)</span>
+            <span className="text-[var(--text-secondary)]">{t(language, 'topbar.costValue')}</span>
             <span className="font-semibold tabular-nums text-[var(--text-primary)]">
               {formatMaybeMaskedKobo(stockValuation.costValueKobo, currency, balancesHidden, {
-                incompleteLabel: 'Cost not set',
+                incompleteLabel: t(language, 'topbar.costNotSet'),
               })}
             </span>
           </div>
@@ -246,7 +249,7 @@ export function Topbar({ onOpenDrawer }: TopbarProps) {
 
         {canViewCost && stockValuation.estimatedMarginKobo !== null && (
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[var(--text-secondary)]">Est. gross margin</span>
+            <span className="text-[var(--text-secondary)]">{t(language, 'topbar.estMargin')}</span>
             <span className="font-semibold tabular-nums text-[var(--success)]">
               {balancesHidden
                 ? '••••••'
@@ -256,7 +259,7 @@ export function Topbar({ onOpenDrawer }: TopbarProps) {
         )}
 
         <div className="flex items-center justify-between gap-2 border-t border-[var(--border-subtle)] pt-2">
-          <span className="text-[var(--text-secondary)]">Counted units on hand</span>
+          <span className="text-[var(--text-secondary)]">{t(language, 'topbar.countedUnits')}</span>
           <span className="font-semibold tabular-nums text-[var(--text-primary)]">
             {stockValuation.totalUnitsOnHand.toLocaleString('en-NG')}
           </span>
@@ -293,7 +296,7 @@ export function Topbar({ onOpenDrawer }: TopbarProps) {
           }}
           className="inline-flex min-h-[34px] flex-1 items-center justify-center rounded-[8px] border border-[var(--border)] bg-[var(--surface)] px-2.5 text-[12px] font-medium text-[var(--text-primary)] hover:bg-[var(--surface-muted)] cursor-pointer"
         >
-          View inventory
+          {t(language, 'topbar.viewInventory')}
         </button>
         <button
           type="button"
@@ -303,7 +306,7 @@ export function Topbar({ onOpenDrawer }: TopbarProps) {
           }}
           className="inline-flex min-h-[34px] flex-1 items-center justify-center rounded-[8px] bg-[var(--accent)] px-2.5 text-[12px] font-medium text-white hover:bg-[var(--accent-hover)] cursor-pointer"
         >
-          Calculator
+          {t(language, 'topbar.viewDashboard')}
         </button>
       </div>
     </div>
@@ -358,11 +361,11 @@ export function Topbar({ onOpenDrawer }: TopbarProps) {
         {/* Desktop quick tabs (NovaDesk rhythm in Sticksmartix teal) */}
         <nav aria-label="Quick sections" className="hidden min-w-0 lg:flex lg:items-center lg:gap-1">
           {[
-            { label: 'Overview', to: ROUTES.DASHBOARD },
-            { label: 'Inventory', to: ROUTES.INVENTORY },
-            { label: 'Sales', to: ROUTES.SALES },
-            ...(user?.role !== 'Staff' ? [{ label: 'Reports', to: ROUTES.REPORTS }] : []),
-            ...(can('billing.manage') ? [{ label: 'Billing', to: ROUTES.BILLING }] : []),
+            { label: t(language, 'nav.overview'), to: ROUTES.DASHBOARD },
+            { label: t(language, 'nav.inventory'), to: ROUTES.INVENTORY },
+            { label: t(language, 'nav.sales'), to: ROUTES.SALES },
+            ...(user?.role !== 'Staff' ? [{ label: t(language, 'nav.reports'), to: ROUTES.REPORTS }] : []),
+            ...(can('billing.manage') ? [{ label: t(language, 'nav.billing'), to: ROUTES.BILLING }] : []),
           ].map((tab) => {
             const isTabActive =
               location.pathname === tab.to ||
@@ -384,8 +387,27 @@ export function Topbar({ onOpenDrawer }: TopbarProps) {
         </nav>
       </div>
 
-      {/* Right: tablet/desktop stock worth, eye, search, sync; mobile keeps only bell & account */}
+      {/* Right: tablet/desktop language switcher, stock worth, eye, search, sync; mobile keeps only bell & account */}
       <div className="flex shrink-0 items-center gap-1 sm:gap-2">
+        <div className="hidden sm:flex items-center gap-1.5 rounded-[10px] border border-[var(--border)] bg-[var(--app-bg)] px-2 min-h-[36px]">
+          <Globe className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]" aria-hidden="true" />
+          <label htmlFor="header-language-select" className="sr-only">
+            {t(language, 'lang.label')}
+          </label>
+          <select
+            id="header-language-select"
+            value={language}
+            onChange={(e) => setAppLanguage(e.target.value as AppLanguage)}
+            className="bg-transparent text-[12px] font-medium text-[var(--text-primary)] focus:outline-none cursor-pointer"
+          >
+            {LANGUAGE_OPTIONS.map((opt) => (
+              <option key={opt.code} value={opt.code}>
+                {opt.label}
+              </option>
+            ))}
+          </select>
+        </div>
+
         {activeMerchant && (
           <div className="relative">
             {renderStockWorthControl(false)}
@@ -395,7 +417,7 @@ export function Topbar({ onOpenDrawer }: TopbarProps) {
 
         <div className="hidden sm:block">
           <IconButton
-            label={balancesHidden ? 'Show balances' : 'Hide balances'}
+            label={balancesHidden ? t(language, 'topbar.showBalances') : t(language, 'topbar.hideBalances')}
             variant="subtle"
             onClick={toggleBalancesHidden}
             aria-pressed={balancesHidden}
@@ -415,7 +437,7 @@ export function Topbar({ onOpenDrawer }: TopbarProps) {
           className="hidden sm:inline-flex min-h-[36px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[10px] border border-[var(--border)] bg-[var(--app-bg)] px-2.5 sm:px-3 text-[12px] font-medium text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] cursor-pointer"
         >
           <Search className="h-3.5 w-3.5 shrink-0 text-[var(--text-secondary)]" aria-hidden="true" />
-          <span className="hidden md:inline">Search stock...</span>
+          <span className="hidden md:inline">{t(language, 'topbar.searchStock')}</span>
           <kbd className="hidden xl:inline rounded border border-[var(--border)] bg-[var(--surface)] px-1 text-[10px] text-[var(--text-tertiary)]">
             Ctrl+K
           </kbd>
@@ -621,6 +643,27 @@ export function Topbar({ onOpenDrawer }: TopbarProps) {
                   Role: {user?.role}
                 </p>
               </div>
+              <div className="border-b border-[var(--border-subtle)] px-4 py-2 sm:hidden">
+                <label
+                  htmlFor="mobile-language-select"
+                  className="mb-1 flex items-center gap-1.5 text-[11px] font-medium text-[var(--text-secondary)]"
+                >
+                  <Globe className="h-3.5 w-3.5 text-[var(--accent)]" aria-hidden="true" />
+                  <span>{t(language, 'lang.label')}</span>
+                </label>
+                <select
+                  id="mobile-language-select"
+                  value={language}
+                  onChange={(e) => setAppLanguage(e.target.value as AppLanguage)}
+                  className="min-h-[36px] w-full rounded-[8px] border border-[var(--border)] bg-[var(--app-bg)] px-2.5 text-[12px] font-medium text-[var(--text-primary)]"
+                >
+                  {LANGUAGE_OPTIONS.map((opt) => (
+                    <option key={opt.code} value={opt.code}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
               <div className="border-b border-[var(--border-subtle)] py-1 sm:hidden">
                 <button
                   type="button"
@@ -631,7 +674,7 @@ export function Topbar({ onOpenDrawer }: TopbarProps) {
                   className="flex min-h-[38px] w-full items-center gap-2.5 px-4 py-2 text-[13px] text-[var(--text-primary)] hover:bg-[var(--surface-muted)] cursor-pointer"
                 >
                   <Search className="h-4 w-4 text-[var(--text-secondary)]" aria-hidden="true" />
-                  <span>Search stock</span>
+                  <span>{t(language, 'topbar.searchStock')}</span>
                 </button>
                 <button
                   type="button"
@@ -666,7 +709,7 @@ export function Topbar({ onOpenDrawer }: TopbarProps) {
                 className="flex min-h-[38px] w-full items-center gap-2.5 px-4 py-2 text-[13px] text-[var(--text-primary)] hover:bg-[var(--surface-muted)] cursor-pointer"
               >
                 <User className="h-4 w-4 text-[var(--text-secondary)]" aria-hidden="true" />
-                <span>Profile</span>
+                <span>{t(language, 'topbar.profile')}</span>
               </button>
               {can('billing.manage') && (
                 <button
@@ -678,7 +721,7 @@ export function Topbar({ onOpenDrawer }: TopbarProps) {
                   className="flex min-h-[38px] w-full items-center gap-2.5 px-4 py-2 text-[13px] text-[var(--text-primary)] hover:bg-[var(--surface-muted)] cursor-pointer"
                 >
                   <CreditCard className="h-4 w-4 text-[var(--text-secondary)]" aria-hidden="true" />
-                  <span>Billing &amp; Plan</span>
+                  <span>{t(language, 'topbar.billingPlan')}</span>
                 </button>
               )}
               {can('business.manage') && (
@@ -691,7 +734,7 @@ export function Topbar({ onOpenDrawer }: TopbarProps) {
                   className="flex min-h-[38px] w-full items-center gap-2.5 px-4 py-2 text-[13px] text-[var(--text-primary)] hover:bg-[var(--surface-muted)] cursor-pointer"
                 >
                   <Settings className="h-4 w-4 text-[var(--text-secondary)]" aria-hidden="true" />
-                  <span>Business settings</span>
+                  <span>{t(language, 'topbar.businessSettings')}</span>
                 </button>
               )}
               {isPlatformAdmin && (
@@ -714,7 +757,7 @@ export function Topbar({ onOpenDrawer }: TopbarProps) {
                 className="flex min-h-[38px] w-full items-center gap-2.5 px-4 py-2 text-[13px] text-[var(--danger)] hover:bg-[var(--danger-bg)] cursor-pointer"
               >
                 <LogOut className="h-4 w-4" aria-hidden="true" />
-                <span>Sign out</span>
+                <span>{t(language, 'topbar.signOut')}</span>
               </button>
             </div>
           )}

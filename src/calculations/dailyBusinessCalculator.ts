@@ -607,29 +607,29 @@ export function calculateDailyBusiness(input: CalculateDailyBusinessInput): Dail
   const completenessReasons: string[] = [];
   if (missingCostLineCount > 0) {
     completenessReasons.push(
-      `Cost is unknown for ${missingCostLineCount} sold line(s) (${formatKobo(missingCostSalesKobo, merchant.currency)} in sales).`
+      `Buy price is missing for ${missingCostLineCount} sold item(s) (${formatKobo(missingCostSalesKobo, merchant.currency)} in sales) — add cost prices in Inventory to show exact profit.`
     );
   }
   if (unallocatedSalesKobo > 0) {
     completenessReasons.push(
-      `${formatKobo(unallocatedSalesKobo, merchant.currency)} of sales has no product detail yet (unallocated turnover).`
+      `${formatKobo(unallocatedSalesKobo, merchant.currency)} in quick sales has no product name linked yet — match them to products anytime.`
     );
   }
   if (hasMissingPriceLines) {
-    completenessReasons.push('One or more confirmed sale lines are missing unit prices.');
+    completenessReasons.push('One or more saved sale lines do not have a selling price yet.');
   }
   if (excludedRecords.length > 0) {
     completenessReasons.push(
-      `${excludedRecords.length} unconfirmed, pending, or awaiting-delivery record(s) are excluded.`
+      `${excludedRecords.length} pending or awaiting-delivery record(s) are not counted yet.`
     );
   }
   if (stockLossMissingCostCount > 0) {
     completenessReasons.push(
-      `${stockLossMissingCostCount} stock loss record(s) do not have a cost price.`
+      `${stockLossMissingCostCount} damaged/lost stock record(s) do not have a buy price yet.`
     );
   }
   if (resolvedRange.spansUnclosedToday && !closedToday && hasAnyRecords) {
-    completenessReasons.push('Today is still open — daily closeout has not been completed yet.');
+    completenessReasons.push('Today is still open — your numbers keep updating live until you close the day.');
   }
 
   let level: DataCompletenessLevel = 'Complete';

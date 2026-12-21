@@ -9,6 +9,9 @@ export interface MetricTileProps {
   currency: string;
   subtitle: string;
   incompleteReason?: string;
+  incompleteValueLabel?: string;
+  supportingRecordsLabel?: string;
+  explainTitle?: string;
   tone?: 'neutral' | 'positive' | 'negative' | 'warning';
   onInspectRecords: () => void;
   onExplain: () => void;
@@ -21,13 +24,20 @@ export function MetricTile({
   currency,
   subtitle,
   incompleteReason,
+  incompleteValueLabel,
+  supportingRecordsLabel = 'View supporting records',
+  explainTitle = 'How is this calculated?',
   tone = 'neutral',
   onInspectRecords,
   onExplain,
   masked = false,
 }: MetricTileProps) {
   const isIncomplete = valueKobo === null;
-  const formatted = masked ? '••••••' : formatKobo(valueKobo, currency);
+  const formatted = masked
+    ? '••••••'
+    : isIncomplete && incompleteValueLabel
+    ? incompleteValueLabel
+    : formatKobo(valueKobo, currency);
 
   const valueColorClass = isIncomplete
     ? 'text-[var(--warning)]'
@@ -50,8 +60,8 @@ export function MetricTile({
         <button
           type="button"
           onClick={onExplain}
-          aria-label={`How is ${title} calculated?`}
-          title="How is this calculated?"
+          aria-label={`${explainTitle} (${title})`}
+          title={explainTitle}
           className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-[6px] text-[var(--text-tertiary)] hover:bg-[var(--surface-muted)] hover:text-[var(--text-primary)] cursor-pointer"
         >
           <HelpCircle className="h-3.5 w-3.5" aria-hidden="true" />
@@ -63,14 +73,18 @@ export function MetricTile({
         onClick={onInspectRecords}
         className="mt-2 flex flex-col items-start text-left cursor-pointer"
       >
-        <span className={`text-[22px] leading-[28px] font-semibold tabular-nums tracking-[-0.02em] ${valueColorClass}`}>
+        <span
+          className={`${
+            isIncomplete && incompleteValueLabel ? 'text-[17px] leading-[24px]' : 'text-[22px] leading-[28px]'
+          } font-semibold tabular-nums tracking-[-0.02em] ${valueColorClass}`}
+        >
           {formatted}
         </span>
         <span className="mt-1 text-[12px] leading-[17px] text-[var(--text-secondary)]">
           {isIncomplete && incompleteReason ? incompleteReason : subtitle}
         </span>
         <span className="mt-2.5 inline-flex items-center gap-1 text-[11px] font-medium text-[var(--accent)] opacity-90 group-hover:opacity-100">
-          <span>View supporting records</span>
+          <span>{supportingRecordsLabel}</span>
           <ChevronRight className="h-3 w-3" aria-hidden="true" />
         </span>
       </button>

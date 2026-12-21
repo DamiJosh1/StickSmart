@@ -419,6 +419,8 @@ export function createApp(billingService: PaystackBillingService = defaultPaysta
           merchantId: merchantId || undefined,
           question: req.body?.question,
           workspaceContext: req.body?.workspaceContext,
+          language: req.body?.language,
+          history: req.body?.history,
         });
         res.json(okResponse(result));
       } catch (err) {

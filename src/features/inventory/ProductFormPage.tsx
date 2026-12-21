@@ -8,6 +8,7 @@ import { Input } from '../../components/Input';
 import { PageHeader } from '../../components/PageHeader';
 import { Select } from '../../components/Select';
 import { useAppStore } from '../../hooks/useAppStore';
+import { t } from '../../i18n/language';
 import { buildInventoryDetailRoute, ROUTES } from '../../routes/routes';
 import { inventoryService } from '../../services/inventoryService';
 import { getReadableFirestoreErrorMessage } from '../../services/workspaceFirestoreService';
@@ -46,6 +47,7 @@ export function ProductFormPage() {
     entitlement,
     isReadOnly,
     workspaceDataLoaded,
+    language,
   } = useAppStore();
 
   const existing = isEditing ? products.find((p) => p.id === productId) : undefined;
@@ -254,11 +256,11 @@ export function ProductFormPage() {
   return (
     <div className="mx-auto max-w-4xl">
       <PageHeader
-        title={isEditing ? `Edit ${existing?.name}` : 'Add product'}
-        subtitle="Only product name and base unit are required. Cost stays Unknown when left blank (never saved as ₦0)."
+        title={isEditing ? `Edit ${existing?.name}` : t(language, 'prodForm.addTitle')}
+        subtitle={t(language, 'prodForm.subtitle')}
         breadcrumbs={[
-          { label: 'Inventory', to: ROUTES.INVENTORY },
-          { label: isEditing ? 'Edit product' : 'Add product' },
+          { label: t(language, 'inv.title'), to: ROUTES.INVENTORY },
+          { label: isEditing ? t(language, 'inv.edit') : t(language, 'prodForm.addTitle') },
         ]}
       />
 
@@ -282,7 +284,7 @@ export function ProductFormPage() {
         <form onSubmit={handleSubmit} noValidate>
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
             <Input
-              label="Product name"
+              label={t(language, 'prodForm.name')}
               value={name}
               onChange={(e) => setName(e.target.value)}
               error={errors.name}
@@ -290,13 +292,13 @@ export function ProductFormPage() {
             />
 
             <Input
-              label="Category (optional)"
+              label={t(language, 'prodForm.category')}
               value={category}
               onChange={(e) => setCategory(e.target.value)}
             />
 
             <Select
-              label="Base unit"
+              label={t(language, 'prodForm.baseUnit')}
               value={unitSelect}
               onChange={(e) => setUnitSelect(e.target.value)}
               error={unitSelect !== '__custom__' ? errors.baseUnit : undefined}
@@ -316,7 +318,7 @@ export function ProductFormPage() {
 
             {unitSelect === '__custom__' ? (
               <Input
-                label="Custom base unit"
+                label={t(language, 'prodForm.customUnit')}
                 value={customUnit}
                 onChange={(e) => setCustomUnit(e.target.value)}
                 error={errors.baseUnit}
@@ -324,7 +326,7 @@ export function ProductFormPage() {
               />
             ) : (
               <Input
-                label={`Selling price per ${singularUnit} (${activeMerchant.currency})`}
+                label={`${t(language, 'prodForm.sellPrice')} ${singularUnit} (${activeMerchant.currency})`}
                 type="number"
                 min="0"
                 step="any"
@@ -336,7 +338,7 @@ export function ProductFormPage() {
 
             {unitSelect === '__custom__' && (
               <Input
-                label={`Selling price per ${singularUnit} (${activeMerchant.currency})`}
+                label={`${t(language, 'prodForm.sellPrice')} ${singularUnit} (${activeMerchant.currency})`}
                 type="number"
                 min="0"
                 step="any"
@@ -347,7 +349,7 @@ export function ProductFormPage() {
             )}
 
             <Input
-              label={`Purchase cost price per ${singularUnit} (${activeMerchant.currency}, optional)`}
+              label={`${t(language, 'prodForm.costPrice')} ${singularUnit} (${activeMerchant.currency}, optional)`}
               type="number"
               min="0"
               step="any"
@@ -355,12 +357,12 @@ export function ProductFormPage() {
               placeholder="Leave blank if Unknown"
               value={currentCostInput}
               onChange={(e) => setCurrentCostInput(e.target.value)}
-              helperText="Leave blank if cost is unknown. Blank stays Unknown (never treated as ₦0)."
+              helperText={t(language, 'prodForm.costHelper')}
             />
 
             {!isEditing && (
               <Input
-                label={`Opening quantity in ${effectiveUnit || 'units'} (optional)`}
+                label={`${t(language, 'prodForm.openingQty')} ${effectiveUnit || 'units'} (optional)`}
                 type="number"
                 min="0"
                 step="any"
@@ -369,12 +371,12 @@ export function ProductFormPage() {
                 value={initialQty}
                 onChange={(e) => setInitialQty(e.target.value)}
                 error={errors.initialQty}
-                helperText={`How many ${effectiveUnit || 'units'} do you currently have in stock? Leave blank if uncounted — stock will be marked Unknown.`}
+                helperText={t(language, 'prodForm.openingQtyHelper')}
               />
             )}
 
             <Input
-              label="Low-stock threshold"
+              label={t(language, 'prodForm.lowStockThreshold')}
               type="number"
               min="0"
               value={lowStockThreshold}
@@ -390,10 +392,10 @@ export function ProductFormPage() {
             />
 
             <Input
-              label="Aliases / common names (optional)"
+              label={t(language, 'prodForm.aliases')}
               value={aliasesText}
               onChange={(e) => setAliasesText(e.target.value)}
-              helperText="Separate multiple aliases with commas (e.g. Peak tin, Peak small)."
+              helperText={t(language, 'prodForm.aliasesHelper')}
             />
 
             <Input
@@ -432,7 +434,7 @@ export function ProductFormPage() {
                 }}
                 className="h-4 w-4 accent-[var(--accent)]"
               />
-              <span>Add bulk packaging conversion (e.g. 1 carton = 12 bottles)</span>
+              <span>{t(language, 'prodForm.bulkConversionLabel')}</span>
             </label>
 
             {hasConversion && (

@@ -370,7 +370,14 @@ export const assistantService = {
     };
   },
 
-  async askAssistant(merchantId: string, question: string): Promise<AssistantMessage> {
+  async askAssistant(
+    merchantId: string,
+    question: string,
+    options?: {
+      language?: 'en' | 'simple_ng' | 'pidgin';
+      history?: Array<{ role: 'user' | 'assistant'; text: string }>;
+    }
+  ): Promise<AssistantMessage> {
     billingService.assertWithinQuota(merchantId, 'ai');
     const token = await getAuthIdToken();
     if (!token) {
@@ -380,33 +387,110 @@ export const assistantService = {
     const state = getStoreState();
     const merchant = state.merchants.find((m) => m.id === merchantId);
     const currency = merchant?.currency || 'NGN';
+    const lang = options?.language ?? state.language ?? 'en';
     const products = state.products.filter((p) => p.merchantId === merchantId);
+    const sales = state.sales.filter((s) => s.merchantId === merchantId);
+    const expenses = state.expenses.filter((e) => e.merchantId === merchantId);
+    const purchases = state.purchases.filter((p) => p.merchantId === merchantId);
+    const stockLosses = state.stockLosses.filter((l) => l.merchantId === merchantId);
+    const customerPayments = state.customerPayments.filter((cp) => cp.merchantId === merchantId);
+    const suppliers = state.suppliers.filter((sp) => sp.merchantId === merchantId);
+    const team = state.team.filter((tm) => tm.merchantId === merchantId);
+    const merchantStores = state.stores.filter((st) => st.merchantId === merchantId);
+    const closeouts = state.closeouts.filter((c) => c.merchantId === merchantId);
+    const stocktakes = state.stocktakes.filter((st) => st.merchantId === merchantId);
+
+    const todayDate = new Date();
+    const thirtyDaysAgo = new Date(todayDate.getTime() - 29 * 24 * 60 * 60 * 1000);
+    const toIsoDate = (d: Date) => d.toISOString().slice(0, 10);
     const todayCalc = getMerchantDailyBusiness({ merchantId, range: { preset: 'today' } });
     const weekCalc = getMerchantDailyBusiness({ merchantId, range: { preset: 'last_7_days' } });
+    const monthCalc = getMerchantDailyBusiness({
+      merchantId,
+      range: {
+        preset: 'custom',
+        customStartDate: toIsoDate(thirtyDaysAgo),
+        customEndDate: toIsoDate(todayDate),
+      },
+    });
+
+    const { computeStockValuation } = await import('../utils/stockValuation');
+    const stockVal = computeStockValuation(products);
+
+    // Build accurate customer debtor summary
+    const paymentsBySale = new Map<string, number>();
+    for (const cp of customerPayments) {
+      paymentsBySale.set(cp.saleId, (paymentsBySale.get(cp.saleId) ?? 0) + cp.amount);
+    }
+    const outstandingDebtors = sales
+      .filter((s) => s.recordStatus !== 'Cancelled' && s.recordStatus !== 'Reversed')
+      .map((s) => {
+        const net = s.totalAmount ?? 0;
+        const paidAtSale =
+          s.paymentMethod === 'Credit / unpaid' ? (s.paidAmount ?? 0) : (s.paidAmount ?? net);
+        const repaid = paymentsBySale.get(s.id) ?? 0;
+        const balance = Math.max(0, net - paidAtSale - repaid);
+        return {
+          customer: (s.customerLabel || s.notes || s.reference || 'Customer').trim(),
+          reference: s.reference,
+          date: s.businessDate ?? s.recordedAt.slice(0, 10),
+          balanceOwed: balance,
+          currency,
+        };
+      })
+      .filter((d) => d.balanceOwed > 0)
+      .sort((a, b) => b.balanceOwed - a.balanceOwed)
+      .slice(0, 15);
+
+    const latestCloseout = [...closeouts]
+      .sort((a, b) => b.businessDate.localeCompare(a.businessDate))[0];
+    const latestStocktake = [...stocktakes]
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
 
     const workspaceContext = {
-      businessName: merchant?.name ?? 'Sticksmartix Shop',
-      currency,
-      productCount: products.length,
-      verifiedCount: products.filter((p) => p.status.confidence === 'Verified').length,
-      estimatedCount: products.filter((p) => p.status.confidence === 'Estimated').length,
-      unknownCount: products.filter((p) => p.status.confidence === 'Unknown').length,
-      lowOrOutProducts: products
-        .filter(
-          (p) =>
-            p.status.quantityState === 'Out of stock' ||
-            p.status.quantityState === 'Low stock' ||
-            p.status.confidence === 'Unknown'
-        )
-        .slice(0, 25)
-        .map((p) => ({
-          name: p.name,
-          quantity: p.expectedQuantity,
-          unit: p.baseUnit,
-          threshold: p.lowStockThreshold,
-          confidence: p.status.confidence,
-          quantityState: p.status.quantityState,
-        })),
+      ownerProfile: {
+        name: state.user?.name ?? 'Friend',
+        role: state.user?.role ?? 'Owner',
+        preferredLanguage: lang,
+      },
+      businessProfile: {
+        businessName: merchant?.name ?? 'Sticksmartix Shop',
+        currency,
+        operatingMode: merchant?.operatingMode,
+        timezone: merchant?.timezone,
+        storeCount: merchantStores.length,
+        activeStoreName:
+          merchantStores.find((s) => s.storeId === state.activeStoreId)?.name ??
+          merchantStores[0]?.name ??
+          'Main store',
+        subscriptionStatus: state.merchantSubscription?.state ?? 'active',
+        planName: state.merchantSubscription?.planId ?? 'trial',
+      },
+      stockOverview: {
+        productCount: products.length,
+        verifiedCount: products.filter((p) => p.status.confidence === 'Verified').length,
+        estimatedCount: products.filter((p) => p.status.confidence === 'Estimated').length,
+        unknownCount: products.filter((p) => p.status.confidence === 'Unknown').length,
+        lowStockCount: products.filter((p) => p.status.quantityState === 'Low stock').length,
+        outOfStockCount: products.filter((p) => p.status.quantityState === 'Out of stock').length,
+        missingCostPriceCount: stockVal.missingCostCount,
+        missingSellingPriceCount: stockVal.missingRetailPriceCount,
+        totalUnitsCounted: stockVal.totalUnitsOnHand,
+        estimatedRetailValue: formatKobo(stockVal.retailValueKobo, currency),
+        estimatedCostCapital: formatKobo(stockVal.costValueKobo, currency),
+        estimatedGrossMarginPotential: formatKobo(stockVal.estimatedMarginKobo, currency),
+      },
+      productsCatalogue: products.slice(0, 60).map((p) => ({
+        name: p.name,
+        category: p.category || undefined,
+        qty: p.expectedQuantity,
+        unit: p.baseUnit,
+        sellingPrice: p.defaultSellingPrice ?? null,
+        costPrice: p.currentCost ?? null,
+        lowStockAt: p.lowStockThreshold,
+        confidence: p.status.confidence,
+        state: p.status.quantityState,
+      })),
       todaySummary: {
         rangeLabel: todayCalc.range.labelInWords,
         completeness: todayCalc.completeness.level,
@@ -422,15 +506,19 @@ export const assistantService = {
         estimatedOperatingResult: formatKobo(todayCalc.estimatedOperatingResultKobo, currency),
         outstandingCredit: formatKobo(todayCalc.outstandingCreditKobo, currency),
         stockLosses: formatKobo(todayCalc.stockLossesKobo, currency),
+        saleCount: todayCalc.supportingIds.salesRevenue.length,
+        expenseCount: todayCalc.supportingIds.recordedExpenses.length,
       },
       last7DaysSummary: {
         rangeLabel: weekCalc.range.labelInWords,
-        completeness: weekCalc.completeness.level,
         salesRevenue: formatKobo(weekCalc.netSalesRevenueKobo, currency),
         moneyCollected: formatKobo(weekCalc.moneyCollectedKobo, currency),
+        grossProfit: formatKobo(weekCalc.grossProfitKobo, currency),
+        operatingExpenses: formatKobo(weekCalc.recordedExpensesKobo, currency),
+        estimatedProfitLeft: formatKobo(weekCalc.estimatedOperatingResultKobo, currency),
         topSoldItems: [...weekCalc.goodsSoldLines]
           .sort((a, b) => b.amountKobo - a.amountKobo)
-          .slice(0, 8)
+          .slice(0, 10)
           .map((item) => ({
             productName: item.productName,
             quantity: item.quantity,
@@ -438,49 +526,200 @@ export const assistantService = {
             amount: formatKobo(item.amountKobo, currency),
           })),
       },
-    };
-
-    const res = await fetch('/api/v1/assistant/ask', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${token}`,
+      last30DaysSummary: {
+        salesRevenue: formatKobo(monthCalc.netSalesRevenueKobo, currency),
+        moneyCollected: formatKobo(monthCalc.moneyCollectedKobo, currency),
+        grossProfit: formatKobo(monthCalc.grossProfitKobo, currency),
+        operatingExpenses: formatKobo(monthCalc.recordedExpensesKobo, currency),
+        estimatedProfitLeft: formatKobo(monthCalc.estimatedOperatingResultKobo, currency),
+        goodsBoughtConfirmed: formatKobo(monthCalc.goodsBoughtConfirmedKobo, currency),
+        stockLosses: formatKobo(monthCalc.stockLossesKobo, currency),
       },
-      body: JSON.stringify({
-        merchantId,
-        question,
-        workspaceContext,
-      }),
-    });
-
-    const json = (await res.json().catch(() => null)) as {
-      ok?: boolean;
-      data?: {
-        answer?: string;
-        refused?: boolean;
-        citations?: string[];
-      };
-      error?: { code?: string; message?: string };
-    } | null;
-
-    if (!res.ok || !json?.ok || !json.data?.answer) {
-      throw new AppDomainError(
-        (json?.error?.code as AppDomainError['code']) || 'ASSISTANT_UNAVAILABLE',
-        json?.error?.message ||
-          'Sticksmartix assistant could not complete that request right now. Please try again shortly.'
-      );
-    }
-
-    if (!json.data.refused) {
-      await billingService.consumeAiScanQuota(merchantId);
-    }
-
-    return {
-      id: `msg_${Date.now()}`,
-      sender: 'assistant',
-      text: json.data.answer,
-      timestamp: new Date().toISOString(),
-      citations: json.data.citations ?? ['Sticksmartix Assistant'],
+      recentSales: [...sales]
+        .sort((a, b) => b.recordedAt.localeCompare(a.recordedAt))
+        .slice(0, 15)
+        .map((s) => ({
+          date: s.businessDate ?? s.recordedAt.slice(0, 10),
+          ref: s.reference,
+          total: s.totalAmount ?? null,
+          paid: s.paidAmount ?? s.totalAmount ?? null,
+          method: s.paymentMethod,
+          customer: s.customerLabel || undefined,
+          status: s.recordStatus,
+          items: s.items.slice(0, 4).map((it) => `${it.quantity} ${it.unit} ${it.productName}`),
+        })),
+      recentExpenses: [...expenses]
+        .sort((a, b) => b.recordedAt.localeCompare(a.recordedAt))
+        .slice(0, 15)
+        .map((e) => ({
+          date: e.businessDate ?? e.recordedAt.slice(0, 10),
+          category: e.category,
+          description: e.description,
+          amount: e.amount,
+        })),
+      recentPurchases: [...purchases]
+        .sort((a, b) => b.recordedAt.localeCompare(a.recordedAt))
+        .slice(0, 10)
+        .map((p) => ({
+          date: p.businessDate ?? p.recordedAt.slice(0, 10),
+          supplier: p.supplierName || 'Supplier',
+          status: p.status,
+          totalCost: p.totalCost ?? null,
+          itemCount: p.items.length,
+        })),
+      recentStockLosses: [...stockLosses]
+        .sort((a, b) => b.recordedAt.localeCompare(a.recordedAt))
+        .slice(0, 10)
+        .map((l) => ({
+          date: l.businessDate ?? l.recordedAt.slice(0, 10),
+          product: l.productName,
+          reason: l.reason,
+          qty: `${l.quantity} ${l.unit}`,
+          totalCost: l.totalCost ?? null,
+        })),
+      outstandingDebtors,
+      suppliers: suppliers.slice(0, 15).map((sp) => ({
+        name: sp.name,
+        phone: sp.phone || undefined,
+      })),
+      teamSummary: {
+        memberCount: team.length,
+        roles: team.map((tm) => ({ name: tm.name, role: tm.role, status: tm.status })),
+      },
+      latestCloseout: latestCloseout
+        ? {
+            date: latestCloseout.businessDate,
+            status: latestCloseout.status,
+          }
+        : null,
+      latestStocktake: latestStocktake
+        ? {
+            date: latestStocktake.createdAt.slice(0, 10),
+            status: latestStocktake.status,
+          }
+        : null,
     };
+
+    const buildLocalEmpatheticReply = (): AssistantMessage => {
+      const firstName = (state.user?.name?.trim().split(' ')[0]) || 'friend';
+      const q = question.toLowerCase();
+      const lowItems = products.filter(
+        (p) => p.status.quantityState === 'Low stock' || p.status.quantityState === 'Out of stock'
+      );
+
+      let text = '';
+      if (q.includes('low') || q.includes('finish') || q.includes('reorder')) {
+        if (lowItems.length === 0) {
+          text =
+            lang === 'pidgin'
+              ? `My padi ${firstName}, good news! None of your counted goods for ${merchant?.name ?? 'your shop'} don reach low stock right now. Keep monitoring am well!`
+              : lang === 'simple_ng'
+              ? `Hello ${firstName}, good news! None of your counted goods in ${merchant?.name ?? 'your shop'} are almost finished right now.`
+              : `Hi ${firstName}, good news! None of your counted products in ${merchant?.name ?? 'your shop'} are marked low or out of stock right now.`;
+        } else {
+          const list = lowItems
+            .slice(0, 8)
+            .map((p) => `• ${p.name} (${p.expectedQuantity ?? '?'} ${p.baseUnit} — ${p.status.quantityState})`)
+            .join('\n');
+          text =
+            lang === 'pidgin'
+              ? `${firstName}, I check ${merchant?.name ?? 'your shop'} — these goods don almost finish:\n${list}\n\nTry plan to restock dem soon so customer no go turn back.`
+              : lang === 'simple_ng'
+              ? `${firstName}, here are the goods running low in ${merchant?.name ?? 'your shop'}:\n${list}\n\nTry buy more soon so your customers always find what they want.`
+              : `${firstName}, here are the items currently low or out of stock in ${merchant?.name ?? 'your shop'}:\n${list}\n\nConsider restocking these soon so you don't miss sales.`;
+        }
+      } else if (q.includes('profit') || q.includes('gain') || q.includes('today') || q.includes('loss')) {
+        const rev = formatKobo(todayCalc.netSalesRevenueKobo, currency);
+        const exp = formatKobo(todayCalc.recordedExpensesKobo, currency);
+        const profit =
+          todayCalc.estimatedOperatingResultKobo !== null
+            ? formatKobo(todayCalc.estimatedOperatingResultKobo, currency)
+            : null;
+        text = profit
+          ? lang === 'pidgin'
+            ? `${firstName}, for ${merchant?.name ?? 'your shop'} today:\n• Sales: ${rev}\n• Expenses: ${exp}\n• Profit wey remain: ${profit}\n\nWell done for the hustle today! Every single naira counts.`
+            : lang === 'simple_ng'
+            ? `${firstName}, here is today for ${merchant?.name ?? 'your shop'}:\n• Total sales: ${rev}\n• Money spent: ${exp}\n• Profit left: ${profit}\n\nWell done! Keep recording every sale and expense.`
+            : `${firstName}, here is today's snapshot for ${merchant?.name ?? 'your shop'}:\n• Sales revenue: ${rev}\n• Operating expenses: ${exp}\n• Estimated profit left: ${profit}\n\nGreat work staying on top of your numbers!`
+          : lang === 'pidgin'
+          ? `${firstName}, today sales for ${merchant?.name ?? 'your shop'} na ${rev}, and expenses na ${exp}. I no fit show exact profit yet because some goods never get buy price — just open My Goods and add the buy price, e go show by itself!`
+          : `${firstName}, today's sales for ${merchant?.name ?? 'your shop'} are ${rev}, and expenses are ${exp}. To show exact profit automatically, add the missing purchase cost price(s) in Inventory — no need to click any calculate button!`;
+      } else if (q.includes('slow') || q.includes('sad') || q.includes('stress') || q.includes('tired') || q.includes('encourage')) {
+        text =
+          lang === 'pidgin'
+            ? `Ah ${firstName}, I really feel you — market get slow days, and e fit tire person body and mind. Take small breath, drink water, no blame yourself. Right now ${merchant?.name ?? 'your shop'} still get ${products.length} goods worth about ${formatKobo(stockVal.primaryValueKobo, currency)}. Slow day no mean bad business — tomorrow fit scatter with blessings. I dey here with you!`
+            : `I hear you, ${firstName}, and it's completely okay to feel tired when sales are slow. Every strong business goes through quiet days. Right now ${merchant?.name ?? 'your shop'} still has ${products.length} product(s) tracked (worth about ${formatKobo(stockVal.primaryValueKobo, currency)}). Take a calm breath — consistency always wins, and better days are ahead. I'm right here with you.`;
+      } else {
+        text =
+          lang === 'pidgin'
+            ? `Hello ${firstName}! I check ${merchant?.name ?? 'your shop'}: you get ${products.length} goods (${formatKobo(stockVal.primaryValueKobo, currency)} worth), today sales na ${formatKobo(todayCalc.netSalesRevenueKobo, currency)}, and credit owed na ${formatKobo(todayCalc.outstandingCreditKobo, currency)}. Right now my full chat network dey rest small, so ask about low stock, today profit, or debt and I go help sharp-sharp!`
+            : `Hello ${firstName}! I checked ${merchant?.name ?? 'your shop'}: you have ${products.length} product(s) tracked (estimated worth ${formatKobo(stockVal.primaryValueKobo, currency)}), today's sales are ${formatKobo(todayCalc.netSalesRevenueKobo, currency)}, and customer credit owed is ${formatKobo(todayCalc.outstandingCreditKobo, currency)}. My full conversation service is temporarily unreachable from this device right now, so try asking again in a moment or ask me about low stock, today's profit, or slow-day encouragement.`;
+      }
+
+      return {
+        id: `msg_${Date.now()}`,
+        sender: 'assistant',
+        text,
+        timestamp: new Date().toISOString(),
+        citations: [`${merchant?.name ?? 'Your shop'} live records`],
+      };
+    };
+
+    try {
+      const res = await fetch('/api/v1/assistant/ask', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          merchantId,
+          question,
+          language: lang,
+          history: (options?.history ?? []).slice(-8),
+          workspaceContext,
+        }),
+      });
+
+      if (res.status === 404) {
+        return buildLocalEmpatheticReply();
+      }
+
+      const json = (await res.json().catch(() => null)) as {
+        ok?: boolean;
+        data?: {
+          answer?: string;
+          refused?: boolean;
+          citations?: string[];
+        };
+        error?: { code?: string; message?: string };
+      } | null;
+
+      if (!res.ok || !json?.ok || !json.data?.answer) {
+        throw new AppDomainError(
+          (json?.error?.code as AppDomainError['code']) || 'ASSISTANT_UNAVAILABLE',
+          json?.error?.message ||
+            'Sticksmartix assistant could not complete that request right now. Please try again shortly.'
+        );
+      }
+
+      if (!json.data.refused) {
+        await billingService.consumeAiScanQuota(merchantId);
+      }
+
+      return {
+        id: `msg_${Date.now()}`,
+        sender: 'assistant',
+        text: json.data.answer,
+        timestamp: new Date().toISOString(),
+        citations: json.data.citations ?? ['Sticksmartix Assistant'],
+      };
+    } catch (err) {
+      if (err instanceof AppDomainError) {
+        throw err;
+      }
+      // Network/offline failure against static host: provide warm real-data reply instead of dead error
+      return buildLocalEmpatheticReply();
+    }
   },
 };

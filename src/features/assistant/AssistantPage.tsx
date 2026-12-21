@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { ArrowRight, Send, WifiOff } from 'lucide-react';
 import { PageHeader } from '../../components/PageHeader';
@@ -6,23 +6,28 @@ import { Card } from '../../components/Card';
 import { Button } from '../../components/Button';
 import { Badge } from '../../components/Badge';
 import { useAppStore } from '../../hooks/useAppStore';
+import { getLanguageDisplayName, t } from '../../i18n/language';
 import { assistantService } from '../../services/assistantService';
+import { getMerchantDailyBusiness } from '../../services/calculatorService';
 import { ROUTES } from '../../routes/routes';
 import { formatDateTime } from '../../utils/formatters';
+import { computeStockValuation, formatMaybeMaskedKobo } from '../../utils/stockValuation';
 import type { AssistantMessage } from '../../types';
-
-const SUGGESTED_PROMPTS = [
-  'Which products are running low?',
-  'What sold most this week?',
-  'What is today’s profit estimate?',
-  'How much cash did we collect today?',
-  'What should I reorder?',
-];
 
 export function AssistantPage() {
   const navigate = useNavigate();
-  const { activeMerchant, products, sales, connectionStatus, entitlement, isReadOnly, isDemoMode } =
-    useAppStore();
+  const {
+    user,
+    activeMerchant,
+    products,
+    sales,
+    connectionStatus,
+    entitlement,
+    isReadOnly,
+    isDemoMode,
+    balancesHidden,
+    language,
+  } = useAppStore();
   const aiBlocked = !isDemoMode && (isReadOnly || entitlement.aiLimitReached);
 
   const merchantProducts = useMemo(
@@ -33,12 +38,43 @@ export function AssistantPage() {
     () => sales.filter((s) => s.merchantId === activeMerchant.id),
     [sales, activeMerchant.id]
   );
+  const stockValuation = useMemo(
+    () => computeStockValuation(merchantProducts),
+    [merchantProducts]
+  );
+  const todayCalc = useMemo(
+    () => getMerchantDailyBusiness({ merchantId: activeMerchant.id, range: { preset: 'today' } }),
+    [activeMerchant.id, sales]
+  );
+
+  const firstName = user?.name?.trim().split(' ')[0] || 'friend';
+  const welcomeText = useMemo(
+    () =>
+      language === 'pidgin'
+        ? `How far ${firstName}! I dey happy to yarn with you today. I sabi everything about ${activeMerchant.name} — your goods, sales, profit, expenses, and who owe you. You fit ask me about your shop or any life matter at all. Wetin dey your mind?`
+        : language === 'simple_ng'
+        ? `Hello ${firstName}! I am happy to talk with you today. I know your shop records for ${activeMerchant.name} — your goods, sales, gain, expenses, and customers owing you. Ask me anything about your business or your life.`
+        : `Hi ${firstName}, I'm really glad you're here! I know your full account details for ${activeMerchant.name} — your goods, sales, profit, expenses, and customer credit. Ask me anything about your shop, money, customers, or everyday life advice.`,
+    [language, firstName, activeMerchant.name]
+  );
+
+  const suggestedPrompts = useMemo(
+    () => [
+      t(language, 'asst.prompt1'),
+      t(language, 'asst.prompt2'),
+      t(language, 'asst.prompt3'),
+      t(language, 'asst.prompt4'),
+      t(language, 'asst.prompt5'),
+      t(language, 'asst.prompt6'),
+    ],
+    [language]
+  );
 
   const [messages, setMessages] = useState<AssistantMessage[]>([
     {
       id: 'welcome',
       sender: 'assistant',
-      text: `Ask any question about ${activeMerchant.name}'s inventory, profit, sales, and expenses—or any general business or retail question. Internal platform details and sensitive secrets are strictly protected.`,
+      text: welcomeText,
       timestamp: new Date().toISOString(),
       citations: [
         `${merchantProducts.length} product(s) tracked`,
@@ -46,6 +82,12 @@ export function AssistantPage() {
       ],
     },
   ]);
+
+  useEffect(() => {
+    setMessages((prev) =>
+      prev.map((m) => (m.id === 'welcome' ? { ...m, text: welcomeText } : m))
+    );
+  }, [welcomeText]);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -53,6 +95,14 @@ export function AssistantPage() {
   const sendPrompt = async (promptText: string) => {
     const trimmed = promptText.trim();
     if (!trimmed || loading || connectionStatus === 'Offline' || aiBlocked) return;
+
+    const historyPayload = messages
+      .filter((m) => m.id !== 'welcome')
+      .slice(-8)
+      .map((m) => ({
+        role: m.sender === 'user' ? ('user' as const) : ('assistant' as const),
+        text: m.text,
+      }));
 
     const userMsg: AssistantMessage = {
       id: `user_${Date.now()}`,
@@ -66,7 +116,10 @@ export function AssistantPage() {
     setLoading(true);
 
     try {
-      const reply = await assistantService.askAssistant(activeMerchant.id, trimmed);
+      const reply = await assistantService.askAssistant(activeMerchant.id, trimmed, {
+        language,
+        history: historyPayload,
+      });
       setMessages((prev) => [...prev, reply]);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to process assistant request.');
@@ -81,10 +134,7 @@ export function AssistantPage() {
 
   return (
     <div>
-      <PageHeader
-        title="Sticksmartix assistant"
-        subtitle="Ask questions about your business records or general retail topics. Inventory updates always require your confirmation."
-      />
+      <PageHeader title={t(language, 'asst.title')} subtitle={t(language, 'asst.subtitle')} />
 
       {connectionStatus === 'Offline' && (
         <div
@@ -92,10 +142,7 @@ export function AssistantPage() {
           className="mb-4 flex items-center gap-2.5 rounded-[8px] border border-[var(--warning)]/40 bg-[var(--warning-bg)] px-4 py-3 text-[13px] text-[var(--warning)]"
         >
           <WifiOff className="h-4 w-4 shrink-0" aria-hidden="true" />
-          <span>
-            Cloud assistant queries are unavailable while offline. Inventory, sales, and stocktake
-            screens remain usable.
-          </span>
+          <span>{t(language, 'asst.offlineNotice')}</span>
         </div>
       )}
 
@@ -106,8 +153,8 @@ export function AssistantPage() {
         >
           <span>
             {isReadOnly
-              ? 'Read-only mode active. Sticksmartix assistant requests are blocked until subscription is restored.'
-              : `Monthly Sticksmartix scan allowance (${entitlement.limits.aiScansPerMonth}) reached on ${entitlement.planName}.`}
+              ? 'Read-only mode active. Sticksmartix assistant requests are paused until subscription is restored.'
+              : `Monthly Sticksmartix question allowance (${entitlement.limits.aiScansPerMonth}) reached on ${entitlement.planName}.`}
           </span>
           <Link to={ROUTES.BILLING} className="font-semibold underline">
             Upgrade plan
@@ -125,15 +172,15 @@ export function AssistantPage() {
       )}
 
       <div className="grid grid-cols-1 gap-6 min-[1200px]:grid-cols-12">
-        {/* Narrow conversation column */}
+        {/* Conversation column */}
         <div className="min-[1200px]:col-span-8">
           <Card padding="none">
             <div className="border-b border-[var(--border-subtle)] px-5 py-3">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="text-[12px] font-medium text-[var(--text-secondary)]">
-                  Suggested questions:
+                  {t(language, 'asst.suggestedLabel')}
                 </span>
-                {SUGGESTED_PROMPTS.map((prompt) => (
+                {suggestedPrompts.map((prompt) => (
                   <button
                     key={prompt}
                     type="button"
@@ -158,7 +205,9 @@ export function AssistantPage() {
                   }`}
                 >
                   <div className="mb-1 flex items-center justify-between gap-2 text-[11px] font-medium text-[var(--text-tertiary)]">
-                    <span>{msg.sender === 'user' ? 'You' : 'Sticksmartix assistant'}</span>
+                    <span>
+                      {msg.sender === 'user' ? t(language, 'asst.you') : t(language, 'asst.name')}
+                    </span>
                     <span>{formatDateTime(msg.timestamp)}</span>
                   </div>
                   <p className="whitespace-pre-line text-[14px] leading-[21px] text-[var(--text-primary)]">
@@ -169,7 +218,7 @@ export function AssistantPage() {
                     <div className="mt-2.5 flex flex-wrap gap-1.5">
                       {msg.citations.map((cite) => (
                         <Badge key={cite} variant="neutral">
-                          Source: {cite}
+                          {t(language, 'asst.sourcePrefix')} {cite}
                         </Badge>
                       ))}
                     </div>
@@ -209,7 +258,9 @@ export function AssistantPage() {
                 </div>
               ))}
               {loading && (
-                <p className="text-[13px] text-[var(--text-secondary)]">Thinking with Sticksmartix...</p>
+                <p className="text-[13px] text-[var(--text-secondary)]">
+                  {t(language, 'asst.thinking')}
+                </p>
               )}
             </div>
 
@@ -222,14 +273,14 @@ export function AssistantPage() {
             >
               <div className="flex-1">
                 <label htmlFor="assistant-query" className="sr-only">
-                  Ask Sticksmartix any question
+                  {t(language, 'asst.placeholder')}
                 </label>
                 <input
                   id="assistant-query"
                   value={input}
                   disabled={connectionStatus === 'Offline' || loading || aiBlocked}
                   onChange={(e) => setInput(e.target.value)}
-                  placeholder="Ask about your sales, stock, profit, or any general question"
+                  placeholder={t(language, 'asst.placeholder')}
                   className="min-h-[44px] w-full rounded-[8px] border border-[var(--border)] bg-[var(--app-bg)] px-3.5 text-[14px] text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] disabled:opacity-50"
                 />
               </div>
@@ -239,45 +290,72 @@ export function AssistantPage() {
                 disabled={!input.trim() || connectionStatus === 'Offline' || loading || aiBlocked}
                 leftIcon={<Send className="h-4 w-4" />}
               >
-                Ask
+                {t(language, 'asst.askBtn')}
               </Button>
             </form>
           </Card>
         </div>
 
-        {/* Right-side context panel only on wide screens */}
+        {/* Right-side live account context panel */}
         <div className="hidden min-[1200px]:block min-[1200px]:col-span-4">
           <Card>
             <h2 className="text-[14px] font-semibold text-[var(--text-primary)]">
-              Workspace context
+              {t(language, 'asst.contextTitle')}
             </h2>
             <p className="mt-1 text-[12px] text-[var(--text-secondary)]">
-              Scoped strictly to {activeMerchant.name}&apos;s live business records.
+              Scoped strictly to {activeMerchant.name}&apos;s live records.
             </p>
 
             <dl className="mt-4 divide-y divide-[var(--border-subtle)] text-[13px]">
               <div className="flex justify-between py-2.5">
-                <dt className="text-[var(--text-secondary)]">Products tracked</dt>
+                <dt className="text-[var(--text-secondary)]">{t(language, 'asst.contextStockWorth')}</dt>
+                <dd className="font-semibold tabular-nums text-[var(--accent)]">
+                  {formatMaybeMaskedKobo(
+                    stockValuation.primaryValueKobo,
+                    activeMerchant.currency,
+                    balancesHidden,
+                    { incompleteLabel: t(language, 'topbar.notSet') }
+                  )}
+                </dd>
+              </div>
+              <div className="flex justify-between py-2.5">
+                <dt className="text-[var(--text-secondary)]">{t(language, 'asst.contextCredit')}</dt>
+                <dd className="font-medium tabular-nums">
+                  {formatMaybeMaskedKobo(
+                    todayCalc.outstandingCreditKobo,
+                    activeMerchant.currency,
+                    balancesHidden
+                  )}
+                </dd>
+              </div>
+              <div className="flex justify-between py-2.5">
+                <dt className="text-[var(--text-secondary)]">{t(language, 'asst.contextProducts')}</dt>
                 <dd className="font-medium tabular-nums">{merchantProducts.length}</dd>
               </div>
               <div className="flex justify-between py-2.5">
-                <dt className="text-[var(--text-secondary)]">Verified stock</dt>
+                <dt className="text-[var(--text-secondary)]">{t(language, 'asst.contextVerified')}</dt>
                 <dd className="font-medium tabular-nums">{verifiedCount}</dd>
               </div>
               <div className="flex justify-between py-2.5">
-                <dt className="text-[var(--text-secondary)]">Estimated stock</dt>
+                <dt className="text-[var(--text-secondary)]">{t(language, 'asst.contextEstimated')}</dt>
                 <dd className="font-medium tabular-nums">{estimatedCount}</dd>
               </div>
               <div className="flex justify-between py-2.5">
-                <dt className="text-[var(--text-secondary)]">Unknown stock</dt>
+                <dt className="text-[var(--text-secondary)]">{t(language, 'asst.contextUnknown')}</dt>
                 <dd className="font-medium tabular-nums">{unknownCount}</dd>
               </div>
               <div className="flex justify-between py-2.5">
-                <dt className="text-[var(--text-secondary)]">Recorded sales</dt>
+                <dt className="text-[var(--text-secondary)]">{t(language, 'asst.contextSales')}</dt>
                 <dd className="font-medium tabular-nums">{merchantSales.length}</dd>
               </div>
               <div className="flex justify-between py-2.5">
-                <dt className="text-[var(--text-secondary)]">Sticksmartix quota left</dt>
+                <dt className="text-[var(--text-secondary)]">{t(language, 'asst.contextLanguage')}</dt>
+                <dd className="font-medium text-[var(--accent)]">
+                  {getLanguageDisplayName(language)}
+                </dd>
+              </div>
+              <div className="flex justify-between py-2.5">
+                <dt className="text-[var(--text-secondary)]">{t(language, 'asst.contextQuota')}</dt>
                 <dd className="font-medium tabular-nums">
                   {entitlement.aiScansRemaining} / {entitlement.limits.aiScansPerMonth}
                 </dd>

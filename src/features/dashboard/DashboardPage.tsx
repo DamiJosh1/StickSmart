@@ -31,6 +31,7 @@ import {
 } from '../../components/StatusIndicator';
 import { useAppStore } from '../../hooks/useAppStore';
 import { useLiveNow } from '../../hooks/useLiveNow';
+import { t, type AppLanguage } from '../../i18n/language';
 import { buildInventoryDetailRoute, ROUTES } from '../../routes/routes';
 import { buildMerchantTimeline } from '../../services/timelineService';
 import { computeTrialCountdown } from '../../shared';
@@ -50,11 +51,11 @@ import {
 
 type DateRangeOption = 'today' | '7d' | '30d';
 
-function getGreetingPrefix(): string {
+function getGreetingPrefix(language: AppLanguage): string {
   const hr = new Date().getHours();
-  if (hr < 12) return 'Good morning';
-  if (hr < 17) return 'Good afternoon';
-  return 'Good evening';
+  if (hr < 12) return t(language, 'dash.morning');
+  if (hr < 17) return t(language, 'dash.afternoon');
+  return t(language, 'dash.evening');
 }
 
 function buildSparklinePaths(values: number[]): { line: string; area: string } {
@@ -107,6 +108,7 @@ export function DashboardPage() {
     reconciliations,
     closeouts,
     balancesHidden,
+    language,
     workspaceDataLoaded,
     workspaceSyncError,
   } = useAppStore();
@@ -433,7 +435,7 @@ export function DashboardPage() {
               style={{ fontFamily: "'Outfit', 'Inter', sans-serif" }}
               className="truncate text-[22px] leading-[28px] font-semibold tracking-[-0.018em] text-[var(--text-primary)] sm:text-[24px]"
             >
-              {getGreetingPrefix()}, {firstName}
+              {getGreetingPrefix(language)}, {firstName}
             </h1>
             <p className="mt-0.5 truncate text-[12px] text-[var(--text-secondary)]">
               {activeMerchant.name}
@@ -449,9 +451,9 @@ export function DashboardPage() {
             className="inline-flex rounded-[10px] border border-[var(--border)] bg-[var(--app-bg)] p-0.5"
           >
             {([
-              { id: 'today', label: 'Today' },
-              { id: '7d', label: '7 Days' },
-              { id: '30d', label: '30 Days' },
+              { id: 'today', label: t(language, 'dash.today') },
+              { id: '7d', label: t(language, 'dash.7d') },
+              { id: '30d', label: t(language, 'dash.30d') },
             ] as const).map((opt) => (
               <button
                 key={opt.id}
@@ -474,7 +476,7 @@ export function DashboardPage() {
             leftIcon={<GraduationCap className="h-4 w-4 text-[var(--accent)]" />}
             onClick={() => setTrainingOpen(true)}
           >
-            Training tour
+            {t(language, 'dash.trainingTour')}
           </Button>
 
           <Button
@@ -491,7 +493,7 @@ export function DashboardPage() {
             leftIcon={<ShoppingBag className="h-[18px] w-[18px]" />}
             onClick={() => navigate(ROUTES.SALES_NEW)}
           >
-            Record sale
+            {t(language, 'dash.recordSale')}
           </Button>
         </div>
       </div>
@@ -510,7 +512,7 @@ export function DashboardPage() {
                 <Wallet className="h-4 w-4" aria-hidden="true" />
               </span>
               <span className="text-[13px] font-medium text-[var(--text-secondary)]">
-                Est. Goods Worth
+                {t(language, 'topbar.stockWorthTitle')}
               </span>
             </div>
             <span className="text-[11px] font-medium text-[var(--text-tertiary)]">

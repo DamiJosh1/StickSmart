@@ -108,7 +108,17 @@ service cloud.firestore {
     }
 
     function hasAnyPermission(merchantId, permA, permB) {
-      return hasPermission(merchantId, permA) || hasPermission(merchantId, permB);
+      return isActiveMember(merchantId)
+        && (
+          getMembership(merchantId).data.roleId == 'owner'
+          || (
+            getMembership(merchantId).data.permissions is list
+            && (
+              permA in getMembership(merchantId).data.permissions
+              || permB in getMembership(merchantId).data.permissions
+            )
+          )
+        );
     }
 
     function hasStoreAccess(merchantId, storeId) {
@@ -1244,8 +1254,9 @@ service cloud.firestore {
       // Stage 1 Persistent Shop Operations Subcollections (Tenant + Subscription Enforced)
       // ---------------------------------------------------------------------
       match /app_products/{docId} {
-        allow read: if isValidId(docId)
+        allow get: if isValidId(docId)
           && hasAnyPermission(merchantId, 'product.view', 'products.view');
+        allow list: if hasAnyPermission(merchantId, 'product.view', 'products.view');
         allow create: if isValidAppRecordBase(incoming(), merchantId, docId)
           && hasWritableSubscription(merchantId)
           && hasAnyPermission(merchantId, 'product.create', 'products.manage');
@@ -1261,8 +1272,9 @@ service cloud.firestore {
       }
 
       match /app_sales/{docId} {
-        allow read: if isValidId(docId)
+        allow get: if isValidId(docId)
           && hasAnyPermission(merchantId, 'sale.view', 'sales.view');
+        allow list: if hasAnyPermission(merchantId, 'sale.view', 'sales.view');
         allow create: if isValidAppRecordBase(incoming(), merchantId, docId)
           && hasWritableSubscription(merchantId)
           && hasAnyPermission(merchantId, 'sale.create', 'sales.create');
@@ -1273,8 +1285,9 @@ service cloud.firestore {
       }
 
       match /app_unallocated_sales/{docId} {
-        allow read: if isValidId(docId)
+        allow get: if isValidId(docId)
           && hasAnyPermission(merchantId, 'sale.view', 'sales.view');
+        allow list: if hasAnyPermission(merchantId, 'sale.view', 'sales.view');
         allow create, update: if isValidAppRecordBase(incoming(), merchantId, docId)
           && hasWritableSubscription(merchantId)
           && hasAnyPermission(merchantId, 'sale.create', 'sales.create');
@@ -1282,8 +1295,9 @@ service cloud.firestore {
       }
 
       match /app_customer_payments/{docId} {
-        allow read: if isValidId(docId)
+        allow get: if isValidId(docId)
           && hasAnyPermission(merchantId, 'payment.view', 'sales.view');
+        allow list: if hasAnyPermission(merchantId, 'payment.view', 'sales.view');
         allow create: if isValidAppRecordBase(incoming(), merchantId, docId)
           && hasWritableSubscription(merchantId)
           && hasAnyPermission(merchantId, 'payment.create', 'sales.create');
@@ -1291,8 +1305,9 @@ service cloud.firestore {
       }
 
       match /app_purchases/{docId} {
-        allow read: if isValidId(docId)
+        allow get: if isValidId(docId)
           && hasAnyPermission(merchantId, 'purchase.view', 'purchases.manage');
+        allow list: if hasAnyPermission(merchantId, 'purchase.view', 'purchases.manage');
         allow create, update: if isValidAppRecordBase(incoming(), merchantId, docId)
           && hasWritableSubscription(merchantId)
           && hasAnyPermission(merchantId, 'purchase.manage', 'purchases.manage');
@@ -1300,8 +1315,9 @@ service cloud.firestore {
       }
 
       match /app_expenses/{docId} {
-        allow read: if isValidId(docId)
+        allow get: if isValidId(docId)
           && hasAnyPermission(merchantId, 'expense.view', 'expenses.manage');
+        allow list: if hasAnyPermission(merchantId, 'expense.view', 'expenses.manage');
         allow create, update: if isValidAppRecordBase(incoming(), merchantId, docId)
           && hasWritableSubscription(merchantId)
           && hasAnyPermission(merchantId, 'expense.manage', 'expenses.manage');
@@ -1309,8 +1325,9 @@ service cloud.firestore {
       }
 
       match /app_refunds/{docId} {
-        allow read: if isValidId(docId)
+        allow get: if isValidId(docId)
           && hasAnyPermission(merchantId, 'sale.view', 'sales.view');
+        allow list: if hasAnyPermission(merchantId, 'sale.view', 'sales.view');
         allow create: if isValidAppRecordBase(incoming(), merchantId, docId)
           && hasWritableSubscription(merchantId)
           && hasAnyPermission(merchantId, 'sale.return', 'sales.create');
@@ -1318,8 +1335,9 @@ service cloud.firestore {
       }
 
       match /app_stock_losses/{docId} {
-        allow read: if isValidId(docId)
+        allow get: if isValidId(docId)
           && hasAnyPermission(merchantId, 'stock.view', 'inventory.view');
+        allow list: if hasAnyPermission(merchantId, 'stock.view', 'inventory.view');
         allow create: if isValidAppRecordBase(incoming(), merchantId, docId)
           && hasWritableSubscription(merchantId)
           && hasAnyPermission(merchantId, 'stock.adjust', 'inventory.adjust');
@@ -1327,8 +1345,9 @@ service cloud.firestore {
       }
 
       match /app_supplier_discrepancies/{docId} {
-        allow read: if isValidId(docId)
+        allow get: if isValidId(docId)
           && hasAnyPermission(merchantId, 'purchase.view', 'purchases.manage');
+        allow list: if hasAnyPermission(merchantId, 'purchase.view', 'purchases.manage');
         allow create, update: if isValidAppRecordBase(incoming(), merchantId, docId)
           && hasWritableSubscription(merchantId)
           && hasAnyPermission(merchantId, 'purchase.manage', 'purchases.manage');
@@ -1336,8 +1355,9 @@ service cloud.firestore {
       }
 
       match /app_supplier_returns/{docId} {
-        allow read: if isValidId(docId)
+        allow get: if isValidId(docId)
           && hasAnyPermission(merchantId, 'purchase.view', 'purchases.manage');
+        allow list: if hasAnyPermission(merchantId, 'purchase.view', 'purchases.manage');
         allow create, update: if isValidAppRecordBase(incoming(), merchantId, docId)
           && hasWritableSubscription(merchantId)
           && hasAnyPermission(merchantId, 'purchase.return', 'purchases.manage');
@@ -1345,8 +1365,9 @@ service cloud.firestore {
       }
 
       match /app_movements/{docId} {
-        allow read: if isValidId(docId)
+        allow get: if isValidId(docId)
           && hasAnyPermission(merchantId, 'stock.view', 'inventory.view');
+        allow list: if hasAnyPermission(merchantId, 'stock.view', 'inventory.view');
         allow create: if isValidAppRecordBase(incoming(), merchantId, docId)
           && hasWritableSubscription(merchantId)
           && isActiveMember(merchantId);
@@ -1354,8 +1375,9 @@ service cloud.firestore {
       }
 
       match /app_stocktakes/{docId} {
-        allow read: if isValidId(docId)
+        allow get: if isValidId(docId)
           && hasAnyPermission(merchantId, 'stock.view', 'stocktake.manage');
+        allow list: if hasAnyPermission(merchantId, 'stock.view', 'stocktake.manage');
         allow create, update: if isValidAppRecordBase(incoming(), merchantId, docId)
           && hasWritableSubscription(merchantId)
           && hasAnyPermission(merchantId, 'stock.count', 'stocktake.manage');
@@ -1363,8 +1385,9 @@ service cloud.firestore {
       }
 
       match /app_reconciliations/{docId} {
-        allow read: if isValidId(docId)
+        allow get: if isValidId(docId)
           && hasAnyPermission(merchantId, 'payment.view', 'closeout.manage');
+        allow list: if hasAnyPermission(merchantId, 'payment.view', 'closeout.manage');
         allow create, update: if isValidAppRecordBase(incoming(), merchantId, docId)
           && hasWritableSubscription(merchantId)
           && hasAnyPermission(merchantId, 'payment.reconcile', 'closeout.manage');
@@ -1372,8 +1395,9 @@ service cloud.firestore {
       }
 
       match /app_closeouts/{docId} {
-        allow read: if isValidId(docId)
+        allow get: if isValidId(docId)
           && hasAnyPermission(merchantId, 'closeout.manage', 'reports.view');
+        allow list: if hasAnyPermission(merchantId, 'closeout.manage', 'reports.view');
         allow create, update: if isValidAppRecordBase(incoming(), merchantId, docId)
           && hasWritableSubscription(merchantId)
           && hasPermission(merchantId, 'closeout.manage');
@@ -1381,8 +1405,9 @@ service cloud.firestore {
       }
 
       match /app_suppliers/{docId} {
-        allow read: if isValidId(docId)
+        allow get: if isValidId(docId)
           && hasAnyPermission(merchantId, 'supplier.view', 'suppliers.manage');
+        allow list: if hasAnyPermission(merchantId, 'supplier.view', 'suppliers.manage');
         allow create, update: if isValidAppRecordBase(incoming(), merchantId, docId)
           && hasWritableSubscription(merchantId)
           && hasAnyPermission(merchantId, 'supplier.manage', 'suppliers.manage');
@@ -1390,16 +1415,18 @@ service cloud.firestore {
       }
 
       match /app_notifications/{docId} {
-        allow read: if isValidId(docId)
+        allow get: if isValidId(docId)
           && isActiveMember(merchantId);
+        allow list: if isActiveMember(merchantId);
         allow create, update: if isValidAppRecordBase(incoming(), merchantId, docId)
           && isActiveMember(merchantId);
         allow delete: if false;
       }
 
       match /app_preferences/{docId} {
-        allow read: if isValidId(docId)
+        allow get: if isValidId(docId)
           && isActiveMember(merchantId);
+        allow list: if isActiveMember(merchantId);
         allow create, update: if isValidAppRecordBase(incoming(), merchantId, docId)
           && hasWritableSubscription(merchantId)
           && hasPermission(merchantId, 'business.manage');

@@ -187,6 +187,7 @@ interface PreferencesStoredDoc {
 
 let activeOpsMerchantId = '';
 let opsUnsubs: Unsubscribe[] = [];
+const failedSyncCollections = new Set<AppOperationalCollection>();
 
 export function clearWorkspaceOperationsSubscriptions(): void {
   for (const unsub of opsUnsubs) {
@@ -194,6 +195,7 @@ export function clearWorkspaceOperationsSubscriptions(): void {
   }
   opsUnsubs = [];
   activeOpsMerchantId = '';
+  failedSyncCollections.clear();
 }
 
 function asSortableString(value: unknown): string {
@@ -216,8 +218,17 @@ const CRITICAL_SYNC_COLLECTIONS = new Set<AppOperationalCollection>([
   'app_products',
   'app_sales',
   'app_purchases',
+  'app_expenses',
   'app_movements',
 ]);
+
+const COLLECTION_LABELS: Partial<Record<AppOperationalCollection, string>> = {
+  app_products: 'products',
+  app_sales: 'sales',
+  app_purchases: 'purchases',
+  app_expenses: 'expenses',
+  app_movements: 'stock history',
+};
 
 export function subscribeWorkspaceOperations(
   merchantId: string,
@@ -236,17 +247,29 @@ export function subscribeWorkspaceOperations(
     const unsub = onSnapshot(
       query(collection(db, colPath), where('merchantId', '==', merchantId)),
       (snap) => {
+        if (CRITICAL_SYNC_COLLECTIONS.has(collectionName)) {
+          failedSyncCollections.delete(collectionName);
+        }
         const docs = snap.docs.map((d) => d.data() as T);
         apply(docs);
+        if (CRITICAL_SYNC_COLLECTIONS.has(collectionName) && failedSyncCollections.size === 0) {
+          setStoreState((prev) =>
+            prev.workspaceSyncError ? { ...prev, workspaceSyncError: null } : prev
+          );
+        }
       },
       (error) => {
         const code = (error as { code?: string } | null)?.code;
         console.warn(`Workspace sync warning on ${collectionName}:`, code ?? '', error?.message ?? error);
         if (CRITICAL_SYNC_COLLECTIONS.has(collectionName)) {
+          failedSyncCollections.add(collectionName);
+          const names = Array.from(failedSyncCollections)
+            .map((col) => COLLECTION_LABELS[col] ?? col)
+            .join(', ');
           const message =
             code === 'permission-denied'
-              ? 'We could not load your saved shop records right now (permissions check failed). Your data is safe and has NOT been deleted.'
-              : 'We could not reach your saved shop records right now. Check your connection and tap Retry — your data is safe.';
+              ? `We could not load your saved ${names} right now (permissions check failed). Your data is safe and has NOT been deleted.`
+              : `We could not reach your saved ${names} right now. Check your connection and tap Retry — your data is safe.`;
           setStoreState((prev) => ({
             ...prev,
             ...(collectionName === 'app_products' ? { workspaceDataLoaded: true } : {}),
@@ -262,7 +285,6 @@ export function subscribeWorkspaceOperations(
     setStoreState((prev) => ({
       ...prev,
       workspaceDataLoaded: true,
-      workspaceSyncError: null,
       products: items.sort((a, b) => compareDesc(a.updatedAt, b.updatedAt)),
     }));
   });

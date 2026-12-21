@@ -30,6 +30,7 @@ import { IconButton } from '../components/IconButton';
 import { ROUTES, SIDEBAR_NAV_ITEMS, type NavGroupKey, type NavItemConfig } from '../routes/routes';
 import { useAppStore } from '../hooks/useAppStore';
 import { useLiveNow } from '../hooks/useLiveNow';
+import { t, type TranslationKey } from '../i18n/language';
 import { authService } from '../services/authService';
 import { computeTrialCountdown } from '../shared';
 
@@ -50,10 +51,27 @@ const iconMap: Record<NavItemConfig['iconName'], React.ComponentType<{ className
   Settings,
 };
 
-const groupLabels: Record<NavGroupKey, string> = {
-  main: 'Operations',
-  workspace: 'Workspace',
-  admin: 'Administration',
+const groupLabelKeys: Record<NavGroupKey, TranslationKey> = {
+  main: 'nav.group.main',
+  workspace: 'nav.group.workspace',
+  admin: 'nav.group.admin',
+};
+
+const navItemLabelKeys: Record<string, TranslationKey> = {
+  overview: 'nav.overview',
+  inventory: 'nav.inventory',
+  sales: 'nav.sales',
+  expenses: 'nav.expenses',
+  purchases: 'nav.purchases',
+  'stock-movements': 'nav.stockMovements',
+  stocktake: 'nav.stocktake',
+  closeout: 'nav.closeout',
+  assistant: 'nav.assistant',
+  reports: 'nav.reports',
+  suppliers: 'nav.suppliers',
+  team: 'nav.team',
+  billing: 'nav.billing',
+  settings: 'nav.settings',
 };
 
 export interface SidebarProps {
@@ -81,6 +99,7 @@ export function Sidebar({
     serverTimeOffsetMs,
     isDemoMode,
     isPlatformAdmin,
+    language,
     can,
   } = useAppStore();
   const liveNowMs = useLiveNow(serverTimeOffsetMs);
@@ -117,18 +136,21 @@ export function Sidebar({
         >
           {!isCollapsed && (
             <p className="mb-1.5 px-3 text-[11px] leading-[16px] font-medium tracking-[0.04em] uppercase text-[var(--text-tertiary)]">
-              {groupLabels[group]}
+              {t(language, groupLabelKeys[group])}
             </p>
           )}
           <ul className="flex flex-col gap-0.5">
             {items.map((item) => {
               const Icon = iconMap[item.iconName];
+              const itemLabel = navItemLabelKeys[item.id]
+                ? t(language, navItemLabelKeys[item.id])
+                : item.label;
               return (
                 <li key={item.id}>
                   <NavLink
                     to={item.path}
                     onClick={onCloseDrawer}
-                    aria-label={isCollapsed ? item.label : undefined}
+                    aria-label={isCollapsed ? itemLabel : undefined}
                     className={({ isActive }) =>
                       `group relative flex min-h-[42px] items-center rounded-[8px] text-[14px] leading-[20px] font-medium transition-colors ${
                         isCollapsed ? 'justify-center px-2' : 'gap-3 px-3'
@@ -146,14 +168,14 @@ export function Sidebar({
                             isActive ? 'text-[var(--accent)]' : 'text-[var(--text-secondary)]'
                           }`}
                         />
-                        {!isCollapsed && <span className="truncate">{item.label}</span>}
+                        {!isCollapsed && <span className="truncate">{itemLabel}</span>}
 
                         {isCollapsed && (
                           <span
                             role="tooltip"
                             className="pointer-events-none absolute left-[calc(100%+10px)] z-50 whitespace-nowrap rounded-[6px] border border-[var(--border)] bg-[var(--text-primary)] px-2.5 py-1.5 text-[12px] leading-[16px] font-medium text-white opacity-0 shadow-[var(--shadow-elevated)] transition-opacity duration-150 group-hover:opacity-100 group-focus-visible:opacity-100"
                           >
-                            {item.label}
+                            {itemLabel}
                           </span>
                         )}
                       </>

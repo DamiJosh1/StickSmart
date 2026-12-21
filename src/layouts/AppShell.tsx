@@ -16,6 +16,7 @@ import { Sidebar } from './Sidebar';
 import { Topbar } from './Topbar';
 import { useAppStore } from '../hooks/useAppStore';
 import { useLiveNow } from '../hooks/useLiveNow';
+import { t } from '../i18n/language';
 import { authService } from '../services/authService';
 import { settingsService } from '../services/settingsService';
 import { Button } from '../components/Button';
@@ -54,6 +55,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     isReadOnly,
     isDemoMode,
     workspaceSyncError,
+    language,
   } = useAppStore();
   const [retryingWorkspaceLoad, setRetryingWorkspaceLoad] = useState(false);
   const liveNowMs = useLiveNow(serverTimeOffsetMs);
@@ -312,7 +314,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             }
           >
             <LayoutDashboard className="h-[18px] w-[18px]" aria-hidden="true" />
-            <span className="mt-0.5">Today</span>
+            <span className="mt-0.5">{t(language, 'mobile.today')}</span>
           </NavLink>
           <NavLink
             to={ROUTES.SALES_NEW}
@@ -323,7 +325,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             }
           >
             <ShoppingBag className="h-[18px] w-[18px]" aria-hidden="true" />
-            <span className="mt-0.5">Sale</span>
+            <span className="mt-0.5">{t(language, 'mobile.sale')}</span>
           </NavLink>
           <NavLink
             to={ROUTES.PURCHASES_NEW}
@@ -334,7 +336,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             }
           >
             <Truck className="h-[18px] w-[18px]" aria-hidden="true" />
-            <span className="mt-0.5">Receive</span>
+            <span className="mt-0.5">{t(language, 'mobile.receive')}</span>
           </NavLink>
           <NavLink
             to={canCloseDay ? ROUTES.CLOSEOUT : ROUTES.RECONCILIATION}
@@ -349,7 +351,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             ) : (
               <ClipboardCheck className="h-[18px] w-[18px]" aria-hidden="true" />
             )}
-            <span className="mt-0.5">{canCloseDay ? 'Closeout' : 'Check'}</span>
+            <span className="mt-0.5">
+              {canCloseDay ? t(language, 'mobile.closeout') : t(language, 'mobile.check')}
+            </span>
           </NavLink>
         </nav>
       </div>

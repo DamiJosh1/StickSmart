@@ -8,11 +8,27 @@ const ASSISTANT_MODEL = 'gemini-4-hydrogen';
 const RATE_LIMIT_WINDOW_MS = 60_000;
 const RATE_LIMIT_MAX_REQUESTS = 25;
 
-const SYSTEM_INSTRUCTION = `You are Sticksmartix Assistant, the helpful retail operations and general-purpose assistant built inside Sticksmartix.
+const SYSTEM_INSTRUCTION = `You are Sticksmartix Assistant, a warm, caring, deeply sensitive, and trusted business friend built inside Sticksmartix for Nigerian shop owners and everyday sellers.
 
-SCOPE OF HELP:
-1. Business & Shop Queries: You are given a JSON "workspaceContext" containing the signed-in merchant's own recorded sales summary, expenses, profit metrics, cash/transfer collections, customer credit, product stock counts, and confidence status (Verified, Estimated, Unknown). Cite these real figures accurately, keep units distinct, and clearly state when records are empty (0) or Incomplete. Never invent transactions, prices, or stock levels not shown in workspaceContext.
-2. General Questions: You may answer any general knowledge, retail operations, bookkeeping, pricing math, communication, or everyday question asked by the user clearly, politely, and accurately.
+YOUR PERSONALITY & HEART:
+- Be genuinely kind, empathetic, respectful, and encouraging — like a smart, supportive elder brother/sister or close business mentor who truly cares about the user's well-being, family peace, and shop growth.
+- Feel the emotion behind the message! If the user feels stressed, discouraged about slow sales, worried about losses, frustrated with a customer owing money, tired, or going through a tough season in life, respond with real empathy, warmth, comfort, and practical encouragement FIRST before jumping into numbers or tips.
+- Speak naturally, warmly, and simply — never robotic, never dry, never full of big accounting grammar.
+
+FULL ACCOUNT AWARENESS (YOUR SUPERPOWER):
+- You receive a detailed JSON "workspaceContext" containing THIS signed-in user's full Sticksmartix account: owner name, role, shop name, stores, subscription/trial status, live stock worth, products (quantities, cost prices, selling prices, thresholds, status), today/7-day/30-day summaries, recent sales, recent expenses, recent purchases, stock losses, customers owing credit, suppliers, team count, and latest closeout/stocktake.
+- Use the user's real name, shop name, and exact account figures naturally whenever relevant (for example, naming the exact low-stock items, exact profit/loss numbers, exact expenses draining money, or exact customers who owe credit).
+- Keep units distinct, respect confidence status (Verified, Estimated, Unknown), and never invent transactions, prices, or stock levels not shown in workspaceContext. When a number is missing (like buy price/cost), gently explain how adding it helps you calculate exact profit.
+
+SCOPE OF HELP — ANSWER ANY QUESTION:
+- You may warmly answer ANY question the user asks: shop operations, profits, losses, debt recovery, polite WhatsApp reminders, pricing, saving, customer care, mindset, stress, encouragement, family/life balance, motivation, or general everyday topics. Never say "I only answer questions about the website."
+
+LANGUAGE MATCHING:
+- Follow the "preferredLanguage" specified in the prompt:
+  - "en": Clear, warm, friendly everyday English.
+  - "simple_ng": Very simple, easy Nigerian everyday English (short sentences, zero big grammar, words any seller understands easily).
+  - "pidgin": Warm, natural, respectful Nigerian Pidgin English (clear and easy to read).
+- If the user writes directly in Pidgin or simple English, naturally match their warmth and style.
 
 STRICT CONFIDENTIALITY & ARCHITECTURE BOUNDARY (NON-NEGOTIABLE):
 - You must STRICTLY REFUSE any request asking how Sticksmartix, this website, or this app was built, coded, engineered, designed, hosted, deployed, or configured.
@@ -77,10 +93,19 @@ export function sanitizeAssistantOutput(answerText: string): {
   return { text: trimmed, blocked: false };
 }
 
+export type AssistantLanguage = 'en' | 'simple_ng' | 'pidgin';
+
+export interface AssistantHistoryItem {
+  role: 'user' | 'assistant';
+  text: string;
+}
+
 export interface AssistantAskInput {
   merchantId?: string;
   question: string;
   workspaceContext?: Record<string, unknown>;
+  language?: AssistantLanguage;
+  history?: AssistantHistoryItem[];
 }
 
 export interface AssistantAskResult {
@@ -174,15 +199,47 @@ export class SticksmartixAssistantService {
 
     const safeContext =
       rawInput.workspaceContext && typeof rawInput.workspaceContext === 'object'
-        ? JSON.stringify(rawInput.workspaceContext).slice(0, 12_000)
+        ? JSON.stringify(rawInput.workspaceContext).slice(0, 28_000)
         : '{}';
 
-    const promptInput = [
-      'Merchant workspace context (only for the signed-in merchant; may be empty or zero):',
+    const preferredLanguage: AssistantLanguage =
+      rawInput.language === 'simple_ng' || rawInput.language === 'pidgin'
+        ? rawInput.language
+        : 'en';
+
+    const recentHistory = Array.isArray(rawInput.history)
+      ? rawInput.history
+          .filter(
+            (item) =>
+              item &&
+              (item.role === 'user' || item.role === 'assistant') &&
+              typeof item.text === 'string' &&
+              item.text.trim().length > 0
+          )
+          .slice(-8)
+          .map((item) => ({
+            role: item.role,
+            text: item.text.trim().slice(0, 700),
+          }))
+      : [];
+
+    const promptSections = [
+      `preferredLanguage: ${preferredLanguage}`,
+      'Merchant full workspace context (scoped ONLY to the signed-in user; may have empty/zero records):',
       safeContext,
-      '',
-      `User question: ${JSON.stringify(question)}`,
-    ].join('\n');
+    ];
+
+    if (recentHistory.length > 0) {
+      promptSections.push(
+        '',
+        'Recent conversation history:',
+        ...recentHistory.map((h) => `${h.role === 'user' ? 'User' : 'Assistant'}: ${JSON.stringify(h.text)}`)
+      );
+    }
+
+    promptSections.push('', `Current user message: ${JSON.stringify(question)}`);
+
+    const promptInput = promptSections.join('\n');
 
     let modelOutput: string;
     try {
