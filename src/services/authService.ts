@@ -224,8 +224,13 @@ function mapMembershipToTeamMember(m: MembershipDoc): TeamMember {
   };
 }
 
-function subscribeMerchantWorkspaceResources(merchantId: string, uid: string): void {
-  if (!merchantId || activeObservedMerchantId === merchantId) return;
+function subscribeMerchantWorkspaceResources(
+  merchantId: string,
+  uid: string,
+  options?: { force?: boolean }
+): void {
+  if (!merchantId) return;
+  if (!options?.force && activeObservedMerchantId === merchantId) return;
   clearWorkspaceSubscriptions();
   activeObservedMerchantId = merchantId;
 
@@ -367,7 +372,7 @@ function subscribeMerchantWorkspaceResources(merchantId: string, uid: string): v
   }
 
   // 5. Stage 1 Shop Operations Subcollections (app_*) + Billing Subscription
-  subscribeWorkspaceOperations(merchantId);
+  subscribeWorkspaceOperations(merchantId, options);
   billingService.subscribeMerchantBilling(merchantId);
 }
 
@@ -452,7 +457,7 @@ export function initAuthListener(): () => void {
           if (!getStoreState().authReady) {
             setStoreState((prev) => ({ ...prev, authReady: true, workspacesLoaded: true }));
           }
-        }, 1800)
+        }, 6000)
       : null;
 
   activeAuthUnsub = onAuthStateChanged(
@@ -492,6 +497,18 @@ export function initAuthListener(): () => void {
       },
     }));
 
+    // Ensure cached ID token reflects email_verified claim before Firestore rules evaluate reads/writes
+    if (fbUser.emailVerified) {
+      try {
+        const tokenResult = await fbUser.getIdTokenResult();
+        if (tokenResult.claims.email_verified !== true) {
+          await fbUser.getIdToken(true);
+        }
+      } catch {
+        // Non-blocking; continue restoring workspace
+      }
+    }
+
     // Resolve platform admin status before workspaces finish loading so admins route straight to /admin
     const resolvedAdmin = await resolvePlatformAdminAccess(uid, email, displayName);
     if (resolvedAdmin.isPlatformAdmin) {
@@ -530,21 +547,36 @@ export function initAuthListener(): () => void {
             updatedAt: tsToIso((raw.onboarding as { updatedAt?: unknown } | undefined)?.updatedAt),
           },
         };
-        setStoreState((prev) => ({
-          ...prev,
-          userProfile: profile,
-          activeMerchantId: profile.activeMerchantId ?? prev.activeMerchantId,
-          user: prev.user
-            ? {
-                ...prev.user,
-                name: profile.displayName || prev.user.name,
-                email: profile.email || prev.user.email,
-                emailVerified: Boolean(fbUser.emailVerified),
-                accountStatus: profile.status,
-                avatarInitials: initialsFor(profile.displayName || prev.user.name, profile.email),
-              }
-            : null,
-        }));
+        setStoreState((prev) => {
+          const canAdoptProfileMerchant =
+            Boolean(profile.activeMerchantId) &&
+            (!prev.activeMerchantId ||
+              prev.merchants.some((m) => m.id === profile.activeMerchantId));
+          return {
+            ...prev,
+            userProfile: profile,
+            activeMerchantId: canAdoptProfileMerchant
+              ? (profile.activeMerchantId as string)
+              : prev.activeMerchantId,
+            user: prev.user
+              ? {
+                  ...prev.user,
+                  name: profile.displayName || prev.user.name,
+                  email: profile.email || prev.user.email,
+                  emailVerified: Boolean(fbUser.emailVerified),
+                  accountStatus: profile.status,
+                  avatarInitials: initialsFor(profile.displayName || prev.user.name, profile.email),
+                }
+              : null,
+          };
+        });
+        if (
+          profile.activeMerchantId &&
+          profile.activeMerchantId !== activeObservedMerchantId &&
+          getStoreState().merchants.some((m) => m.id === profile.activeMerchantId)
+        ) {
+          subscribeMerchantWorkspaceResources(profile.activeMerchantId, uid);
+        }
       },
       (error) => {
         handleFirestoreError(error, OperationType.GET, `users/${uid}`, auth);
@@ -583,21 +615,30 @@ export function initAuthListener(): () => void {
               }
             }
           } catch (error) {
-            handleFirestoreError(error, OperationType.GET, `merchants/${mem.merchantId}`, auth);
+            console.warn(
+              `[authService] Unable to read merchant ${mem.merchantId}:`,
+              error instanceof Error ? error.message : error
+            );
           }
         }
 
-        const prevActiveId = getStoreState().activeMerchantId;
+        const currentState = getStoreState();
+        const prevActiveId = currentState.activeMerchantId;
+        const preferredProfileMerchantId = currentState.userProfile?.activeMerchantId ?? '';
         const resolvedActiveId =
           loadedMerchants.find((m) => m.id === prevActiveId)?.id ??
+          loadedMerchants.find((m) => m.id === preferredProfileMerchantId)?.id ??
           loadedMerchants[0]?.id ??
           '';
 
         const activeMem = myMemberships.find((m) => m.merchantId === resolvedActiveId);
+        const switchingMerchant = Boolean(resolvedActiveId) && resolvedActiveId !== activeObservedMerchantId;
 
         setStoreState((prev) => ({
           ...prev,
           workspacesLoaded: true,
+          ...(switchingMerchant ? { workspaceDataLoaded: false, workspaceSyncError: null } : {}),
+          ...(!resolvedActiveId ? { workspaceDataLoaded: true, workspaceSyncError: null } : {}),
           memberships: myMemberships,
           merchants: loadedMerchants,
           activeMerchantId: resolvedActiveId,
@@ -1348,6 +1389,8 @@ export const authService = {
     setStoreState((prev) => ({
       ...prev,
       activeMerchantId: merchantId,
+      workspaceDataLoaded: false,
+      workspaceSyncError: null,
       activeStoreId:
         prev.stores.find((s) => s.merchantId === merchantId && s.status === 'active')?.storeId ?? '',
       products: [],
@@ -1401,6 +1444,24 @@ export const authService = {
     if (target) {
       setStoreState((prev) => ({ ...prev, activeStoreId: storeId }));
     }
+  },
+
+  async retryWorkspaceSync(): Promise<void> {
+    const fbUser = auth.currentUser;
+    const merchantId = getStoreState().activeMerchantId;
+    if (!fbUser || !merchantId) return;
+    setStoreState((prev) => ({
+      ...prev,
+      workspaceDataLoaded: false,
+      workspaceSyncError: null,
+    }));
+    try {
+      await fbUser.reload();
+      await fbUser.getIdToken(true);
+    } catch {
+      // Proceed to resubscribe even if reload fails while offline
+    }
+    subscribeMerchantWorkspaceResources(merchantId, fbUser.uid, { force: true });
   },
 
   async fetchPendingInvitationsForCurrentUser(): Promise<InvitationDoc[]> {

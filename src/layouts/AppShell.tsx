@@ -16,6 +16,7 @@ import { Sidebar } from './Sidebar';
 import { Topbar } from './Topbar';
 import { useAppStore } from '../hooks/useAppStore';
 import { useLiveNow } from '../hooks/useLiveNow';
+import { authService } from '../services/authService';
 import { settingsService } from '../services/settingsService';
 import { Button } from '../components/Button';
 import { ROUTES } from '../routes/routes';
@@ -52,7 +53,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     serverTimeOffsetMs,
     isReadOnly,
     isDemoMode,
+    workspaceSyncError,
   } = useAppStore();
+  const [retryingWorkspaceLoad, setRetryingWorkspaceLoad] = useState(false);
   const liveNowMs = useLiveNow(serverTimeOffsetMs);
   const trialCountdown = entitlement.isTrialing
     ? computeTrialCountdown(
@@ -127,6 +130,34 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         }`}
       >
         <Topbar onOpenDrawer={() => setDrawerOpen(true)} />
+
+        {workspaceSyncError && (
+          <div
+            role="alert"
+            className="print-hide flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border)] bg-[var(--warning-bg)] px-4 py-2.5 text-[13px] leading-[18px] text-[var(--warning)] md:px-6 min-[1200px]:px-8"
+          >
+            <div className="flex items-center gap-2">
+              <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>{workspaceSyncError}</span>
+            </div>
+            <Button
+              variant="secondary"
+              size="sm"
+              loading={retryingWorkspaceLoad}
+              leftIcon={<RefreshCw className="h-3.5 w-3.5" />}
+              onClick={async () => {
+                setRetryingWorkspaceLoad(true);
+                try {
+                  await authService.retryWorkspaceSync();
+                } finally {
+                  setRetryingWorkspaceLoad(false);
+                }
+              }}
+            >
+              Retry
+            </Button>
+          </div>
+        )}
 
         {connectionStatus === 'Offline' && (
           <div

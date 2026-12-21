@@ -252,6 +252,7 @@ export const salesService = {
       localTimestamp: isOffline ? now : undefined,
     };
 
+    const prevSnap = getStoreState();
     setStoreState((prev) => ({
       ...prev,
       sales: [newSale, ...prev.sales],
@@ -279,7 +280,18 @@ export const salesService = {
         data: mov as unknown as Record<string, unknown>,
       })),
     ];
-    await persistWorkspaceDocs(input.merchantId, ops);
+    try {
+      await persistWorkspaceDocs(input.merchantId, ops);
+    } catch (error) {
+      setStoreState((prev) => ({
+        ...prev,
+        sales: prevSnap.sales,
+        products: prevSnap.products,
+        movements: prevSnap.movements,
+        processedIdempotencyKeys: prevSnap.processedIdempotencyKeys,
+      }));
+      throw error;
+    }
 
     return newSale;
   },
@@ -362,6 +374,7 @@ export const salesService = {
       amendedAfterClose: isClosedDay || target.amendedAfterClose,
     };
 
+    const prevSnap = getStoreState();
     setStoreState((prev) => ({
       ...prev,
       sales: prev.sales.map((s) => (s.id === saleId ? cancelled : s)),
@@ -369,23 +382,33 @@ export const salesService = {
       movements: [...reversalMovements, ...prev.movements],
     }));
 
-    await persistWorkspaceDocs(target.merchantId, [
-      {
-        collectionName: 'app_sales',
-        docId: cancelled.id,
-        data: cancelled as unknown as Record<string, unknown>,
-      },
-      ...Array.from(productUpdates.values()).map((prod) => ({
-        collectionName: 'app_products' as const,
-        docId: prod.id,
-        data: prod as unknown as Record<string, unknown>,
-      })),
-      ...reversalMovements.map((mov) => ({
-        collectionName: 'app_movements' as const,
-        docId: mov.id,
-        data: mov as unknown as Record<string, unknown>,
-      })),
-    ]);
+    try {
+      await persistWorkspaceDocs(target.merchantId, [
+        {
+          collectionName: 'app_sales',
+          docId: cancelled.id,
+          data: cancelled as unknown as Record<string, unknown>,
+        },
+        ...Array.from(productUpdates.values()).map((prod) => ({
+          collectionName: 'app_products' as const,
+          docId: prod.id,
+          data: prod as unknown as Record<string, unknown>,
+        })),
+        ...reversalMovements.map((mov) => ({
+          collectionName: 'app_movements' as const,
+          docId: mov.id,
+          data: mov as unknown as Record<string, unknown>,
+        })),
+      ]);
+    } catch (error) {
+      setStoreState((prev) => ({
+        ...prev,
+        sales: prevSnap.sales,
+        products: prevSnap.products,
+        movements: prevSnap.movements,
+      }));
+      throw error;
+    }
 
     return cancelled;
   },

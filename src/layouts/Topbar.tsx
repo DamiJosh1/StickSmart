@@ -70,13 +70,19 @@ export function Topbar({ onOpenDrawer }: TopbarProps) {
   const accountRef = useRef<HTMLDivElement>(null);
   const syncRef = useRef<HTMLDivElement>(null);
   const stockWorthRef = useRef<HTMLDivElement>(null);
+  const mobileStockRef = useRef<HTMLDivElement>(null);
+  const stockWorthPopoverRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const handleOutside = (e: MouseEvent) => {
-      if (notifRef.current && !notifRef.current.contains(e.target as Node)) setNotifOpen(false);
-      if (accountRef.current && !accountRef.current.contains(e.target as Node)) setAccountOpen(false);
-      if (syncRef.current && !syncRef.current.contains(e.target as Node)) setSyncOpen(false);
-      if (stockWorthRef.current && !stockWorthRef.current.contains(e.target as Node)) {
+      const target = e.target as Node;
+      if (notifRef.current && !notifRef.current.contains(target)) setNotifOpen(false);
+      if (accountRef.current && !accountRef.current.contains(target)) setAccountOpen(false);
+      if (syncRef.current && !syncRef.current.contains(target)) setSyncOpen(false);
+      const clickedDesktopStock = stockWorthRef.current?.contains(target) ?? false;
+      const clickedMobileStock = mobileStockRef.current?.contains(target) ?? false;
+      const clickedPopover = stockWorthPopoverRef.current?.contains(target) ?? false;
+      if (!clickedDesktopStock && !clickedMobileStock && !clickedPopover) {
         setStockWorthOpen(false);
       }
     };
@@ -164,28 +170,182 @@ export function Topbar({ onOpenDrawer }: TopbarProps) {
     navigate(ROUTES.LOGIN);
   };
 
+  const renderStockWorthControl = (mobile: boolean) => (
+    <div className={mobile ? 'relative sm:hidden' : 'relative hidden sm:block'} ref={mobile ? undefined : stockWorthRef}>
+      <button
+        type="button"
+        onClick={() => setStockWorthOpen((v) => !v)}
+        aria-expanded={stockWorthOpen}
+        aria-label="Estimated value of goods in stock"
+        className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[10px] border border-[var(--border)] bg-[var(--accent-pale)]/60 text-[12px] font-medium text-[var(--text-primary)] hover:border-[var(--accent)]/50 cursor-pointer ${
+          mobile ? 'min-h-[38px] px-2.5' : 'min-h-[36px] px-2.5'
+        }`}
+      >
+        <Package className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]" aria-hidden="true" />
+        <span className={mobile ? 'sr-only' : 'hidden xl:inline text-[var(--text-secondary)]'}>
+          Stock:
+        </span>
+        <span className="font-semibold tabular-nums text-[var(--accent)]">
+          {formatMaybeMaskedKobo(stockValuation.primaryValueKobo, currency, balancesHidden, {
+            compact: true,
+            incompleteLabel: 'Not set',
+          })}
+        </span>
+      </button>
+    </div>
+  );
+
+  const stockWorthPopover = stockWorthOpen && (
+    <div
+      ref={stockWorthPopoverRef}
+      className="animate-dialog-in fixed inset-x-3 top-[68px] z-30 rounded-[10px] border border-[var(--border)] bg-[var(--surface)] p-4 shadow-[var(--shadow-elevated)] sm:absolute sm:inset-x-auto sm:top-full sm:right-0 sm:mt-2 sm:w-76 sm:max-w-[calc(100vw-2rem)]"
+    >
+      <div className="flex items-start justify-between gap-2">
+        <div>
+          <p className="text-[13px] font-semibold text-[var(--text-primary)]">
+            Estimated goods worth
+          </p>
+          <p className="mt-0.5 text-[11px] text-[var(--text-secondary)]">
+            Updates live as you sell, receive, or count stock.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={toggleBalancesHidden}
+          aria-label={balancesHidden ? 'Show balances' : 'Hide balances'}
+          className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-[6px] text-[var(--text-secondary)] hover:bg-[var(--surface-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+        >
+          {balancesHidden ? (
+            <EyeOff className="h-4 w-4" aria-hidden="true" />
+          ) : (
+            <Eye className="h-4 w-4" aria-hidden="true" />
+          )}
+        </button>
+      </div>
+
+      <div className="mt-3 space-y-2 border-t border-[var(--border-subtle)] pt-3 text-[12px]">
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-[var(--text-secondary)]">Selling value (est.)</span>
+          <span className="font-semibold tabular-nums text-[var(--text-primary)]">
+            {formatMaybeMaskedKobo(stockValuation.retailValueKobo, currency, balancesHidden, {
+              incompleteLabel: 'Price not set',
+            })}
+          </span>
+        </div>
+
+        {canViewCost && (
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[var(--text-secondary)]">Cost value (capital)</span>
+            <span className="font-semibold tabular-nums text-[var(--text-primary)]">
+              {formatMaybeMaskedKobo(stockValuation.costValueKobo, currency, balancesHidden, {
+                incompleteLabel: 'Cost not set',
+              })}
+            </span>
+          </div>
+        )}
+
+        {canViewCost && stockValuation.estimatedMarginKobo !== null && (
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[var(--text-secondary)]">Est. gross margin</span>
+            <span className="font-semibold tabular-nums text-[var(--success)]">
+              {balancesHidden
+                ? '••••••'
+                : formatMaybeMaskedKobo(stockValuation.estimatedMarginKobo, currency, false)}
+            </span>
+          </div>
+        )}
+
+        <div className="flex items-center justify-between gap-2 border-t border-[var(--border-subtle)] pt-2">
+          <span className="text-[var(--text-secondary)]">Counted units on hand</span>
+          <span className="font-semibold tabular-nums text-[var(--text-primary)]">
+            {stockValuation.totalUnitsOnHand.toLocaleString('en-NG')}
+          </span>
+        </div>
+      </div>
+
+      {(stockValuation.unknownQuantityCount > 0 ||
+        stockValuation.missingRetailPriceCount > 0 ||
+        (canViewCost && stockValuation.missingCostCount > 0)) && (
+        <p className="mt-2.5 rounded-[6px] bg-[var(--app-bg)] px-2.5 py-1.5 text-[11px] leading-[15px] text-[var(--text-secondary)]">
+          {[
+            stockValuation.unknownQuantityCount > 0
+              ? `${stockValuation.unknownQuantityCount} uncounted`
+              : '',
+            stockValuation.missingRetailPriceCount > 0
+              ? `${stockValuation.missingRetailPriceCount} missing selling price`
+              : '',
+            canViewCost && stockValuation.missingCostCount > 0
+              ? `${stockValuation.missingCostCount} missing cost`
+              : '',
+          ]
+            .filter(Boolean)
+            .join(' · ')}{' '}
+          excluded (never treated as ₦0).
+        </p>
+      )}
+
+      <div className="mt-3 flex items-center gap-2 border-t border-[var(--border-subtle)] pt-3">
+        <button
+          type="button"
+          onClick={() => {
+            setStockWorthOpen(false);
+            navigate(ROUTES.INVENTORY);
+          }}
+          className="inline-flex min-h-[34px] flex-1 items-center justify-center rounded-[8px] border border-[var(--border)] bg-[var(--surface)] px-2.5 text-[12px] font-medium text-[var(--text-primary)] hover:bg-[var(--surface-muted)] cursor-pointer"
+        >
+          View inventory
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setStockWorthOpen(false);
+            navigate(ROUTES.DASHBOARD);
+          }}
+          className="inline-flex min-h-[34px] flex-1 items-center justify-center rounded-[8px] bg-[var(--accent)] px-2.5 text-[12px] font-medium text-white hover:bg-[var(--accent-hover)] cursor-pointer"
+        >
+          Calculator
+        </button>
+      </div>
+    </div>
+  );
+
   return (
     <header className="sticky top-0 z-20 flex h-16 shrink-0 items-center justify-between gap-2 sm:gap-3 border-b border-[var(--border)] bg-[var(--surface)] px-3 sm:px-4 md:px-6 min-[1200px]:px-8">
-      {/* Left: mobile/tablet drawer button + compact lockup + desktop quick-nav tabs */}
-      <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-3">
+      {/* Left: mobile menu + live balance + eye toggle; tablet/desktop brand & quick-nav tabs */}
+      <div className="flex min-w-0 flex-1 items-center gap-1.5 sm:gap-3">
         <div className="shrink-0 min-[1200px]:hidden">
           <IconButton label="Open navigation menu" onClick={onOpenDrawer}>
             <Menu className="h-[18px] w-[18px]" aria-hidden="true" />
           </IconButton>
         </div>
-        <div className="shrink-0 min-[1200px]:hidden">
-          <span className="sm:hidden">
-            <BrandWordmark size="sm" markOnly />
-          </span>
-          <span className="hidden sm:inline-flex">
-            <BrandWordmark size="sm" />
-          </span>
+
+        {/* Mobile-only compact live balance + eye toggle right next to menu */}
+        {activeMerchant && (
+          <div className="flex min-w-0 items-center gap-1 sm:hidden" ref={mobileStockRef}>
+            {renderStockWorthControl(true)}
+            <IconButton
+              label={balancesHidden ? 'Show balances' : 'Hide balances'}
+              variant="subtle"
+              onClick={toggleBalancesHidden}
+              aria-pressed={balancesHidden}
+            >
+              {balancesHidden ? (
+                <EyeOff className="h-[18px] w-[18px]" aria-hidden="true" />
+              ) : (
+                <Eye className="h-[18px] w-[18px]" aria-hidden="true" />
+              )}
+            </IconButton>
+          </div>
+        )}
+
+        <div className="hidden shrink-0 sm:inline-flex min-[1200px]:hidden">
+          <BrandWordmark size="sm" />
         </div>
         <span className="hidden sm:inline min-[1200px]:hidden text-[var(--border-strong)]" aria-hidden="true">
           |
         </span>
-        <div className="flex min-w-0 flex-1 items-center gap-1.5 text-[13px] leading-[18px] lg:hidden">
-          <span className="hidden truncate font-semibold text-[var(--text-primary)] min-[420px]:inline">
+        <div className="hidden min-w-0 flex-1 items-center gap-1.5 text-[13px] leading-[18px] sm:flex lg:hidden">
+          <span className="truncate font-semibold text-[var(--text-primary)]">
             {matchedTitle}
           </span>
           {activeStore && (
@@ -224,158 +384,35 @@ export function Topbar({ onOpenDrawer }: TopbarProps) {
         </nav>
       </div>
 
-      {/* Right: live stock worth, eye toggle, quick lookup, connection status, notifications, account menu */}
+      {/* Right: tablet/desktop stock worth, eye, search, sync; mobile keeps only bell & account */}
       <div className="flex shrink-0 items-center gap-1 sm:gap-2">
         {activeMerchant && (
-          <div className="relative" ref={stockWorthRef}>
-            <button
-              type="button"
-              onClick={() => setStockWorthOpen((v) => !v)}
-              aria-expanded={stockWorthOpen}
-              aria-label="Estimated value of goods in stock"
-              className="hidden sm:inline-flex min-h-[36px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[10px] border border-[var(--border)] bg-[var(--accent-pale)]/60 px-2.5 text-[12px] font-medium text-[var(--text-primary)] hover:border-[var(--accent)]/50 cursor-pointer"
-            >
-              <Package className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]" aria-hidden="true" />
-              <span className="hidden xl:inline text-[var(--text-secondary)]">Stock:</span>
-              <span className="font-semibold tabular-nums text-[var(--accent)]">
-                {formatMaybeMaskedKobo(stockValuation.primaryValueKobo, currency, balancesHidden, {
-                  compact: true,
-                  incompleteLabel: 'Not set',
-                })}
-              </span>
-            </button>
-
-            {stockWorthOpen && (
-              <div className="animate-dialog-in absolute right-0 mt-2 w-76 max-w-[calc(100vw-2rem)] rounded-[10px] border border-[var(--border)] bg-[var(--surface)] p-4 shadow-[var(--shadow-elevated)]">
-                <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <p className="text-[13px] font-semibold text-[var(--text-primary)]">
-                      Estimated goods worth
-                    </p>
-                    <p className="mt-0.5 text-[11px] text-[var(--text-secondary)]">
-                      Updates live as you sell, receive, or count stock.
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={toggleBalancesHidden}
-                    aria-label={balancesHidden ? 'Show balances' : 'Hide balances'}
-                    className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-[6px] text-[var(--text-secondary)] hover:bg-[var(--surface-muted)] hover:text-[var(--text-primary)] cursor-pointer"
-                  >
-                    {balancesHidden ? (
-                      <EyeOff className="h-4 w-4" aria-hidden="true" />
-                    ) : (
-                      <Eye className="h-4 w-4" aria-hidden="true" />
-                    )}
-                  </button>
-                </div>
-
-                <div className="mt-3 space-y-2 border-t border-[var(--border-subtle)] pt-3 text-[12px]">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-[var(--text-secondary)]">Selling value (est.)</span>
-                    <span className="font-semibold tabular-nums text-[var(--text-primary)]">
-                      {formatMaybeMaskedKobo(stockValuation.retailValueKobo, currency, balancesHidden, {
-                        incompleteLabel: 'Price not set',
-                      })}
-                    </span>
-                  </div>
-
-                  {canViewCost && (
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-[var(--text-secondary)]">Cost value (capital)</span>
-                      <span className="font-semibold tabular-nums text-[var(--text-primary)]">
-                        {formatMaybeMaskedKobo(stockValuation.costValueKobo, currency, balancesHidden, {
-                          incompleteLabel: 'Cost not set',
-                        })}
-                      </span>
-                    </div>
-                  )}
-
-                  {canViewCost && stockValuation.estimatedMarginKobo !== null && (
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-[var(--text-secondary)]">Est. gross margin</span>
-                      <span className="font-semibold tabular-nums text-[var(--success)]">
-                        {balancesHidden
-                          ? '••••••'
-                          : formatMaybeMaskedKobo(stockValuation.estimatedMarginKobo, currency, false)}
-                      </span>
-                    </div>
-                  )}
-
-                  <div className="flex items-center justify-between gap-2 border-t border-[var(--border-subtle)] pt-2">
-                    <span className="text-[var(--text-secondary)]">Counted units on hand</span>
-                    <span className="font-semibold tabular-nums text-[var(--text-primary)]">
-                      {stockValuation.totalUnitsOnHand.toLocaleString('en-NG')}
-                    </span>
-                  </div>
-                </div>
-
-                {(stockValuation.unknownQuantityCount > 0 ||
-                  stockValuation.missingRetailPriceCount > 0 ||
-                  (canViewCost && stockValuation.missingCostCount > 0)) && (
-                  <p className="mt-2.5 rounded-[6px] bg-[var(--app-bg)] px-2.5 py-1.5 text-[11px] leading-[15px] text-[var(--text-secondary)]">
-                    {[
-                      stockValuation.unknownQuantityCount > 0
-                        ? `${stockValuation.unknownQuantityCount} uncounted`
-                        : '',
-                      stockValuation.missingRetailPriceCount > 0
-                        ? `${stockValuation.missingRetailPriceCount} missing selling price`
-                        : '',
-                      canViewCost && stockValuation.missingCostCount > 0
-                        ? `${stockValuation.missingCostCount} missing cost`
-                        : '',
-                    ]
-                      .filter(Boolean)
-                      .join(' · ')}{' '}
-                    excluded (never treated as ₦0).
-                  </p>
-                )}
-
-                <div className="mt-3 flex items-center gap-2 border-t border-[var(--border-subtle)] pt-3">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setStockWorthOpen(false);
-                      navigate(ROUTES.INVENTORY);
-                    }}
-                    className="inline-flex min-h-[34px] flex-1 items-center justify-center rounded-[8px] border border-[var(--border)] bg-[var(--surface)] px-2.5 text-[12px] font-medium text-[var(--text-primary)] hover:bg-[var(--surface-muted)] cursor-pointer"
-                  >
-                    View inventory
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setStockWorthOpen(false);
-                      navigate(ROUTES.DASHBOARD);
-                    }}
-                    className="inline-flex min-h-[34px] flex-1 items-center justify-center rounded-[8px] bg-[var(--accent)] px-2.5 text-[12px] font-medium text-white hover:bg-[var(--accent-hover)] cursor-pointer"
-                  >
-                    Calculator
-                  </button>
-                </div>
-              </div>
-            )}
+          <div className="relative">
+            {renderStockWorthControl(false)}
+            {stockWorthPopover}
           </div>
         )}
 
-        <IconButton
-          label={balancesHidden ? 'Show balances' : 'Hide balances'}
-          variant="subtle"
-          onClick={toggleBalancesHidden}
-          aria-pressed={balancesHidden}
-        >
-          {balancesHidden ? (
-            <EyeOff className="h-[18px] w-[18px]" aria-hidden="true" />
-          ) : (
-            <Eye className="h-[18px] w-[18px]" aria-hidden="true" />
-          )}
-        </IconButton>
+        <div className="hidden sm:block">
+          <IconButton
+            label={balancesHidden ? 'Show balances' : 'Hide balances'}
+            variant="subtle"
+            onClick={toggleBalancesHidden}
+            aria-pressed={balancesHidden}
+          >
+            {balancesHidden ? (
+              <EyeOff className="h-[18px] w-[18px]" aria-hidden="true" />
+            ) : (
+              <Eye className="h-[18px] w-[18px]" aria-hidden="true" />
+            )}
+          </IconButton>
+        </div>
 
         <button
           type="button"
           onClick={() => setLookupOpen(true)}
           aria-label="Quick stock lookup (Ctrl+K)"
-          className="inline-flex min-h-[40px] md:min-h-[36px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[10px] border border-[var(--border)] bg-[var(--app-bg)] px-2.5 sm:px-3 text-[12px] font-medium text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] cursor-pointer"
+          className="hidden sm:inline-flex min-h-[36px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[10px] border border-[var(--border)] bg-[var(--app-bg)] px-2.5 sm:px-3 text-[12px] font-medium text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] cursor-pointer"
         >
           <Search className="h-3.5 w-3.5 shrink-0 text-[var(--text-secondary)]" aria-hidden="true" />
           <span className="hidden md:inline">Search stock...</span>
@@ -384,8 +421,8 @@ export function Topbar({ onOpenDrawer }: TopbarProps) {
           </kbd>
         </button>
 
-        {/* Connection / Sync Status Control */}
-        <div className="relative" ref={syncRef}>
+        {/* Connection / Sync Status Control (tablet/desktop header; mobile moves inside Account menu) */}
+        <div className="relative hidden sm:block" ref={syncRef}>
           <button
             type="button"
             onClick={() => setSyncOpen((v) => !v)}
@@ -495,7 +532,7 @@ export function Topbar({ onOpenDrawer }: TopbarProps) {
           </div>
 
           {notifOpen && (
-            <div className="animate-dialog-in absolute right-0 mt-2 w-80 max-w-[calc(100vw-2rem)] rounded-[10px] border border-[var(--border)] bg-[var(--surface)] shadow-[var(--shadow-elevated)]">
+            <div className="animate-dialog-in fixed inset-x-3 top-[68px] z-30 rounded-[10px] border border-[var(--border)] bg-[var(--surface)] shadow-[var(--shadow-elevated)] sm:absolute sm:inset-x-auto sm:top-full sm:right-0 sm:mt-2 sm:w-80 sm:max-w-[calc(100vw-2rem)]">
               <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-4 py-3">
                 <span className="text-[13px] font-semibold text-[var(--text-primary)]">
                   Notifications
@@ -552,19 +589,29 @@ export function Topbar({ onOpenDrawer }: TopbarProps) {
             type="button"
             onClick={() => setAccountOpen((v) => !v)}
             aria-expanded={accountOpen}
-            className="inline-flex min-h-[44px] md:min-h-[36px] items-center gap-2 rounded-[8px] border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-[13px] font-medium text-[var(--text-primary)] hover:bg-[var(--surface-muted)] cursor-pointer"
+            className="inline-flex min-h-[40px] md:min-h-[36px] items-center gap-1.5 sm:gap-2 rounded-[8px] border border-[var(--border)] bg-[var(--surface)] px-2 sm:px-2.5 py-1 text-[13px] font-medium text-[var(--text-primary)] hover:bg-[var(--surface-muted)] cursor-pointer"
           >
-            <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[var(--surface-muted)] text-[11px] font-semibold text-[var(--text-primary)]">
+            <span className="relative flex h-6 w-6 items-center justify-center rounded-full bg-[var(--surface-muted)] text-[11px] font-semibold text-[var(--text-primary)]">
               {user?.avatarInitials ?? 'AO'}
+              <span
+                aria-hidden="true"
+                className={`absolute -right-0.5 -bottom-0.5 h-2 w-2 rounded-full border border-[var(--surface)] sm:hidden ${
+                  connectionStatus === 'Offline'
+                    ? 'bg-[var(--warning)]'
+                    : connectionStatus === 'Syncing'
+                    ? 'bg-[var(--accent)]'
+                    : 'bg-[var(--success)]'
+                }`}
+              />
             </span>
             <span className="hidden max-w-[120px] truncate md:inline">
               {user?.name ?? 'Account'}
             </span>
-            <ChevronDown className="h-3.5 w-3.5 text-[var(--text-secondary)]" aria-hidden="true" />
+            <ChevronDown className="hidden h-3.5 w-3.5 text-[var(--text-secondary)] sm:block" aria-hidden="true" />
           </button>
 
           {accountOpen && (
-            <div className="animate-dialog-in absolute right-0 mt-2 w-56 rounded-[10px] border border-[var(--border)] bg-[var(--surface)] py-1.5 shadow-[var(--shadow-elevated)]">
+            <div className="animate-dialog-in absolute right-0 mt-2 w-60 rounded-[10px] border border-[var(--border)] bg-[var(--surface)] py-1.5 shadow-[var(--shadow-elevated)]">
               <div className="border-b border-[var(--border-subtle)] px-4 py-2.5">
                 <p className="truncate text-[13px] font-medium text-[var(--text-primary)]">
                   {user?.name}
@@ -573,6 +620,42 @@ export function Topbar({ onOpenDrawer }: TopbarProps) {
                 <p className="mt-0.5 text-[11px] font-medium text-[var(--accent)]">
                   Role: {user?.role}
                 </p>
+              </div>
+              <div className="border-b border-[var(--border-subtle)] py-1 sm:hidden">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAccountOpen(false);
+                    setLookupOpen(true);
+                  }}
+                  className="flex min-h-[38px] w-full items-center gap-2.5 px-4 py-2 text-[13px] text-[var(--text-primary)] hover:bg-[var(--surface-muted)] cursor-pointer"
+                >
+                  <Search className="h-4 w-4 text-[var(--text-secondary)]" aria-hidden="true" />
+                  <span>Search stock</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    setAccountOpen(false);
+                    await handleToggleOffline();
+                  }}
+                  className="flex min-h-[38px] w-full items-center justify-between gap-2 px-4 py-2 text-[13px] text-[var(--text-primary)] hover:bg-[var(--surface-muted)] cursor-pointer"
+                >
+                  <span className="inline-flex items-center gap-2.5">
+                    {connectionStatus === 'Offline' ? (
+                      <WifiOff className="h-4 w-4 text-[var(--warning)]" aria-hidden="true" />
+                    ) : (
+                      <Wifi className="h-4 w-4 text-[var(--success)]" aria-hidden="true" />
+                    )}
+                    <span>
+                      {connectionStatus === 'Offline'
+                        ? 'Offline · Tap to reconnect'
+                        : pendingCount > 0
+                        ? `Online · ${pendingCount} pending`
+                        : 'Online'}
+                    </span>
+                  </span>
+                </button>
               </div>
               <button
                 type="button"

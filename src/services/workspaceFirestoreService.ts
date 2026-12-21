@@ -85,12 +85,39 @@ export function sanitizeForFirestore<T>(value: T): T {
   return value;
 }
 
+export function getReadableFirestoreErrorMessage(error: unknown, fallback = 'Unable to save to the cloud right now. Please try again.'): string {
+  if (!error) return fallback;
+  const raw = error instanceof Error ? error.message : String(error);
+  if (raw.trim().startsWith('{')) {
+    try {
+      const parsed = JSON.parse(raw) as { error?: string };
+      const inner = parsed.error || '';
+      if (/permission-denied|insufficient permissions/i.test(inner)) {
+        return 'Permission denied while syncing your shop data. Verify your email or retry signing in — your existing records are safe.';
+      }
+      if (/offline|unavailable|deadline-exceeded|network/i.test(inner)) {
+        return 'Network connection interrupted before saving completed. Check your internet and try again.';
+      }
+      return inner || fallback;
+    } catch {
+      return fallback;
+    }
+  }
+  if (/permission-denied|insufficient permissions/i.test(raw)) {
+    return 'Permission denied while syncing your shop data. Verify your email or retry signing in — your existing records are safe.';
+  }
+  return raw || fallback;
+}
+
 export async function persistWorkspaceDocs(
   merchantId: string,
   writes: WorkspaceWriteOp[]
 ): Promise<void> {
   const state = getStoreState();
-  if (state.isDemoMode || !auth.currentUser || writes.length === 0) return;
+  if (state.isDemoMode || writes.length === 0) return;
+  if (!auth.currentUser) {
+    throw new Error('Your sign-in session expired. Please sign in again before saving.');
+  }
 
   const chunkSize = 400;
   try {
@@ -126,7 +153,10 @@ export async function persistWorkspaceDoc(
   data: Record<string, unknown>
 ): Promise<void> {
   const state = getStoreState();
-  if (state.isDemoMode || !auth.currentUser) return;
+  if (state.isDemoMode) return;
+  if (!auth.currentUser) {
+    throw new Error('Your sign-in session expired. Please sign in again before saving.');
+  }
   const path = `merchants/${merchantId}/${collectionName}/${docId}`;
   try {
     await setDoc(
@@ -166,8 +196,35 @@ export function clearWorkspaceOperationsSubscriptions(): void {
   activeOpsMerchantId = '';
 }
 
-export function subscribeWorkspaceOperations(merchantId: string): void {
-  if (!merchantId || getStoreState().isDemoMode || activeOpsMerchantId === merchantId) return;
+function asSortableString(value: unknown): string {
+  if (typeof value === 'string') return value;
+  if (value && typeof value === 'object' && 'toDate' in value && typeof (value as { toDate?: unknown }).toDate === 'function') {
+    try {
+      return (value as { toDate: () => Date }).toDate().toISOString();
+    } catch {
+      return '';
+    }
+  }
+  return '';
+}
+
+function compareDesc(a: unknown, b: unknown): number {
+  return asSortableString(b).localeCompare(asSortableString(a));
+}
+
+const CRITICAL_SYNC_COLLECTIONS = new Set<AppOperationalCollection>([
+  'app_products',
+  'app_sales',
+  'app_purchases',
+  'app_movements',
+]);
+
+export function subscribeWorkspaceOperations(
+  merchantId: string,
+  options?: { force?: boolean }
+): void {
+  if (!merchantId || getStoreState().isDemoMode) return;
+  if (!options?.force && activeOpsMerchantId === merchantId) return;
   clearWorkspaceOperationsSubscriptions();
   activeOpsMerchantId = merchantId;
 
@@ -182,8 +239,20 @@ export function subscribeWorkspaceOperations(merchantId: string): void {
         const docs = snap.docs.map((d) => d.data() as T);
         apply(docs);
       },
-      () => {
-        // Ignore subcollection read errors when actor's RBAC role omits a domain (e.g. cashier vs expenses)
+      (error) => {
+        const code = (error as { code?: string } | null)?.code;
+        console.warn(`Workspace sync warning on ${collectionName}:`, code ?? '', error?.message ?? error);
+        if (CRITICAL_SYNC_COLLECTIONS.has(collectionName)) {
+          const message =
+            code === 'permission-denied'
+              ? 'We could not load your saved shop records right now (permissions check failed). Your data is safe and has NOT been deleted.'
+              : 'We could not reach your saved shop records right now. Check your connection and tap Retry — your data is safe.';
+          setStoreState((prev) => ({
+            ...prev,
+            ...(collectionName === 'app_products' ? { workspaceDataLoaded: true } : {}),
+            workspaceSyncError: message,
+          }));
+        }
       }
     );
     opsUnsubs.push(unsub);
@@ -192,91 +261,93 @@ export function subscribeWorkspaceOperations(merchantId: string): void {
   listen<Product>('app_products', (items) => {
     setStoreState((prev) => ({
       ...prev,
-      products: items.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
+      workspaceDataLoaded: true,
+      workspaceSyncError: null,
+      products: items.sort((a, b) => compareDesc(a.updatedAt, b.updatedAt)),
     }));
   });
 
   listen<Sale>('app_sales', (items) => {
     setStoreState((prev) => ({
       ...prev,
-      sales: items.sort((a, b) => b.recordedAt.localeCompare(a.recordedAt)),
+      sales: items.sort((a, b) => compareDesc(a.recordedAt, b.recordedAt)),
     }));
   });
 
   listen<UnallocatedSaleRecord>('app_unallocated_sales', (items) => {
     setStoreState((prev) => ({
       ...prev,
-      unallocatedSales: items.sort((a, b) => b.recordedAt.localeCompare(a.recordedAt)),
+      unallocatedSales: items.sort((a, b) => compareDesc(a.recordedAt, b.recordedAt)),
     }));
   });
 
   listen<CustomerPayment>('app_customer_payments', (items) => {
     setStoreState((prev) => ({
       ...prev,
-      customerPayments: items.sort((a, b) => b.receivedAt.localeCompare(a.receivedAt)),
+      customerPayments: items.sort((a, b) => compareDesc(a.receivedAt, b.receivedAt)),
     }));
   });
 
   listen<Purchase>('app_purchases', (items) => {
     setStoreState((prev) => ({
       ...prev,
-      purchases: items.sort((a, b) => b.recordedAt.localeCompare(a.recordedAt)),
+      purchases: items.sort((a, b) => compareDesc(a.recordedAt, b.recordedAt)),
     }));
   });
 
   listen<Expense>('app_expenses', (items) => {
     setStoreState((prev) => ({
       ...prev,
-      expenses: items.sort((a, b) => b.recordedAt.localeCompare(a.recordedAt)),
+      expenses: items.sort((a, b) => compareDesc(a.recordedAt, b.recordedAt)),
     }));
   });
 
   listen<RefundRecord>('app_refunds', (items) => {
     setStoreState((prev) => ({
       ...prev,
-      refunds: items.sort((a, b) => b.recordedAt.localeCompare(a.recordedAt)),
+      refunds: items.sort((a, b) => compareDesc(a.recordedAt, b.recordedAt)),
     }));
   });
 
   listen<StockLossRecord>('app_stock_losses', (items) => {
     setStoreState((prev) => ({
       ...prev,
-      stockLosses: items.sort((a, b) => b.recordedAt.localeCompare(a.recordedAt)),
+      stockLosses: items.sort((a, b) => compareDesc(a.recordedAt, b.recordedAt)),
     }));
   });
 
   listen<SupplierDiscrepancy>('app_supplier_discrepancies', (items) => {
     setStoreState((prev) => ({
       ...prev,
-      supplierDiscrepancies: items.sort((a, b) => b.recordedAt.localeCompare(a.recordedAt)),
+      supplierDiscrepancies: items.sort((a, b) => compareDesc(a.recordedAt, b.recordedAt)),
     }));
   });
 
   listen<SupplierReturnRecord>('app_supplier_returns', (items) => {
     setStoreState((prev) => ({
       ...prev,
-      supplierReturns: items.sort((a, b) => b.recordedAt.localeCompare(a.recordedAt)),
+      supplierReturns: items.sort((a, b) => compareDesc(a.recordedAt, b.recordedAt)),
     }));
   });
 
   listen<StockMovement>('app_movements', (items) => {
     setStoreState((prev) => ({
       ...prev,
-      movements: items.sort((a, b) => b.recordedAt.localeCompare(a.recordedAt)),
+      movements: items.sort((a, b) => compareDesc(a.recordedAt, b.recordedAt)),
     }));
   });
 
   listen<StocktakeSession>('app_stocktakes', (items) => {
     setStoreState((prev) => ({
       ...prev,
-      stocktakes: items.sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
+      stocktakes: items.sort((a, b) => compareDesc(a.createdAt, b.createdAt)),
     }));
   });
 
   listen<ReconciliationRecord>('app_reconciliations', (items) => {
     setStoreState((prev) => ({
       ...prev,
-      reconciliations: items.sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
+      reconciliations: items.sort((a, b) => compareDesc(a.createdAt, b.createdAt)),
     }));
   });
 
@@ -292,8 +363,8 @@ export function subscribeWorkspaceOperations(merchantId: string): void {
     }
     setStoreState((prev) => ({
       ...prev,
-      closeouts: closeouts.sort((a, b) => b.businessDate.localeCompare(a.businessDate)),
-      dailySummaries: summaries.sort((a, b) => b.businessDate.localeCompare(a.businessDate)),
+      closeouts: closeouts.sort((a, b) => compareDesc(a.businessDate, b.businessDate)),
+      dailySummaries: summaries.sort((a, b) => compareDesc(a.businessDate, b.businessDate)),
     }));
   });
 

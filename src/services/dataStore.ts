@@ -96,6 +96,8 @@ export function persistSessionCalculatorRange(range: CalculatorDateRange): void 
 export interface AppStateSnapshot {
   authReady: boolean;
   workspacesLoaded: boolean;
+  workspaceDataLoaded: boolean;
+  workspaceSyncError: string | null;
   authError: string | null;
   verificationEmailSent: boolean | null;
   verificationEmailError: string | null;
@@ -180,6 +182,8 @@ export function createCleanInitialState(authReady = false): AppStateSnapshot {
   return {
     authReady,
     workspacesLoaded: authReady,
+    workspaceDataLoaded: false,
+    workspaceSyncError: null,
     authError: null,
     verificationEmailSent: null,
     verificationEmailError: null,

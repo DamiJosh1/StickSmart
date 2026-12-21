@@ -130,6 +130,8 @@ export const inventoryService = {
           ]
         : [];
 
+    const prevProducts = getStoreState().products;
+    const prevMovements = getStoreState().movements;
     setStoreState((prev) => ({
       ...prev,
       products: [newProduct, ...prev.products],
@@ -148,7 +150,16 @@ export const inventoryService = {
         data: m as unknown as Record<string, unknown>,
       })),
     ];
-    await persistWorkspaceDocs(merchantId, ops);
+    try {
+      await persistWorkspaceDocs(merchantId, ops);
+    } catch (error) {
+      setStoreState((prev) => ({
+        ...prev,
+        products: prevProducts,
+        movements: prevMovements,
+      }));
+      throw error;
+    }
 
     return newProduct;
   },
@@ -215,16 +226,25 @@ export const inventoryService = {
       updatedAt: now,
     };
 
+    const prevProducts = getStoreState().products;
     setStoreState((prev) => ({
       ...prev,
       products: prev.products.map((p) => (p.id === productId ? updated : p)),
     }));
-    await persistWorkspaceDoc(
-      updated.merchantId,
-      'app_products',
-      updated.id,
-      updated as unknown as Record<string, unknown>
-    );
+    try {
+      await persistWorkspaceDoc(
+        updated.merchantId,
+        'app_products',
+        updated.id,
+        updated as unknown as Record<string, unknown>
+      );
+    } catch (error) {
+      setStoreState((prev) => ({
+        ...prev,
+        products: prevProducts,
+      }));
+      throw error;
+    }
     return updated;
   },
 
@@ -270,24 +290,35 @@ export const inventoryService = {
       updatedAt: now,
     };
 
+    const prevProducts = getStoreState().products;
+    const prevMovements = getStoreState().movements;
     setStoreState((prev) => ({
       ...prev,
       products: prev.products.map((p) => (p.id === existing.id ? updatedProduct : p)),
       movements: [movement, ...prev.movements],
     }));
 
-    await persistWorkspaceDocs(existing.merchantId, [
-      {
-        collectionName: 'app_products',
-        docId: updatedProduct.id,
-        data: updatedProduct as unknown as Record<string, unknown>,
-      },
-      {
-        collectionName: 'app_movements',
-        docId: movement.id,
-        data: movement as unknown as Record<string, unknown>,
-      },
-    ]);
+    try {
+      await persistWorkspaceDocs(existing.merchantId, [
+        {
+          collectionName: 'app_products',
+          docId: updatedProduct.id,
+          data: updatedProduct as unknown as Record<string, unknown>,
+        },
+        {
+          collectionName: 'app_movements',
+          docId: movement.id,
+          data: movement as unknown as Record<string, unknown>,
+        },
+      ]);
+    } catch (error) {
+      setStoreState((prev) => ({
+        ...prev,
+        products: prevProducts,
+        movements: prevMovements,
+      }));
+      throw error;
+    }
 
     return updatedProduct;
   },

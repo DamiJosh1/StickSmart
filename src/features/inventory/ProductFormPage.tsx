@@ -10,6 +10,7 @@ import { Select } from '../../components/Select';
 import { useAppStore } from '../../hooks/useAppStore';
 import { buildInventoryDetailRoute, ROUTES } from '../../routes/routes';
 import { inventoryService } from '../../services/inventoryService';
+import { getReadableFirestoreErrorMessage } from '../../services/workspaceFirestoreService';
 import type { ProductUnit } from '../../types';
 
 const STANDARD_UNITS = ['pieces', 'bottles', 'packs', 'cartons', 'kg', 'g', 'litres', 'ml', '__custom__'];
@@ -38,7 +39,14 @@ export function ProductFormPage() {
   const isEditing = Boolean(productId);
   const navigate = useNavigate();
   const { showToast } = useToast();
-  const { activeMerchant, products, usageSnapshot, entitlement, isReadOnly } = useAppStore();
+  const {
+    activeMerchant,
+    products,
+    usageSnapshot,
+    entitlement,
+    isReadOnly,
+    workspaceDataLoaded,
+  } = useAppStore();
 
   const existing = isEditing ? products.find((p) => p.id === productId) : undefined;
 
@@ -93,6 +101,21 @@ export function ProductFormPage() {
     const pct = sell > 0 ? Math.round((diff / sell) * 100) : 0;
     return { diff, pct, isBelowCost: diff < 0 };
   }, [defaultSellingPrice, currentCostInput]);
+
+  if (isEditing && !existing && !workspaceDataLoaded) {
+    return (
+      <div className="mx-auto max-w-lg py-12">
+        <Card>
+          <h1 className="text-[18px] font-semibold text-[var(--text-primary)]">
+            Loading product…
+          </h1>
+          <p className="mt-1 text-[13px] text-[var(--text-secondary)]">
+            Retrieving your saved product details from the cloud.
+          </p>
+        </Card>
+      </div>
+    );
+  }
 
   if (isEditing && !existing) {
     return (
@@ -218,7 +241,10 @@ export function ProductFormPage() {
       showToast({
         variant: 'error',
         title: 'Could not save product',
-        description: err instanceof Error ? err.message : 'Check your entries and try again.',
+        description: getReadableFirestoreErrorMessage(
+          err,
+          'Check your entries and internet connection, then try again.'
+        ),
       });
     } finally {
       setSaving(false);

@@ -107,6 +107,8 @@ export function DashboardPage() {
     reconciliations,
     closeouts,
     balancesHidden,
+    workspaceDataLoaded,
+    workspaceSyncError,
   } = useAppStore();
   const liveNowMs = useLiveNow(serverTimeOffsetMs);
   const trialCountdown = entitlement.isTrialing
@@ -383,6 +385,8 @@ export function DashboardPage() {
   }, [merchantSales, merchantCloseouts]);
 
   const isNewEmptyBusiness =
+    workspaceDataLoaded &&
+    !workspaceSyncError &&
     merchantProducts.length === 0 &&
     merchantSales.length === 0 &&
     merchantPurchases.length === 0 &&

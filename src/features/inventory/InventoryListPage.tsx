@@ -24,7 +24,16 @@ const PAGE_SIZE = 10;
 
 export function InventoryListPage() {
   const navigate = useNavigate();
-  const { activeMerchant, products, inventoryFilterState, balancesHidden, user, can } = useAppStore();
+  const {
+    activeMerchant,
+    products,
+    inventoryFilterState,
+    balancesHidden,
+    user,
+    can,
+    workspaceDataLoaded,
+    workspaceSyncError,
+  } = useAppStore();
   const [page, setPage] = useState(1);
 
   const merchantProducts = useMemo(
@@ -339,15 +348,33 @@ export function InventoryListPage() {
         data={paginatedProducts}
         rowKey={(row) => row.id}
         onRowClick={(row) => navigate(buildInventoryDetailRoute(row.id))}
-        emptyTitle="No matching products"
+        emptyTitle={
+          !workspaceDataLoaded && merchantProducts.length === 0
+            ? 'Loading your saved products…'
+            : workspaceSyncError && merchantProducts.length === 0
+            ? 'Could not load saved products'
+            : 'No matching products'
+        }
         emptyDescription={
-          merchantProducts.length === 0
+          !workspaceDataLoaded && merchantProducts.length === 0
+            ? 'Fetching your latest inventory from the cloud. This only takes a moment.'
+            : workspaceSyncError && merchantProducts.length === 0
+            ? 'Your products are safe and were not deleted. Tap Retry in the banner above to reload.'
+            : merchantProducts.length === 0
             ? 'Add your first product to start tracking inventory and sales.'
             : 'Try clearing or adjusting your search and status filters.'
         }
-        emptyActionLabel={merchantProducts.length === 0 ? 'Add product' : 'Clear filters'}
+        emptyActionLabel={
+          !workspaceDataLoaded && merchantProducts.length === 0
+            ? undefined
+            : merchantProducts.length === 0
+            ? 'Add product'
+            : 'Clear filters'
+        }
         onEmptyAction={
-          merchantProducts.length === 0
+          !workspaceDataLoaded && merchantProducts.length === 0
+            ? undefined
+            : merchantProducts.length === 0
             ? () => navigate(ROUTES.INVENTORY_NEW)
             : () =>
                 updateFilter({

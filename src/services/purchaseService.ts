@@ -172,17 +172,26 @@ export const purchaseService = {
         localTimestamp: isOffline ? now : undefined,
       };
 
+      const prevPurchases = getStoreState().purchases;
       setStoreState((prev) => ({
         ...prev,
         purchases: [awaitingPurchase, ...prev.purchases],
       }));
       if (!state.isDemoMode) {
-        await persistWorkspaceDoc(
-          input.merchantId,
-          'app_purchases',
-          awaitingPurchase.id,
-          awaitingPurchase as unknown as Record<string, unknown>
-        );
+        try {
+          await persistWorkspaceDoc(
+            input.merchantId,
+            'app_purchases',
+            awaitingPurchase.id,
+            awaitingPurchase as unknown as Record<string, unknown>
+          );
+        } catch (error) {
+          setStoreState((prev) => ({
+            ...prev,
+            purchases: prevPurchases,
+          }));
+          throw error;
+        }
       }
       return awaitingPurchase;
     }
@@ -532,6 +541,7 @@ export const purchaseService = {
 
     const updatedSupplier = supplier ? { ...supplier, lastReceivedAt: now } : null;
 
+    const prevSnap = getStoreState();
     setStoreState((prev) => ({
       ...prev,
       purchases: existingPurchase
@@ -603,7 +613,20 @@ export const purchaseService = {
           data: updatedSupplier as unknown as Record<string, unknown>,
         });
       }
-      await persistWorkspaceDocs(input.merchantId, writes);
+      try {
+        await persistWorkspaceDocs(input.merchantId, writes);
+      } catch (error) {
+        setStoreState((prev) => ({
+          ...prev,
+          purchases: prevSnap.purchases,
+          products: prevSnap.products,
+          movements: prevSnap.movements,
+          stockLosses: prevSnap.stockLosses,
+          supplierDiscrepancies: prevSnap.supplierDiscrepancies,
+          suppliers: prevSnap.suppliers,
+        }));
+        throw error;
+      }
     }
 
     return newPurchase;
