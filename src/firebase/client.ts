@@ -48,11 +48,14 @@ export function getFirebaseDb(): Firestore {
   if (dbInstance) return dbInstance;
   const app = getFirebaseApp();
   try {
-    dbInstance = initializeFirestore(
-      app,
-      { experimentalAutoDetectLongPolling: true },
-      firebaseConfig.firestoreDatabaseId
-    );
+    const settings =
+      typeof window !== 'undefined'
+        ? {
+            experimentalForceLongPolling: true,
+            experimentalLongPollingOptions: { timeoutSeconds: 20 },
+          }
+        : {};
+    dbInstance = initializeFirestore(app, settings, firebaseConfig.firestoreDatabaseId);
   } catch {
     dbInstance = getFirestore(app, firebaseConfig.firestoreDatabaseId);
   }
@@ -87,6 +90,8 @@ export const auth = getFirebaseAuth();
 export const db = getFirebaseDb();
 export const storage = getFirebaseStorage();
 
+let activeConnectionTest: Promise<boolean> | null = null;
+
 /**
  * Startup connectivity verification required by Firebase SDK guidelines.
  */
@@ -95,28 +100,38 @@ export async function testConnection(): Promise<boolean> {
     return false;
   }
 
-  const checkOnce = async (): Promise<boolean> => {
-    try {
-      await getDocFromServer(doc(db, 'test', 'connection'));
-      return true;
-    } catch (error) {
-      if (error instanceof Error && error.message.includes('the client is offline')) {
-        return false;
+  if (activeConnectionTest) return activeConnectionTest;
+
+  activeConnectionTest = (async () => {
+    const checkOnce = async (): Promise<boolean> => {
+      try {
+        await getDocFromServer(doc(db, 'test', 'connection'));
+        return true;
+      } catch (error) {
+        if (error instanceof Error && error.message.includes('the client is offline')) {
+          return false;
+        }
+        return true;
       }
-      return true;
+    };
+
+    if (await checkOnce()) return true;
+
+    // Allow WebChannel long-polling one retry after initial connection negotiation settles
+    await new Promise((resolve) => setTimeout(resolve, 2500));
+    if (await checkOnce()) return true;
+
+    if (typeof navigator === 'undefined' || navigator.onLine !== false) {
+      console.error(
+        'Please check your Firebase configuration and network connection (Firestore client offline).'
+      );
     }
-  };
+    return false;
+  })().finally(() => {
+    activeConnectionTest = null;
+  });
 
-  if (await checkOnce()) return true;
-
-  // Give experimentalAutoDetectLongPolling one retry after transport negotiation settles
-  await new Promise((resolve) => setTimeout(resolve, 1500));
-  if (await checkOnce()) return true;
-
-  if (typeof navigator === 'undefined' || navigator.onLine !== false) {
-    console.error('Please check your Firebase configuration (Firestore client offline).');
-  }
-  return false;
+  return activeConnectionTest;
 }
 
 export async function applyAuthPersistence(rememberMe: boolean): Promise<void> {

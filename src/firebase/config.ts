@@ -62,8 +62,11 @@ export const firebaseConfig: FirebaseClientConfig = {
   appId: rawAppletConfig.appId || readEnv('VITE_FIREBASE_APP_ID') || '',
   apiKey: rawAppletConfig.apiKey || readEnv('VITE_FIREBASE_API_KEY') || '',
   authDomain: rawAppletConfig.authDomain || readEnv('VITE_FIREBASE_AUTH_DOMAIN') || '',
-  firestoreDatabaseId:
-    rawAppletConfig.firestoreDatabaseId || readEnv('VITE_FIREBASE_DATABASE_ID') || '(default)',
+  firestoreDatabaseId: (() => {
+    const envDbId = readEnv('VITE_FIREBASE_DATABASE_ID');
+    const validEnvDbId = envDbId && !/^\d+$/.test(envDbId) ? envDbId : undefined;
+    return rawAppletConfig.firestoreDatabaseId || validEnvDbId || '(default)';
+  })(),
   storageBucket: rawAppletConfig.storageBucket || readEnv('VITE_FIREBASE_STORAGE_BUCKET') || '',
   messagingSenderId: rawAppletConfig.messagingSenderId,
   measurementId: rawAppletConfig.measurementId || '',
