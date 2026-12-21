@@ -18,6 +18,7 @@ import {
   Table2,
   TrendingUp,
   Truck,
+  Wallet,
 } from 'lucide-react';
 import { Badge } from '../../components/Badge';
 import { Button } from '../../components/Button';
@@ -41,6 +42,11 @@ import {
   formatRelativeDate,
 } from '../../utils/formatters';
 import { formatKobo } from '../../utils/money';
+import {
+  computeStockValuation,
+  formatMaybeMaskedCurrency,
+  formatMaybeMaskedKobo,
+} from '../../utils/stockValuation';
 
 type DateRangeOption = 'today' | '7d' | '30d';
 
@@ -100,6 +106,7 @@ export function DashboardPage() {
     stocktakes,
     reconciliations,
     closeouts,
+    balancesHidden,
   } = useAppStore();
   const liveNowMs = useLiveNow(serverTimeOffsetMs);
   const trialCountdown = entitlement.isTrialing
@@ -161,6 +168,11 @@ export function DashboardPage() {
     () => products.filter((p) => p.merchantId === activeMerchant.id),
     [products, activeMerchant.id]
   );
+  const stockValuation = useMemo(
+    () => computeStockValuation(merchantProducts),
+    [merchantProducts]
+  );
+  const canViewCost = user?.role !== 'Staff' || can('reports.view');
   const merchantSales = useMemo(
     () => sales.filter((s) => s.merchantId === activeMerchant.id),
     [sales, activeMerchant.id]
@@ -480,9 +492,58 @@ export function DashboardPage() {
         </div>
       </div>
 
-      {/* Top 3 Sparkline KPI Bento Cards (Strictly Real Data) */}
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-        {/* KPI 1: Recorded Sales */}
+      {/* Top 4 KPI Bento Cards (Strictly Real Data) */}
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        {/* KPI 1: Estimated Goods Worth (Live) */}
+        <button
+          type="button"
+          onClick={() => navigate(ROUTES.INVENTORY)}
+          className="group flex flex-col justify-between rounded-[14px] border border-[var(--border)] bg-[var(--surface)] p-4 text-left transition-colors hover:border-[var(--border-strong)] cursor-pointer"
+        >
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex items-center gap-2">
+              <span className="flex h-8 w-8 items-center justify-center rounded-[8px] bg-[var(--accent-pale)] text-[var(--accent)]">
+                <Wallet className="h-4 w-4" aria-hidden="true" />
+              </span>
+              <span className="text-[13px] font-medium text-[var(--text-secondary)]">
+                Est. Goods Worth
+              </span>
+            </div>
+            <span className="text-[11px] font-medium text-[var(--text-tertiary)]">
+              Live
+            </span>
+          </div>
+
+          <div className="mt-3 flex items-end justify-between gap-2">
+            <div className="min-w-0">
+              <p className="truncate text-[22px] leading-[28px] font-semibold tracking-[-0.02em] text-[var(--text-primary)] tabular-nums">
+                {formatMaybeMaskedKobo(
+                  stockValuation.primaryValueKobo,
+                  activeMerchant.currency,
+                  balancesHidden,
+                  { incompleteLabel: 'Add stock & price' }
+                )}
+              </p>
+              <p className="mt-1 truncate text-[12px] font-medium text-[var(--accent)] tabular-nums">
+                {canViewCost && stockValuation.costValueKobo !== null
+                  ? `Cost: ${formatMaybeMaskedKobo(
+                      stockValuation.costValueKobo,
+                      activeMerchant.currency,
+                      balancesHidden,
+                      { compact: true }
+                    )}`
+                  : `${stockValuation.totalUnitsOnHand.toLocaleString('en-NG')} units on hand`}
+              </p>
+            </div>
+          </div>
+          <p className="mt-1.5 truncate text-[11px] text-[var(--text-tertiary)]">
+            {stockValuation.unknownQuantityCount > 0
+              ? `${stockValuation.unknownQuantityCount} uncounted excluded · deducts on sales`
+              : 'Deducts automatically on every sale'}
+          </p>
+        </button>
+
+        {/* KPI 2: Recorded Sales */}
         <button
           type="button"
           onClick={() => navigate(ROUTES.SALES)}
@@ -504,8 +565,8 @@ export function DashboardPage() {
 
           <div className="mt-3 flex items-end justify-between gap-3">
             <div className="min-w-0">
-              <p className="truncate text-[24px] leading-[30px] font-semibold tracking-[-0.02em] text-[var(--text-primary)] tabular-nums">
-                {formatCurrency(rangeSalesTotal, activeMerchant.currency)}
+              <p className="truncate text-[22px] leading-[28px] font-semibold tracking-[-0.02em] text-[var(--text-primary)] tabular-nums">
+                {formatMaybeMaskedCurrency(rangeSalesTotal, activeMerchant.currency, balancesHidden)}
               </p>
               <p className="mt-1 truncate text-[12px] font-medium text-[var(--accent)] tabular-nums">
                 {rangeSales.length > 0
@@ -611,7 +672,7 @@ export function DashboardPage() {
               </p>
               <p className="mt-1 truncate text-[12px] font-medium text-[var(--text-secondary)] tabular-nums">
                 {rangePurchasesTotal > 0
-                  ? `${formatCurrency(rangePurchasesTotal, activeMerchant.currency)} received`
+                  ? `${formatMaybeMaskedCurrency(rangePurchasesTotal, activeMerchant.currency, balancesHidden)} received`
                   : `${awaitingDeliveryCount} awaiting confirmation`}
               </p>
             </div>

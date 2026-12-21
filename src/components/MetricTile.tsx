@@ -12,6 +12,7 @@ export interface MetricTileProps {
   tone?: 'neutral' | 'positive' | 'negative' | 'warning';
   onInspectRecords: () => void;
   onExplain: () => void;
+  masked?: boolean;
 }
 
 export function MetricTile({
@@ -23,9 +24,10 @@ export function MetricTile({
   tone = 'neutral',
   onInspectRecords,
   onExplain,
+  masked = false,
 }: MetricTileProps) {
   const isIncomplete = valueKobo === null;
-  const formatted = formatKobo(valueKobo, currency);
+  const formatted = masked ? '••••••' : formatKobo(valueKobo, currency);
 
   const valueColorClass = isIncomplete
     ? 'text-[var(--warning)]'

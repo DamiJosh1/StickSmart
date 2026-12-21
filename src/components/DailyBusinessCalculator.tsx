@@ -17,6 +17,7 @@ import {
 } from '../services/calculatorService';
 import type { CalculatorMetricKey } from '../types';
 import { formatKobo } from '../utils/money';
+import { computeStockValuation, formatMaybeMaskedKobo } from '../utils/stockValuation';
 import { Badge } from './Badge';
 import { Button } from './Button';
 import { Card } from './Card';
@@ -30,6 +31,7 @@ export function DailyBusinessCalculator() {
   const {
     activeMerchant,
     calculatorRange,
+    products,
     sales,
     unallocatedSales,
     customerPayments,
@@ -38,6 +40,7 @@ export function DailyBusinessCalculator() {
     refunds,
     stockLosses,
     closeouts,
+    balancesHidden,
   } = useAppStore();
 
   const [drillMetric, setDrillMetric] = useState<CalculatorMetricKey | null>(null);
@@ -62,6 +65,11 @@ export function DailyBusinessCalculator() {
       stockLosses,
       closeouts,
     ]
+  );
+
+  const stockValuation = useMemo(
+    () => computeStockValuation(products.filter((p) => p.merchantId === activeMerchant.id)),
+    [products, activeMerchant.id]
   );
 
   const currency = activeMerchant.currency;
@@ -140,9 +148,10 @@ export function DailyBusinessCalculator() {
           title="Sales revenue"
           valueKobo={calc.netSalesRevenueKobo}
           currency={currency}
+          masked={balancesHidden}
           subtitle={
             calc.discountsKobo > 0 || calc.refundsKobo > 0
-              ? `Gross ${formatKobo(calc.grossSalesKobo, currency)} after discounts & refunds`
+              ? `Gross ${formatMaybeMaskedKobo(calc.grossSalesKobo, currency, balancesHidden)} after discounts & refunds`
               : `${calc.supportingIds.salesRevenue.length} confirmed sale record(s)`
           }
           onInspectRecords={() => setDrillMetric('salesRevenue')}
@@ -153,7 +162,12 @@ export function DailyBusinessCalculator() {
           title="Money collected"
           valueKobo={calc.moneyCollectedKobo}
           currency={currency}
-          subtitle={`Cash ${formatKobo(calc.cashCollectedKobo, currency)} • Transfer ${formatKobo(calc.transferCollectedKobo, currency)} • POS ${formatKobo(calc.cardOtherCollectedKobo, currency)}`}
+          masked={balancesHidden}
+          subtitle={
+            balancesHidden
+              ? 'Cash • Transfer • POS hidden'
+              : `Cash ${formatKobo(calc.cashCollectedKobo, currency)} • Transfer ${formatKobo(calc.transferCollectedKobo, currency)} • POS ${formatKobo(calc.cardOtherCollectedKobo, currency)}`
+          }
           onInspectRecords={() => setDrillMetric('moneyCollected')}
           onExplain={() => setExplainMetric('moneyCollected')}
         />
@@ -162,10 +176,11 @@ export function DailyBusinessCalculator() {
           title="Cost of goods sold"
           valueKobo={calc.cogsKobo}
           currency={currency}
+          masked={balancesHidden}
           subtitle="From product purchase costs"
           incompleteReason={
             calc.missingCostLineCount > 0
-              ? `${formatKobo(calc.knownCogsKobo, currency)} known; ${calc.missingCostLineCount} line(s) missing cost`
+              ? `${formatMaybeMaskedKobo(calc.knownCogsKobo, currency, balancesHidden)} known; ${calc.missingCostLineCount} line(s) missing cost`
               : 'Waiting on unallocated sales breakdown'
           }
           onInspectRecords={() => setDrillMetric('cogs')}
@@ -176,6 +191,7 @@ export function DailyBusinessCalculator() {
           title="Gross profit"
           valueKobo={calc.grossProfitKobo}
           currency={currency}
+          masked={balancesHidden}
           tone="positive"
           subtitle="Sales revenue minus cost of goods"
           incompleteReason="Incomplete until missing product costs are added"
@@ -187,6 +203,7 @@ export function DailyBusinessCalculator() {
           title="Recorded expenses"
           valueKobo={calc.recordedExpensesKobo}
           currency={currency}
+          masked={balancesHidden}
           subtitle={`${calc.supportingIds.recordedExpenses.length} operating expense(s) (excludes stock bought)`}
           onInspectRecords={() => setDrillMetric('recordedExpenses')}
           onExplain={() => setExplainMetric('recordedExpenses')}
@@ -196,6 +213,7 @@ export function DailyBusinessCalculator() {
           title="Estimated operating result"
           valueKobo={calc.estimatedOperatingResultKobo}
           currency={currency}
+          masked={balancesHidden}
           tone={
             calc.estimatedOperatingResultKobo !== null && calc.estimatedOperatingResultKobo < 0
               ? 'negative'
@@ -211,6 +229,7 @@ export function DailyBusinessCalculator() {
           title="Outstanding credit"
           valueKobo={calc.outstandingCreditKobo}
           currency={currency}
+          masked={balancesHidden}
           subtitle={
             calc.openCreditCustomerCount > 0
               ? `Confirmed balance across ${calc.openCreditCustomerCount} customer account(s)`
@@ -220,9 +239,21 @@ export function DailyBusinessCalculator() {
           onExplain={() => setExplainMetric('outstandingCredit')}
         />
 
-        {/* Quick operational summary card for Goods bought & Losses */}
+        {/* Quick operational summary card for Goods bought, Live stock worth & Losses */}
         <div className="flex flex-col justify-between rounded-[10px] border border-[var(--border)] bg-[var(--app-bg)] p-4">
           <div className="space-y-2 text-[12px]">
+            <button
+              type="button"
+              onClick={() => navigate(ROUTES.INVENTORY)}
+              className="flex w-full items-center justify-between text-left hover:text-[var(--accent)] cursor-pointer"
+            >
+              <span className="text-[var(--text-secondary)]">Goods on hand (live)</span>
+              <span className="font-semibold tabular-nums text-[var(--accent)]">
+                {formatMaybeMaskedKobo(stockValuation.primaryValueKobo, currency, balancesHidden, {
+                  incompleteLabel: 'Not set',
+                })}
+              </span>
+            </button>
             <button
               type="button"
               onClick={() => setDrillMetric('goodsBought')}
@@ -230,7 +261,7 @@ export function DailyBusinessCalculator() {
             >
               <span className="text-[var(--text-secondary)]">Goods bought (received)</span>
               <span className="font-semibold tabular-nums text-[var(--text-primary)]">
-                {formatKobo(calc.goodsBoughtConfirmedKobo, currency)}
+                {formatMaybeMaskedKobo(calc.goodsBoughtConfirmedKobo, currency, balancesHidden)}
               </span>
             </button>
             <button
@@ -250,7 +281,7 @@ export function DailyBusinessCalculator() {
             >
               <span className="text-[var(--text-secondary)]">Stock losses (separate)</span>
               <span className="font-semibold tabular-nums text-[var(--text-primary)]">
-                {formatKobo(calc.stockLossesKobo, currency)}
+                {formatMaybeMaskedKobo(calc.stockLossesKobo, currency, balancesHidden)}
               </span>
             </button>
           </div>

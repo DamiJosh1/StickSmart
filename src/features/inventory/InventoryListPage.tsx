@@ -17,19 +17,25 @@ import {
   ROUTES,
 } from '../../routes/routes';
 import { formatQuantity, formatRelativeDate } from '../../utils/formatters';
+import { computeStockValuation, formatMaybeMaskedKobo } from '../../utils/stockValuation';
 import type { Product } from '../../types';
 
 const PAGE_SIZE = 10;
 
 export function InventoryListPage() {
   const navigate = useNavigate();
-  const { activeMerchant, products, inventoryFilterState } = useAppStore();
+  const { activeMerchant, products, inventoryFilterState, balancesHidden, user, can } = useAppStore();
   const [page, setPage] = useState(1);
 
   const merchantProducts = useMemo(
     () => products.filter((p) => p.merchantId === activeMerchant.id),
     [products, activeMerchant.id]
   );
+  const stockValuation = useMemo(
+    () => computeStockValuation(merchantProducts),
+    [merchantProducts]
+  );
+  const canViewCost = user?.role !== 'Staff' || can('reports.view');
 
   const categories = useMemo(() => {
     const set = new Set<string>();
@@ -203,6 +209,62 @@ export function InventoryListPage() {
           </Button>
         }
       />
+
+      {merchantProducts.length > 0 && (
+        <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <div className="rounded-[12px] border border-[var(--border)] bg-[var(--surface)] px-4 py-3">
+            <p className="text-[12px] font-medium text-[var(--text-secondary)]">
+              Est. selling value of stock
+            </p>
+            <p className="mt-1 text-[20px] leading-[26px] font-semibold tabular-nums text-[var(--accent)]">
+              {formatMaybeMaskedKobo(
+                stockValuation.retailValueKobo,
+                activeMerchant.currency,
+                balancesHidden,
+                { incompleteLabel: 'Price not set' }
+              )}
+            </p>
+            <p className="mt-0.5 text-[11px] text-[var(--text-tertiary)]">
+              Deducts automatically when sales are recorded
+            </p>
+          </div>
+
+          {canViewCost && (
+            <div className="rounded-[12px] border border-[var(--border)] bg-[var(--surface)] px-4 py-3">
+              <p className="text-[12px] font-medium text-[var(--text-secondary)]">
+                Est. cost value (capital tied up)
+              </p>
+              <p className="mt-1 text-[20px] leading-[26px] font-semibold tabular-nums text-[var(--text-primary)]">
+                {formatMaybeMaskedKobo(
+                  stockValuation.costValueKobo,
+                  activeMerchant.currency,
+                  balancesHidden,
+                  { incompleteLabel: 'Cost not set' }
+                )}
+              </p>
+              <p className="mt-0.5 text-[11px] text-[var(--text-tertiary)]">
+                {stockValuation.missingCostCount > 0
+                  ? `${stockValuation.missingCostCount} item(s) missing cost excluded`
+                  : 'Based on purchase cost × qty on hand'}
+              </p>
+            </div>
+          )}
+
+          <div className="rounded-[12px] border border-[var(--border)] bg-[var(--surface)] px-4 py-3">
+            <p className="text-[12px] font-medium text-[var(--text-secondary)]">
+              Counted units on hand
+            </p>
+            <p className="mt-1 text-[20px] leading-[26px] font-semibold tabular-nums text-[var(--text-primary)]">
+              {stockValuation.totalUnitsOnHand.toLocaleString('en-NG')}
+            </p>
+            <p className="mt-0.5 text-[11px] text-[var(--text-tertiary)]">
+              {stockValuation.unknownQuantityCount > 0
+                ? `${stockValuation.countedProductCount} counted · ${stockValuation.unknownQuantityCount} uncounted (Unknown)`
+                : `Across ${stockValuation.countedProductCount} counted product(s)`}
+            </p>
+          </div>
+        </div>
+      )}
 
       {/* Toolbar */}
       <div className="mb-4 grid grid-cols-1 gap-3 rounded-[10px] border border-[var(--border)] bg-[var(--surface)] p-4 md:grid-cols-12">

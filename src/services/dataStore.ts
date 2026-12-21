@@ -40,6 +40,33 @@ import type {
 } from '../types';
 
 const RANGE_STORAGE_KEY = 'sticksmart_calculator_range_v1';
+const HIDE_BALANCES_STORAGE_KEY = 'sticksmart_hide_balances_v1';
+
+function loadBalancesHiddenPreference(): boolean {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      return window.localStorage.getItem(HIDE_BALANCES_STORAGE_KEY) === 'true';
+    }
+  } catch {
+    // Ignore storage access errors
+  }
+  return false;
+}
+
+export function setBalancesHidden(hidden: boolean): void {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      window.localStorage.setItem(HIDE_BALANCES_STORAGE_KEY, hidden ? 'true' : 'false');
+    }
+  } catch {
+    // Ignore storage access errors
+  }
+  setStoreState((prev) => (prev.balancesHidden === hidden ? prev : { ...prev, balancesHidden: hidden }));
+}
+
+export function toggleBalancesHidden(): void {
+  setBalancesHidden(!getStoreState().balancesHidden);
+}
 
 function loadSessionCalculatorRange(): CalculatorDateRange {
   try {
@@ -111,6 +138,7 @@ export interface AppStateSnapshot {
   isPlatformAdmin: boolean;
   serverTimeOffsetMs: number;
   calculatorRange: CalculatorDateRange;
+  balancesHidden: boolean;
   processedIdempotencyKeys: string[];
   connectionStatus: SyncConnectionStatus;
   simulateSyncFailure: boolean;
@@ -194,6 +222,7 @@ export function createCleanInitialState(authReady = false): AppStateSnapshot {
     isPlatformAdmin: false,
     serverTimeOffsetMs: 0,
     calculatorRange: loadSessionCalculatorRange(),
+    balancesHidden: loadBalancesHiddenPreference(),
     processedIdempotencyKeys: [],
     connectionStatus: typeof navigator !== 'undefined' && !navigator.onLine ? 'Offline' : 'Online',
     simulateSyncFailure: false,
