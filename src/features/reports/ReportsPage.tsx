@@ -2,24 +2,46 @@ import React, { useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   AlertCircle,
+  ArrowDownRight,
+  ArrowUpRight,
   Camera,
+  ChevronDown,
+  ChevronUp,
   Download,
   ExternalLink,
   Info,
   Printer,
+  Wallet,
 } from 'lucide-react';
-import { PageHeader } from '../../components/PageHeader';
-import { Card } from '../../components/Card';
+import {
+  CHART_PALETTE,
+  DualSeriesBarChart,
+  HorizontalBarList,
+  InteractiveDonutChart,
+  MoneyFlowBarChart,
+  type ComparisonBarItem,
+  type DonutSlice,
+} from '../../components/AnalyticsCharts';
 import { Badge } from '../../components/Badge';
 import { Button } from '../../components/Button';
+import { Card } from '../../components/Card';
 import { DateRangeSelector } from '../../components/DateRangeSelector';
+import { PageHeader } from '../../components/PageHeader';
 import { RecordListModal } from '../../components/RecordListModal';
 import {
   StockConfidenceIndicator,
   StockQuantityIndicator,
 } from '../../components/StatusIndicator';
-import { useAppStore } from '../../hooks/useAppStore';
 import { useToast } from '../../app/ToastContext';
+import { useAppStore } from '../../hooks/useAppStore';
+import type { AppLanguage } from '../../i18n/language';
+import {
+  buildInventoryDetailRoute,
+  buildInventoryEditRoute,
+  buildPurchaseDetailRoute,
+  buildSupplierDetailRoute,
+  ROUTES,
+} from '../../routes/routes';
 import { setCalculatorDateRange } from '../../services/calculatorService';
 import {
   buildReportBundle,
@@ -30,15 +52,6 @@ import {
   type ReportId,
   type SalesGrouping,
 } from '../../services/reportsService';
-import {
-  buildInventoryDetailRoute,
-  buildInventoryEditRoute,
-  buildPurchaseDetailRoute,
-  buildSupplierDetailRoute,
-  ROUTES,
-} from '../../routes/routes';
-import { formatDate, formatDateTime, formatRelativeDate } from '../../utils/formatters';
-import { formatKobo, nairaToKobo } from '../../utils/money';
 import type {
   CalculatorDateRange,
   CalculatorMetricKey,
@@ -48,6 +61,9 @@ import type {
   PaymentMethod,
   StockLossReason,
 } from '../../types';
+import { formatDate, formatDateTime, formatRelativeDate } from '../../utils/formatters';
+import { formatKobo, nairaToKobo } from '../../utils/money';
+import { computeLiveShopBalance } from '../../utils/stockValuation';
 
 const EXPENSE_CATEGORIES: (ExpenseCategory | 'All')[] = [
   'All',
@@ -79,14 +95,115 @@ const DISCREPANCY_STATUSES: (DiscrepancyResolution | 'All')[] = [
   'Written off with note',
 ];
 
+const TAB_LABELS: Record<ReportId, Record<AppLanguage, string>> = {
+  profit_loss: { en: 'Money Flow', simple_ng: 'Profit & Loss', pidgin: 'Money Flow' },
+  sales: { en: 'Sales', simple_ng: 'Sales', pidgin: 'Sales' },
+  goods_sold: { en: 'Goods Sold', simple_ng: 'Items Sold', pidgin: 'Goods Sold' },
+  goods_bought: { en: 'Goods Bought', simple_ng: 'Stock Bought', pidgin: 'Goods Bought' },
+  expenses: { en: 'Expenses', simple_ng: 'Money Spent', pidgin: 'Money Wey Go' },
+  cash_vs_transfer: { en: 'Cash & Transfer', simple_ng: 'How Dem Pay', pidgin: 'Cash & Transfer' },
+  customer_credit: { en: 'Credit', simple_ng: 'People Owing', pidgin: 'Debtors' },
+  stock_discrepancy: { en: 'Counts', simple_ng: 'Count Diff', pidgin: 'Count Diff' },
+  supplier_delivery: { en: 'Suppliers', simple_ng: 'Supplier Check', pidgin: 'Suppliers' },
+  stock_and_losses: { en: 'Stock & Losses', simple_ng: 'Stock & Loss', pidgin: 'Stock & Loss' },
+};
+
+function getAnalysisCopy(language: AppLanguage) {
+  if (language === 'pidgin') {
+    return {
+      pageTitle: 'Business Analysis',
+      pageSubtitle: 'See your money clearly with charts, where e enter, and where e go.',
+      flowTitle: 'Money in vs money out',
+      flowSubtitle: 'Every plus and minus wey shape your profit or loss.',
+      pieTitle: 'Where every ₦100 go',
+      pieSubtitle: 'Quick picture of how your sales share out.',
+      whereMoneyTitle: 'Where your money dey go',
+      whereMoneySubtitle: 'Clear breakdown of every expense and deduction.',
+      storyTitle: 'Plain explanation of your money',
+      additionLabel: 'Money added (Sales)',
+      deductionLabel: 'Money removed (Deductions)',
+      profitLabel: 'Profit wey remain',
+      lossLabel: 'Loss for this period',
+      incompleteLabel: 'Add cost to finish',
+      balanceLabel: 'Live shop balance',
+      ledgerTitle: 'Full breakdown numbers',
+      ledgerHint: 'Tap any line to see the exact receipts inside.',
+      expStoryEmpty: 'You never record any shop expense for this period yet.',
+      expStoryTip: 'Buying goods for shelf and damaged stock dey separate so your numbers no go scatter.',
+      showDetails: 'Show details',
+      hideDetails: 'Hide details',
+      noDataTitle: 'No sales or expenses yet for this period',
+      noDataBody: 'Once you record a sale or expense, the bar chart and pie chart go draw themselves automatically.',
+      recordSale: 'Record sale',
+      recordExpense: 'Record expense',
+    };
+  }
+  if (language === 'simple_ng') {
+    return {
+      pageTitle: 'Business Analysis',
+      pageSubtitle: 'Clear charts showing your money in, money out, profit, and where expenses go.',
+      flowTitle: 'Money in and money out',
+      flowSubtitle: 'See every addition and deduction that gives your profit or loss.',
+      pieTitle: 'How your money is shared',
+      pieSubtitle: 'Quick pie chart of where every naira goes.',
+      whereMoneyTitle: 'Where your money is going',
+      whereMoneySubtitle: 'Clear view of each expense and why it reduced your balance.',
+      storyTitle: 'Simple explanation of your money',
+      additionLabel: 'Added (Sales)',
+      deductionLabel: 'Taken out (Costs & expenses)',
+      profitLabel: 'Profit left',
+      lossLabel: 'Loss in this period',
+      incompleteLabel: 'Add product cost',
+      balanceLabel: 'Live shop balance',
+      ledgerTitle: 'Detailed numbers',
+      ledgerHint: 'Tap any line to open the exact records behind it.',
+      expStoryEmpty: 'No shop expenses recorded in this period yet.',
+      expStoryTip: 'Buying new stock and damaged goods are tracked separately so nothing is counted twice.',
+      showDetails: 'See details',
+      hideDetails: 'Hide details',
+      noDataTitle: 'Nothing to chart in this period yet',
+      noDataBody: 'Record your first sale or expense and your bar chart and pie chart will show up live.',
+      recordSale: 'Record sale',
+      recordExpense: 'Record expense',
+    };
+  }
+  return {
+    pageTitle: 'Analysis & Reports',
+    pageSubtitle: 'Visual breakdown of sales, expenses, deductions, profit, and where your money goes.',
+    flowTitle: 'Money flow: additions and deductions',
+    flowSubtitle: 'How your sales move step by step into gross profit and final result.',
+    pieTitle: 'Where your sales value goes',
+    pieSubtitle: 'Proportional split between goods cost, expenses, losses, and profit kept.',
+    whereMoneyTitle: 'Where your money is going',
+    whereMoneySubtitle: 'Expenses by category with clear explanations of every deduction.',
+    storyTitle: 'Plain explanation of this period',
+    additionLabel: 'Additions (Sales)',
+    deductionLabel: 'Deductions (Costs & expenses)',
+    profitLabel: 'Profit kept',
+    lossLabel: 'Operating loss',
+    incompleteLabel: 'Missing cost',
+    balanceLabel: 'Live shop balance',
+    ledgerTitle: 'Supporting figures ledger',
+    ledgerHint: 'Tap any figure to inspect the exact records behind it.',
+    expStoryEmpty: 'No operating expenses were recorded in this period.',
+    expStoryTip: 'Stock purchases and damaged stock are kept separate from operating expenses so your totals stay accurate.',
+    showDetails: 'Details',
+    hideDetails: 'Hide',
+    noDataTitle: 'No activity recorded in this period yet',
+    noDataBody: 'Record a sale or expense and these bar and pie charts will populate automatically.',
+    recordSale: 'Record sale',
+    recordExpense: 'Record expense',
+  };
+}
+
 export function ReportsPage() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const { showToast } = useToast();
   const store = useAppStore();
-  const { activeMerchant, calculatorRange } = store;
+  const { activeMerchant, calculatorRange, language } = store;
+  const copy = useMemo(() => getAnalysisCopy(language), [language]);
 
-  // Sync tab & unconfirmed preference with URL query params
   const urlTab = searchParams.get('tab') as ReportId | null;
   const activeTab: ReportId =
     urlTab && REPORT_CATALOGUE.some((r) => r.id === urlTab) ? urlTab : 'profit_loss';
@@ -113,6 +230,7 @@ export function ReportsPage() {
   const [discrepancyFilter, setDiscrepancyFilter] = useState<DiscrepancyResolution | 'All'>('All');
   const [lossReasonFilter, setLossReasonFilter] = useState<StockLossReason | 'All'>('All');
   const [modalMetric, setModalMetric] = useState<CalculatorMetricKey | null>(null);
+  const [showCompletenessDetail, setShowCompletenessDetail] = useState(false);
 
   const bundle = useMemo(
     () =>
@@ -123,6 +241,25 @@ export function ReportsPage() {
         snapshot: store,
       }),
     [activeMerchant.id, effectiveRange, includeUnconfirmed, store]
+  );
+
+  const liveBalance = useMemo(
+    () =>
+      computeLiveShopBalance({
+        products: store.products.filter((p) => p.merchantId === activeMerchant.id),
+        sales: store.sales.filter((s) => s.merchantId === activeMerchant.id),
+        customerPayments: store.customerPayments.filter((p) => p.merchantId === activeMerchant.id),
+        expenses: store.expenses.filter((e) => e.merchantId === activeMerchant.id),
+        refunds: store.refunds.filter((r) => r.merchantId === activeMerchant.id),
+      }),
+    [
+      store.products,
+      store.sales,
+      store.customerPayments,
+      store.expenses,
+      store.refunds,
+      activeMerchant.id,
+    ]
   );
 
   const { calculator } = bundle;
@@ -163,7 +300,7 @@ export function ReportsPage() {
     showToast({
       variant: 'success',
       title: 'CSV report exported',
-      description: `Downloaded ${activeMeta.label} (${csvData.rows.length} row(s), includes integer kobo & display ${c}).`,
+      description: `Downloaded ${activeMeta.label} (${csvData.rows.length} row(s), ${c}).`,
     });
   };
 
@@ -171,6 +308,18 @@ export function ReportsPage() {
     () => groupSalesForReport(bundle, salesGroupBy),
     [bundle, salesGroupBy]
   );
+
+  // All expenses in selected range grouped by category (used in both Profit & Loss and Expenses tab)
+  const rangeExpenseSubtotals = useMemo(() => {
+    const map = new Map<ExpenseCategory, { category: ExpenseCategory; count: number; kobo: number }>();
+    for (const e of bundle.expensesInRange) {
+      const prev = map.get(e.category) ?? { category: e.category, count: 0, kobo: 0 };
+      prev.count += 1;
+      prev.kobo += nairaToKobo(e.amount);
+      map.set(e.category, prev);
+    }
+    return Array.from(map.values()).sort((a, b) => b.kobo - a.kobo);
+  }, [bundle.expensesInRange]);
 
   const filteredExpenses = useMemo(
     () =>
@@ -193,6 +342,16 @@ export function ReportsPage() {
     return Array.from(map.values()).sort((a, b) => b.kobo - a.kobo);
   }, [filteredExpenses]);
 
+  const expenseByMethod = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const e of filteredExpenses) {
+      map.set(e.paymentMethod, (map.get(e.paymentMethod) ?? 0) + nairaToKobo(e.amount));
+    }
+    return Array.from(map.entries())
+      .map(([method, kobo]) => ({ method, kobo }))
+      .sort((a, b) => b.kobo - a.kobo);
+  }, [filteredExpenses]);
+
   const filteredDiscrepancies = useMemo(
     () =>
       bundle.discrepancies.filter(
@@ -213,6 +372,17 @@ export function ReportsPage() {
     [bundle.lossesInRange, lossReasonFilter]
   );
 
+  const lossByReason = useMemo(() => {
+    const map = new Map<StockLossReason, { reason: StockLossReason; count: number; kobo: number }>();
+    for (const l of bundle.lossesInRange) {
+      const prev = map.get(l.reason) ?? { reason: l.reason, count: 0, kobo: 0 };
+      prev.count += 1;
+      prev.kobo += l.totalCost != null ? nairaToKobo(l.totalCost) : 0;
+      map.set(l.reason, prev);
+    }
+    return Array.from(map.values()).sort((a, b) => b.kobo - a.kobo || b.count - a.count);
+  }, [bundle.lossesInRange]);
+
   const verifiedLowStock = useMemo(
     () =>
       bundle.products.filter(
@@ -228,6 +398,182 @@ export function ReportsPage() {
     [bundle.products]
   );
 
+  // Money flow bars for Profit & Loss hero chart
+  const moneyFlowItems = useMemo<ComparisonBarItem[]>(() => {
+    const items: ComparisonBarItem[] = [
+      {
+        id: 'salesRevenue',
+        label: language === 'pidgin' ? 'Sales In' : 'Sales In',
+        value: calculator.netSalesRevenueKobo,
+        color: '#147D73',
+        prefix: '+',
+        sublabel: 'Added',
+        detail: `${calculator.supportingIds.salesRevenue.length} confirmed sale(s) after discounts and refunds.`,
+      },
+    ];
+
+    const totalAdjustments = calculator.discountsKobo + calculator.refundsKobo;
+    if (totalAdjustments > 0) {
+      items.push({
+        id: 'adjustments',
+        label: 'Discounts / Refunds',
+        value: totalAdjustments,
+        color: '#B87419',
+        prefix: '−',
+        sublabel: 'Deducted',
+        detail: `Discounts ${formatKobo(calculator.discountsKobo, c)} and refunds ${formatKobo(calculator.refundsKobo, c)} taken out from gross sales.`,
+      });
+    }
+
+    items.push({
+      id: 'cogs',
+      label: language === 'simple_ng' ? 'Cost of Goods' : 'Goods Cost',
+      value: calculator.cogsKobo ?? calculator.knownCogsKobo,
+      color: '#17212F',
+      prefix: '−',
+      sublabel: calculator.cogsKobo === null ? 'Partial' : 'Deducted',
+      detail:
+        calculator.cogsKobo === null
+          ? `Only known cost counted so far (${calculator.missingCostLineCount} sold line missing purchase cost).`
+          : 'Original purchase cost of the exact items you sold.',
+    });
+
+    items.push({
+      id: 'recordedExpenses',
+      label: language === 'pidgin' ? 'Expenses' : 'Expenses',
+      value: calculator.recordedExpensesKobo,
+      color: '#C2413B',
+      prefix: '−',
+      sublabel: 'Deducted',
+      detail:
+        rangeExpenseSubtotals.length > 0
+          ? `Biggest spend: ${rangeExpenseSubtotals[0].category} (${formatKobo(rangeExpenseSubtotals[0].kobo, c)}).`
+          : 'Daily running costs like fuel, transport, rent, light, or packaging.',
+    });
+
+    if ((calculator.stockLossesKobo ?? 0) > 0) {
+      items.push({
+        id: 'stockLosses',
+        label: 'Stock Loss',
+        value: calculator.stockLossesKobo ?? 0,
+        color: '#5E6C80',
+        prefix: '−',
+        sublabel: activeMerchant.preferences.stockLossReducesOperatingResult
+          ? 'Deducted'
+          : 'Separate',
+        detail: activeMerchant.preferences.stockLossReducesOperatingResult
+          ? 'Damaged, expired, spoiled, or missing stock deducted from operating result.'
+          : 'Shown separately so you can see damaged or missing items without mixing with expenses.',
+      });
+    }
+
+    if (calculator.estimatedOperatingResultKobo !== null) {
+      const isNegative = calculator.estimatedOperatingResultKobo < 0;
+      items.push({
+        id: 'estimatedOperatingResult',
+        label: isNegative ? 'Loss' : 'Profit Kept',
+        value: calculator.estimatedOperatingResultKobo,
+        color: isNegative ? '#C2413B' : '#16845B',
+        prefix: isNegative ? '−' : '=',
+        sublabel: isNegative ? 'Shortfall' : 'Result',
+        detail: isNegative
+          ? 'Your costs and expenses were higher than your sales in this period.'
+          : 'Estimated amount left after subtracting goods cost and operating expenses.',
+      });
+    }
+
+    return items;
+  }, [calculator, rangeExpenseSubtotals, activeMerchant.preferences.stockLossReducesOperatingResult, c, language]);
+
+  // "Where every ₦100 goes" Donut Pie Chart slices
+  const salesSplitSlices = useMemo<DonutSlice[]>(() => {
+    const slices: DonutSlice[] = [];
+    const cogs = calculator.cogsKobo ?? calculator.knownCogsKobo;
+    if (cogs > 0) {
+      slices.push({
+        id: 'cogs',
+        label: 'Cost of goods sold',
+        value: cogs,
+        color: '#17212F',
+        note: calculator.cogsKobo === null ? 'Known cost only (some missing)' : 'Money that replaces your stock',
+      });
+    }
+    if (calculator.recordedExpensesKobo > 0) {
+      slices.push({
+        id: 'recordedExpenses',
+        label: 'Operating expenses',
+        value: calculator.recordedExpensesKobo,
+        color: '#C2413B',
+        note:
+          rangeExpenseSubtotals.length > 0
+            ? `Top: ${rangeExpenseSubtotals[0].category}`
+            : 'Fuel, rent, light, transport',
+      });
+    }
+    const losses = calculator.stockLossesKobo ?? 0;
+    if (losses > 0) {
+      slices.push({
+        id: 'stockLosses',
+        label: 'Stock losses',
+        value: losses,
+        color: '#5E6C80',
+        note: 'Damaged, expired, or missing',
+      });
+    }
+    if (calculator.estimatedOperatingResultKobo !== null && calculator.estimatedOperatingResultKobo > 0) {
+      slices.push({
+        id: 'estimatedOperatingResult',
+        label: language === 'pidgin' ? 'Profit wey stay' : 'Profit kept',
+        value: calculator.estimatedOperatingResultKobo,
+        color: '#16845B',
+        note: 'What stays with you after costs',
+      });
+    }
+    return slices;
+  }, [calculator, rangeExpenseSubtotals, language]);
+
+  const expensePieSlices = useMemo<DonutSlice[]>(
+    () =>
+      rangeExpenseSubtotals.map((sub, i) => ({
+        id: sub.category,
+        label: sub.category,
+        value: sub.kobo,
+        color: CHART_PALETTE[i % CHART_PALETTE.length],
+        note: `${sub.count} record(s)`,
+      })),
+    [rangeExpenseSubtotals]
+  );
+
+  const filteredExpensePieSlices = useMemo<DonutSlice[]>(
+    () =>
+      expenseSubtotals.map((sub, i) => ({
+        id: sub.category,
+        label: sub.category,
+        value: sub.kobo,
+        color: CHART_PALETTE[i % CHART_PALETTE.length],
+        note: `${sub.count} record(s)`,
+      })),
+    [expenseSubtotals]
+  );
+
+  const totalDeductionsKobo =
+    (calculator.cogsKobo ?? calculator.knownCogsKobo) +
+    calculator.recordedExpensesKobo +
+    (activeMerchant.preferences.stockLossReducesOperatingResult
+      ? calculator.stockLossesKobo ?? 0
+      : 0);
+
+  const topExpense = rangeExpenseSubtotals[0] ?? null;
+  const topExpensePct =
+    topExpense && calculator.recordedExpensesKobo > 0
+      ? Math.round((topExpense.kobo / calculator.recordedExpensesKobo) * 100)
+      : 0;
+
+  const hasAnyPeriodActivity =
+    calculator.netSalesRevenueKobo > 0 ||
+    calculator.recordedExpensesKobo > 0 ||
+    (calculator.stockLossesKobo ?? 0) > 0;
+
   const completenessBadgeVariant =
     calculator.completeness.level === 'Complete'
       ? 'success'
@@ -237,8 +583,35 @@ export function ReportsPage() {
 
   const generatedTimestamp = useMemo(() => formatDateTime(new Date().toISOString()), []);
 
+  const topSuppliersByReceived = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const p of bundle.purchasesConfirmedInRange) {
+      const name = p.supplierName || 'Unspecified supplier';
+      map.set(name, (map.get(name) ?? 0) + (p.totalCost != null ? nairaToKobo(p.totalCost) : 0));
+    }
+    return Array.from(map.entries())
+      .map(([name, kobo]) => ({ name, kobo }))
+      .sort((a, b) => b.kobo - a.kobo);
+  }, [bundle.purchasesConfirmedInRange]);
+
+  const paymentMethodSlices = useMemo<DonutSlice[]>(() => {
+    return [
+      { id: 'cash', label: 'Cash collected', value: calculator.cashCollectedKobo, color: '#147D73', note: 'In your hand / drawer' },
+      { id: 'transfer', label: 'Bank transfer', value: calculator.transferCollectedKobo, color: '#3267A8', note: 'Paid into bank account' },
+      { id: 'pos', label: 'POS / Other', value: calculator.cardOtherCollectedKobo, color: '#17212F', note: 'Card terminal & others' },
+    ].filter((s) => s.value > 0);
+  }, [calculator]);
+
+  const creditAgeingItems = useMemo<ComparisonBarItem[]>(() => {
+    return [
+      { id: '0–7 days', label: '0 to 7 days', value: bundle.creditBuckets['0–7 days'].totalKobo, color: '#147D73', sublabel: `${bundle.creditBuckets['0–7 days'].count} sale(s)` },
+      { id: '8–30 days', label: '8 to 30 days', value: bundle.creditBuckets['8–30 days'].totalKobo, color: '#B87419', sublabel: `${bundle.creditBuckets['8–30 days'].count} sale(s)` },
+      { id: '30+ days', label: 'Over 30 days', value: bundle.creditBuckets['30+ days'].totalKobo, color: '#C2413B', sublabel: `${bundle.creditBuckets['30+ days'].count} sale(s)` },
+    ];
+  }, [bundle.creditBuckets]);
+
   return (
-    <div>
+    <div className="space-y-5">
       {/* Print-only A4 Header */}
       <div className="hidden print:block mb-5 border-b border-[#17212F] pb-3">
         <div className="flex items-start justify-between">
@@ -251,7 +624,7 @@ export function ReportsPage() {
             </h1>
             <p className="text-[12px] text-[#344054]">
               Period: {calculator.range.labelInWords} ({activeMerchant.timezone})
-              {includeUnconfirmed ? ' • Includes unconfirmed/pending records' : ' • Confirmed records only'}
+              {includeUnconfirmed ? ' · Includes unconfirmed records' : ' · Confirmed records only'}
             </p>
           </div>
           <div className="text-right text-[11px] text-[#667085]">
@@ -264,10 +637,10 @@ export function ReportsPage() {
         </p>
       </div>
 
-      <div className="print-hide">
+      <div className="print-hide space-y-4">
         <PageHeader
-          title="Reports"
-          subtitle="10 operational and financial summaries powered by your Daily Business Calculator."
+          title={copy.pageTitle}
+          subtitle={copy.pageSubtitle}
           actions={
             <div className="flex flex-wrap items-center gap-2">
               <Button
@@ -290,40 +663,11 @@ export function ReportsPage() {
           }
         />
 
-        {/* Controls Bar: Date Range + Include Unconfirmed */}
-        <Card className="mb-5">
-          <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-            <DateRangeSelector
-              value={effectiveRange}
-              onChange={handleRangeChange}
-              timezone={activeMerchant.timezone}
-              weekStartsOn={activeMerchant.preferences.weekStartsOn ?? 'Monday'}
-            />
-
-            <label className="inline-flex items-start gap-2.5 rounded-[8px] border border-[var(--border)] bg-[var(--app-bg)] px-3.5 py-2.5 text-[12px] text-[var(--text-primary)] cursor-pointer">
-              <input
-                type="checkbox"
-                checked={includeUnconfirmed}
-                onChange={(e) =>
-                  updateParams({ unconfirmed: e.target.checked ? '1' : null })
-                }
-                className="mt-0.5 h-4 w-4 accent-[var(--accent)]"
-              />
-              <span>
-                <span className="font-semibold">Include unconfirmed / pending sync records</span>
-                <span className="block text-[11px] text-[var(--text-secondary)]">
-                  Unconfirmed drafts & pending sync items are excluded by default.
-                </span>
-              </span>
-            </label>
-          </div>
-        </Card>
-
-        {/* 10 Reports Catalogue Navigation */}
+        {/* Sleek single-line scrollable report rail (replaces the choked 10-box grid) */}
         <div
           role="tablist"
-          aria-label="Reports catalogue"
-          className="mb-5 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5"
+          aria-label="Analysis views"
+          className="flex gap-1 overflow-x-auto border-b border-[var(--border)] pb-px"
         >
           {REPORT_CATALOGUE.map((item) => {
             const active = item.id === activeTab;
@@ -334,198 +678,508 @@ export function ReportsPage() {
                 type="button"
                 aria-selected={active}
                 onClick={() => handleSelectTab(item.id)}
-                className={`flex flex-col items-start rounded-[8px] border px-3 py-2.5 text-left transition-colors cursor-pointer ${
+                className={`relative shrink-0 whitespace-nowrap px-3.5 py-2.5 text-[13px] transition-colors cursor-pointer ${
                   active
-                    ? 'border-[var(--accent)] bg-[var(--accent-pale)] text-[var(--accent)]'
-                    : 'border-[var(--border)] bg-[var(--surface)] text-[var(--text-primary)] hover:bg-[var(--surface-muted)]'
+                    ? 'font-semibold text-[var(--accent)]'
+                    : 'font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                 }`}
               >
-                <span className="text-[13px] font-semibold leading-[18px]">{item.label}</span>
-                <span
-                  className={`mt-0.5 text-[11px] leading-[15px] ${
-                    active ? 'text-[var(--accent)]/90' : 'text-[var(--text-secondary)]'
-                  }`}
-                >
-                  {item.shortDesc}
-                </span>
+                {TAB_LABELS[item.id][language]}
+                {active && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute inset-x-2 bottom-0 h-[2px] rounded-t-full bg-[var(--accent)]"
+                  />
+                )}
               </button>
             );
           })}
         </div>
-      </div>
 
-      {/* Data Completeness Statement (Mandatory on every report) */}
-      <div className="mb-5 flex flex-wrap items-start justify-between gap-3 rounded-[8px] border border-[var(--border)] bg-[var(--surface)] px-4 py-3 text-[13px]">
-        <div className="flex items-start gap-2.5">
-          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-[var(--info)]" aria-hidden="true" />
-          <div>
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="font-semibold text-[var(--text-primary)]">Data completeness:</span>
+        {/* Clean Toolbar: Date Range + subtle Drafts & Completeness controls */}
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+          <DateRangeSelector
+            value={effectiveRange}
+            onChange={handleRangeChange}
+            timezone={activeMerchant.timezone}
+            weekStartsOn={activeMerchant.preferences.weekStartsOn ?? 'Monday'}
+          />
+
+          <div className="flex flex-wrap items-center gap-4 text-[12px] text-[var(--text-secondary)]">
+            <label className="inline-flex cursor-pointer items-center gap-2 whitespace-nowrap">
+              <input
+                type="checkbox"
+                checked={includeUnconfirmed}
+                onChange={(e) =>
+                  updateParams({ unconfirmed: e.target.checked ? '1' : null })
+                }
+                className="h-3.5 w-3.5 accent-[var(--accent)]"
+              />
+              <span>Include drafts</span>
+            </label>
+
+            <button
+              type="button"
+              onClick={() => setShowCompletenessDetail((v) => !v)}
+              className="inline-flex items-center gap-1.5 whitespace-nowrap font-medium text-[var(--text-primary)] hover:text-[var(--accent)] cursor-pointer"
+            >
+              <AlertCircle className="h-3.5 w-3.5 text-[var(--info)]" aria-hidden="true" />
+              <span>Data: {calculator.completeness.level}</span>
+              {showCompletenessDetail ? (
+                <ChevronUp className="h-3.5 w-3.5 text-[var(--text-tertiary)]" />
+              ) : (
+                <ChevronDown className="h-3.5 w-3.5 text-[var(--text-tertiary)]" />
+              )}
+            </button>
+          </div>
+        </div>
+
+        {/* Expandable Completeness Note (quiet when collapsed) */}
+        {showCompletenessDetail && (
+          <div className="rounded-[10px] border border-[var(--border)] bg-[var(--surface)] px-4 py-3 text-[12px] text-[var(--text-secondary)]">
+            <div className="flex flex-wrap items-center gap-2 mb-1">
               <Badge variant={completenessBadgeVariant}>{calculator.completeness.level}</Badge>
-              {includeUnconfirmed && <Badge variant="warning">Unconfirmed records included</Badge>}
+              <span>
+                Period: <strong className="text-[var(--text-primary)]">{calculator.range.labelInWords}</strong>
+              </span>
+              {includeUnconfirmed && <Badge variant="warning">Drafts included</Badge>}
             </div>
             {calculator.completeness.reasons.length > 0 ? (
-              <ul className="mt-1 list-disc pl-4 text-[12px] text-[var(--text-secondary)]">
+              <ul className="list-disc space-y-0.5 pl-4">
                 {calculator.completeness.reasons.map((r) => (
                   <li key={r}>{r}</li>
                 ))}
               </ul>
             ) : (
-              <p className="mt-0.5 text-[12px] text-[var(--text-secondary)]">
-                All confirmed records in {calculator.range.labelInWords} have complete quantities and product costs.
-              </p>
+              <p>All confirmed records in this period have complete quantities and product costs.</p>
             )}
           </div>
-        </div>
-        <span className="text-[11px] text-[var(--text-tertiary)]">
-          Operational estimate from recorded data. Not an audited financial statement.
-        </span>
+        )}
       </div>
 
-      {/* 1. PROFIT & LOSS ESTIMATE */}
+      {/* 1. MONEY FLOW / PROFIT & LOSS (Chart-first studio view) */}
       {activeTab === 'profit_loss' && (
-        <div className="flex flex-col gap-5">
-          <Card>
-            <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h2 className="text-[16px] font-semibold text-[var(--text-primary)]">
-                  Profit and loss estimate
-                </h2>
-                <p className="text-[12px] text-[var(--text-secondary)]">
-                  Click any figure to inspect its exact supporting records. {calculator.range.labelInWords}.
-                </p>
+        <div className="space-y-5">
+          {/* Quiet 4-number focal strip */}
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            <button
+              type="button"
+              onClick={() => setModalMetric('salesRevenue')}
+              className="rounded-[12px] border border-[var(--border)] bg-[var(--surface)] p-4 text-left transition-colors hover:border-[var(--border-strong)] cursor-pointer"
+            >
+              <div className="flex items-center justify-between text-[12px] text-[var(--text-secondary)]">
+                <span>{copy.additionLabel}</span>
+                <ArrowUpRight className="h-3.5 w-3.5 text-[var(--accent)]" aria-hidden="true" />
               </div>
-              <Badge variant={completenessBadgeVariant}>{calculator.completeness.level}</Badge>
+              <p className="mt-1.5 text-[22px] leading-[28px] font-semibold tracking-[-0.02em] tabular-nums text-[var(--text-primary)]">
+                {formatKobo(calculator.netSalesRevenueKobo, c)}
+              </p>
+              <p className="mt-1 text-[11px] text-[var(--text-tertiary)] tabular-nums">
+                {calculator.supportingIds.salesRevenue.length} sale(s) · Collected {formatKobo(calculator.moneyCollectedKobo, c)}
+              </p>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setModalMetric('recordedExpenses')}
+              className="rounded-[12px] border border-[var(--border)] bg-[var(--surface)] p-4 text-left transition-colors hover:border-[var(--border-strong)] cursor-pointer"
+            >
+              <div className="flex items-center justify-between text-[12px] text-[var(--text-secondary)]">
+                <span>{copy.deductionLabel}</span>
+                <ArrowDownRight className="h-3.5 w-3.5 text-[var(--danger)]" aria-hidden="true" />
+              </div>
+              <p className="mt-1.5 text-[22px] leading-[28px] font-semibold tracking-[-0.02em] tabular-nums text-[var(--danger)]">
+                −{formatKobo(totalDeductionsKobo, c)}
+              </p>
+              <p className="mt-1 text-[11px] text-[var(--text-tertiary)] tabular-nums">
+                Expenses {formatKobo(calculator.recordedExpensesKobo, c)}
+              </p>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setModalMetric('estimatedOperatingResult')}
+              className="rounded-[12px] border border-[var(--border)] bg-[var(--surface)] p-4 text-left transition-colors hover:border-[var(--border-strong)] cursor-pointer"
+            >
+              <div className="flex items-center justify-between text-[12px] text-[var(--text-secondary)]">
+                <span>
+                  {calculator.estimatedOperatingResultKobo !== null && calculator.estimatedOperatingResultKobo < 0
+                    ? copy.lossLabel
+                    : copy.profitLabel}
+                </span>
+              </div>
+              <p
+                className={`mt-1.5 text-[22px] leading-[28px] font-semibold tracking-[-0.02em] tabular-nums ${
+                  calculator.estimatedOperatingResultKobo === null
+                    ? 'text-[var(--warning)]'
+                    : calculator.estimatedOperatingResultKobo < 0
+                    ? 'text-[var(--danger)]'
+                    : 'text-[var(--success)]'
+                }`}
+              >
+                {formatKobo(calculator.estimatedOperatingResultKobo, c, {
+                  incompleteLabel: copy.incompleteLabel,
+                })}
+              </p>
+              <p className="mt-1 text-[11px] text-[var(--text-tertiary)]">
+                {calculator.range.labelInWords}
+              </p>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => navigate(ROUTES.EXPENSES)}
+              className="rounded-[12px] border border-[var(--border)] bg-[var(--surface)] p-4 text-left transition-colors hover:border-[var(--border-strong)] cursor-pointer"
+            >
+              <div className="flex items-center justify-between text-[12px] text-[var(--text-secondary)]">
+                <span>{copy.balanceLabel}</span>
+                <Wallet className="h-3.5 w-3.5 text-[var(--accent)]" aria-hidden="true" />
+              </div>
+              <p
+                className={`mt-1.5 text-[22px] leading-[28px] font-semibold tracking-[-0.02em] tabular-nums ${
+                  liveBalance.netBalanceKobo !== null && liveBalance.netBalanceKobo < 0
+                    ? 'text-[var(--danger)]'
+                    : 'text-[var(--text-primary)]'
+                }`}
+              >
+                {formatKobo(liveBalance.netBalanceKobo, c, { incompleteLabel: 'Add stock price' })}
+              </p>
+              <p className="mt-1 text-[11px] text-[var(--text-tertiary)] tabular-nums">
+                Cash in hand {formatKobo(liveBalance.cashAtHandKobo, c)}
+              </p>
+            </button>
+          </div>
+
+          {!hasAnyPeriodActivity ? (
+            <Card className="py-10 text-center">
+              <h2
+                style={{ fontFamily: "'Outfit', 'Inter', sans-serif" }}
+                className="text-[19px] font-semibold text-[var(--text-primary)]"
+              >
+                {copy.noDataTitle}
+              </h2>
+              <p className="mx-auto mt-1.5 max-w-[440px] text-[13px] text-[var(--text-secondary)]">
+                {copy.noDataBody}
+              </p>
+              <div className="mt-5 flex flex-wrap justify-center gap-2.5">
+                <Button variant="primary" size="sm" onClick={() => navigate(ROUTES.SALES_NEW)}>
+                  {copy.recordSale}
+                </Button>
+                <Button variant="secondary" size="sm" onClick={() => navigate(ROUTES.EXPENSES)}>
+                  {copy.recordExpense}
+                </Button>
+              </div>
+            </Card>
+          ) : (
+            <>
+              {/* Hero 2-Chart Stage: Bar Flow Chart + Donut Pie Chart */}
+              <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
+                <Card className="xl:col-span-7">
+                  <div className="mb-4">
+                    <h2
+                      style={{ fontFamily: "'Outfit', 'Inter', sans-serif" }}
+                      className="text-[17px] leading-[23px] font-semibold text-[var(--text-primary)]"
+                    >
+                      {copy.flowTitle}
+                    </h2>
+                    <p className="mt-0.5 text-[12px] text-[var(--text-secondary)]">
+                      {copy.flowSubtitle}
+                    </p>
+                  </div>
+                  <MoneyFlowBarChart
+                    items={moneyFlowItems}
+                    currency={c}
+                    onBarClick={(id) =>
+                      setModalMetric((id === 'adjustments' ? 'salesRevenue' : id) as CalculatorMetricKey)
+                    }
+                  />
+                </Card>
+
+                <Card className="xl:col-span-5">
+                  <div className="mb-4">
+                    <h2
+                      style={{ fontFamily: "'Outfit', 'Inter', sans-serif" }}
+                      className="text-[17px] leading-[23px] font-semibold text-[var(--text-primary)]"
+                    >
+                      {copy.pieTitle}
+                    </h2>
+                    <p className="mt-0.5 text-[12px] text-[var(--text-secondary)]">
+                      {copy.pieSubtitle}
+                    </p>
+                  </div>
+                  <InteractiveDonutChart
+                    slices={salesSplitSlices}
+                    currency={c}
+                    centerLabel="Total split"
+                    emptyText="Add sales or expenses in this period to see the pie breakdown."
+                    onSliceClick={(id) => setModalMetric(id as CalculatorMetricKey)}
+                    size={184}
+                  />
+                </Card>
+              </div>
+
+              {/* Where Your Money Is Going: Expense Pie + Ranking Bars + Clear Written Story */}
+              <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
+                <Card className="xl:col-span-7">
+                  <div className="mb-4 flex flex-wrap items-start justify-between gap-2">
+                    <div>
+                      <h2
+                        style={{ fontFamily: "'Outfit', 'Inter', sans-serif" }}
+                        className="text-[17px] leading-[23px] font-semibold text-[var(--text-primary)]"
+                      >
+                        {copy.whereMoneyTitle}
+                      </h2>
+                      <p className="mt-0.5 text-[12px] text-[var(--text-secondary)]">
+                        {copy.whereMoneySubtitle}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleSelectTab('expenses')}
+                      className="text-[12px] font-medium text-[var(--accent)] hover:underline cursor-pointer"
+                    >
+                      All expenses →
+                    </button>
+                  </div>
+
+                  {rangeExpenseSubtotals.length === 0 ? (
+                    <div className="rounded-[10px] border border-dashed border-[var(--border)] bg-[var(--app-bg)] px-5 py-7 text-center">
+                      <p className="text-[13px] font-medium text-[var(--text-primary)]">
+                        {copy.expStoryEmpty}
+                      </p>
+                      <p className="mt-1 text-[12px] text-[var(--text-secondary)]">
+                        {copy.expStoryTip}
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-1 gap-6 md:grid-cols-2 md:items-center">
+                      <InteractiveDonutChart
+                        slices={expensePieSlices}
+                        currency={c}
+                        centerLabel="Expenses"
+                        onSliceClick={(cat) => {
+                          setExpenseCategory(cat as ExpenseCategory);
+                          handleSelectTab('expenses');
+                        }}
+                        size={172}
+                      />
+                      <HorizontalBarList
+                        items={rangeExpenseSubtotals.map((sub, i) => ({
+                          id: sub.category,
+                          label: sub.category,
+                          value: sub.kobo,
+                          color: CHART_PALETTE[i % CHART_PALETTE.length],
+                          sublabel: `${sub.count} entry`,
+                        }))}
+                        currency={c}
+                        onItemClick={(cat) => {
+                          setExpenseCategory(cat as ExpenseCategory);
+                          handleSelectTab('expenses');
+                        }}
+                      />
+                    </div>
+                  )}
+                </Card>
+
+                {/* Plain-language Money Story Panel */}
+                <Card className="xl:col-span-5">
+                  <h2
+                    style={{ fontFamily: "'Outfit', 'Inter', sans-serif" }}
+                    className="text-[17px] leading-[23px] font-semibold text-[var(--text-primary)]"
+                  >
+                    {copy.storyTitle}
+                  </h2>
+                  <p className="mt-0.5 text-[12px] text-[var(--text-secondary)]">
+                    {calculator.range.labelInWords}
+                  </p>
+
+                  <div className="mt-4 space-y-3.5 text-[13px] leading-[20px] text-[var(--text-primary)]">
+                    <div className="border-b border-[var(--border-subtle)] pb-3">
+                      <p className="text-[12px] font-semibold text-[var(--accent)]">
+                        Money added
+                      </p>
+                      <p className="mt-1 text-[var(--text-secondary)]">
+                        You recorded <strong className="text-[var(--text-primary)] tabular-nums">{formatKobo(calculator.netSalesRevenueKobo, c)}</strong> in sales.{' '}
+                        <strong className="text-[var(--text-primary)] tabular-nums">{formatKobo(calculator.moneyCollectedKobo, c)}</strong> has actually been paid in cash, transfer, or POS
+                        {calculator.outstandingCreditKobo > 0
+                          ? `, while ${formatKobo(calculator.outstandingCreditKobo, c)} is still waiting on customer credit.`
+                          : '.'}
+                      </p>
+                    </div>
+
+                    <div className="border-b border-[var(--border-subtle)] pb-3">
+                      <p className="text-[12px] font-semibold text-[var(--danger)]">
+                        Deductions &amp; where money went
+                      </p>
+                      <p className="mt-1 text-[var(--text-secondary)]">
+                        {calculator.cogsKobo !== null ? (
+                          <>
+                            <strong className="text-[var(--text-primary)] tabular-nums">{formatKobo(calculator.cogsKobo, c)}</strong> goes back into replacing the goods you sold.{' '}
+                          </>
+                        ) : (
+                          <>Some sold items do not have a purchase cost saved yet, so goods cost is partial. </>
+                        )}
+                        {topExpense ? (
+                          <>
+                            Daily expenses took <strong className="text-[var(--text-primary)] tabular-nums">{formatKobo(calculator.recordedExpensesKobo, c)}</strong>. The biggest drain is{' '}
+                            <strong className="text-[var(--text-primary)]">{topExpense.category}</strong> ({formatKobo(topExpense.kobo, c)}, {topExpensePct}% of expenses).
+                          </>
+                        ) : (
+                          <>No daily running expenses were deducted in this period.</>
+                        )}
+                      </p>
+                    </div>
+
+                    <div className="border-b border-[var(--border-subtle)] pb-3">
+                      <p className="text-[12px] font-semibold text-[var(--text-primary)]">
+                        Profit, loss &amp; balance left
+                      </p>
+                      <p className="mt-1 text-[var(--text-secondary)]">
+                        {calculator.estimatedOperatingResultKobo === null ? (
+                          <>Add missing product costs to see your exact profit or loss.</>
+                        ) : calculator.estimatedOperatingResultKobo < 0 ? (
+                          <>
+                            You are down by <strong className="text-[var(--danger)] tabular-nums">{formatKobo(Math.abs(calculator.estimatedOperatingResultKobo), c)}</strong> for this period because your costs and expenses were higher than sales.
+                          </>
+                        ) : (
+                          <>
+                            After removing goods cost and expenses, your estimated profit is{' '}
+                            <strong className="text-[var(--success)] tabular-nums">{formatKobo(calculator.estimatedOperatingResultKobo, c)}</strong>.
+                          </>
+                        )}{' '}
+                        Right now your goods on hand ({formatKobo(liveBalance.stockValuation.primaryValueKobo, c, { incompleteLabel: 'not set' })}) minus all recorded expenses ({formatKobo(liveBalance.totalExpensesKobo, c)}) leaves a live balance of{' '}
+                        <strong className="text-[var(--text-primary)] tabular-nums">
+                          {formatKobo(liveBalance.netBalanceKobo, c, { incompleteLabel: 'not set' })}
+                        </strong>.
+                      </p>
+                    </div>
+
+                    <p className="text-[12px] text-[var(--text-tertiary)]">
+                      {copy.expStoryTip}
+                    </p>
+                  </div>
+                </Card>
+              </div>
+            </>
+          )}
+
+          {calculator.lossExplanation && (
+            <div className="rounded-[10px] border border-[var(--warning)]/40 bg-[var(--warning-bg)] px-4 py-3 text-[13px] text-[var(--text-primary)]">
+              {calculator.lossExplanation}
+            </div>
+          )}
+
+          {/* Clean compact ledger summary */}
+          <Card>
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-[15px] font-semibold text-[var(--text-primary)]">
+                  {copy.ledgerTitle}
+                </h2>
+                <p className="text-[12px] text-[var(--text-secondary)]">{copy.ledgerHint}</p>
+              </div>
             </div>
 
-            <div className="divide-y divide-[var(--border-subtle)] text-[14px]">
-              <div className="flex items-center justify-between py-3">
-                <div>
-                  <p className="font-medium text-[var(--text-primary)]">Gross confirmed sales & turnover</p>
-                  <p className="text-[12px] text-[var(--text-secondary)]">
-                    Discounts (−{formatKobo(calculator.discountsKobo, c)}) &amp; Refunds (−
-                    {formatKobo(calculator.refundsKobo, c)})
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setModalMetric('salesRevenue')}
-                  className="font-semibold tabular-nums text-[var(--accent)] hover:underline cursor-pointer"
-                >
+            <div className="divide-y divide-[var(--border-subtle)] text-[13px]">
+              <button
+                type="button"
+                onClick={() => setModalMetric('salesRevenue')}
+                className="flex w-full items-center justify-between py-3 text-left hover:bg-[var(--app-bg)] px-2 rounded-[6px] cursor-pointer"
+              >
+                <span>
+                  <span className="font-medium text-[var(--text-primary)]">Net sales revenue</span>
+                  <span className="ml-2 text-[12px] text-[var(--text-tertiary)]">
+                    Discounts −{formatKobo(calculator.discountsKobo, c)} · Refunds −{formatKobo(calculator.refundsKobo, c)}
+                  </span>
+                </span>
+                <span className="font-semibold tabular-nums text-[var(--accent)]">
                   {formatKobo(calculator.netSalesRevenueKobo, c)}
-                </button>
-              </div>
+                </span>
+              </button>
 
-              <div className="flex items-center justify-between py-3">
-                <div>
-                  <p className="font-medium text-[var(--text-primary)]">Net sales revenue</p>
-                  <p className="text-[12px] text-[var(--text-secondary)]">
-                    {calculator.supportingIds.salesRevenue.length} included record(s)
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setModalMetric('salesRevenue')}
-                  className="text-[16px] font-semibold tabular-nums text-[var(--text-primary)] hover:text-[var(--accent)] cursor-pointer"
-                >
-                  {formatKobo(calculator.netSalesRevenueKobo, c)}
-                </button>
-              </div>
-
-              <div className="flex items-center justify-between py-3">
-                <div>
-                  <p className="font-medium text-[var(--text-primary)]">Cost of goods sold (COGS)</p>
-                  <p className="text-[12px] text-[var(--text-secondary)]">
+              <button
+                type="button"
+                onClick={() => setModalMetric('cogs')}
+                className="flex w-full items-center justify-between py-3 text-left hover:bg-[var(--app-bg)] px-2 rounded-[6px] cursor-pointer"
+              >
+                <span>
+                  <span className="font-medium text-[var(--text-primary)]">Cost of goods sold</span>
+                  <span className="ml-2 text-[12px] text-[var(--text-tertiary)]">
                     {calculator.cogsKobo === null
-                      ? `Incomplete, ${calculator.missingCostLineCount} sold line(s) missing cost`
-                      : 'Based on unit cost snapshot at time of sale'}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setModalMetric('cogs')}
-                  className="font-semibold tabular-nums text-[var(--text-primary)] hover:text-[var(--accent)] cursor-pointer"
-                >
+                      ? `${calculator.missingCostLineCount} line(s) missing cost`
+                      : 'Purchase cost of items sold'}
+                  </span>
+                </span>
+                <span className="font-semibold tabular-nums text-[var(--text-primary)]">
                   {formatKobo(calculator.cogsKobo, c, { incompleteLabel: 'Incomplete' })}
-                </button>
-              </div>
+                </span>
+              </button>
 
-              <div className="flex items-center justify-between bg-[var(--app-bg)] px-3 py-3.5">
-                <div>
-                  <p className="font-semibold text-[var(--text-primary)]">Gross profit</p>
-                  <p className="text-[12px] text-[var(--text-secondary)]">
-                    Net sales revenue minus Cost of goods sold
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setModalMetric('grossProfit')}
-                  className="text-[17px] font-bold tabular-nums text-[var(--text-primary)] hover:text-[var(--accent)] cursor-pointer"
-                >
+              <button
+                type="button"
+                onClick={() => setModalMetric('grossProfit')}
+                className="flex w-full items-center justify-between py-3 text-left hover:bg-[var(--app-bg)] px-2 rounded-[6px] cursor-pointer"
+              >
+                <span className="font-semibold text-[var(--text-primary)]">Gross profit</span>
+                <span className="font-bold tabular-nums text-[var(--text-primary)]">
                   {formatKobo(calculator.grossProfitKobo, c, { incompleteLabel: 'Incomplete' })}
-                </button>
-              </div>
+                </span>
+              </button>
 
-              <div className="flex items-center justify-between py-3">
-                <div>
-                  <p className="font-medium text-[var(--text-primary)]">Recorded operating expenses</p>
-                  <p className="text-[12px] text-[var(--text-secondary)]">
+              <button
+                type="button"
+                onClick={() => setModalMetric('recordedExpenses')}
+                className="flex w-full items-center justify-between py-3 text-left hover:bg-[var(--app-bg)] px-2 rounded-[6px] cursor-pointer"
+              >
+                <span>
+                  <span className="font-medium text-[var(--text-primary)]">Operating expenses</span>
+                  <span className="ml-2 text-[12px] text-[var(--text-tertiary)]">
                     Excludes stock purchases and stock losses
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setModalMetric('recordedExpenses')}
-                  className="font-semibold tabular-nums text-[var(--text-primary)] hover:text-[var(--accent)] cursor-pointer"
-                >
+                  </span>
+                </span>
+                <span className="font-semibold tabular-nums text-[var(--danger)]">
                   −{formatKobo(calculator.recordedExpensesKobo, c)}
-                </button>
-              </div>
+                </span>
+              </button>
 
-              <div className="flex items-center justify-between bg-[var(--accent-pale)]/50 px-3 py-4">
-                <div>
-                  <p className="text-[15px] font-bold text-[var(--text-primary)]">
-                    Estimated operating result
-                  </p>
-                  <p className="text-[12px] text-[var(--text-secondary)]">
+              <button
+                type="button"
+                onClick={() => setModalMetric('stockLosses')}
+                className="flex w-full items-center justify-between py-3 text-left hover:bg-[var(--app-bg)] px-2 rounded-[6px] cursor-pointer"
+              >
+                <span>
+                  <span className="font-medium text-[var(--text-primary)]">Stock losses</span>
+                  <span className="ml-2 text-[12px] text-[var(--text-tertiary)]">
+                    {calculator.stockLossCount} record(s) ·{' '}
                     {activeMerchant.preferences.stockLossReducesOperatingResult
-                      ? 'Includes deduction for confirmed stock losses'
-                      : 'Stock losses tracked separately below (per settings)'}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setModalMetric('estimatedOperatingResult')}
-                  className="text-[19px] font-bold tabular-nums text-[var(--accent)] hover:underline cursor-pointer"
+                      ? 'Deducted from result'
+                      : 'Tracked separately'}
+                  </span>
+                </span>
+                <span className="font-semibold tabular-nums text-[var(--text-secondary)]">
+                  {formatKobo(calculator.stockLossesKobo, c, { incompleteLabel: 'Incomplete' })}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setModalMetric('estimatedOperatingResult')}
+                className="flex w-full items-center justify-between bg-[var(--accent-pale)]/55 px-3 py-3.5 rounded-[8px] text-left cursor-pointer"
+              >
+                <span className="text-[14px] font-bold text-[var(--text-primary)]">
+                  Estimated operating result
+                </span>
+                <span
+                  className={`text-[17px] font-bold tabular-nums ${
+                    calculator.estimatedOperatingResultKobo !== null && calculator.estimatedOperatingResultKobo < 0
+                      ? 'text-[var(--danger)]'
+                      : 'text-[var(--accent)]'
+                  }`}
                 >
                   {formatKobo(calculator.estimatedOperatingResultKobo, c, {
                     incompleteLabel: 'Incomplete',
                   })}
-                </button>
-              </div>
-            </div>
-
-            {calculator.lossExplanation && (
-              <div className="mt-4 rounded-[8px] border border-[var(--warning)]/40 bg-[var(--warning-bg)] px-4 py-3 text-[13px] text-[var(--text-primary)]">
-                {calculator.lossExplanation}
-              </div>
-            )}
-
-            <div className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-[8px] border border-[var(--border)] bg-[var(--app-bg)] px-4 py-3 text-[13px]">
-              <div>
-                <span className="font-semibold text-[var(--text-primary)]">
-                  Stock losses (shown separately):{' '}
                 </span>
-                <span className="text-[var(--text-secondary)]">
-                  {calculator.stockLossCount} record(s), damaged, expired, spoiled, missing, or internal use
-                </span>
-              </div>
-              <button
-                type="button"
-                onClick={() => setModalMetric('stockLosses')}
-                className="font-semibold tabular-nums text-[var(--accent)] hover:underline cursor-pointer"
-              >
-                {formatKobo(calculator.stockLossesKobo, c, { incompleteLabel: 'Incomplete' })}
               </button>
             </div>
           </Card>
@@ -538,7 +1192,7 @@ export function ReportsPage() {
                     Products missing purchase cost
                   </h3>
                   <p className="text-[12px] text-[var(--text-secondary)]">
-                    Adding purchase cost to these items completes Gross Profit and Operating Result.
+                    Add purchase cost to complete your profit and loss chart.
                   </p>
                 </div>
                 <div className="flex flex-wrap gap-2">
@@ -561,82 +1215,118 @@ export function ReportsPage() {
         </div>
       )}
 
-      {/* 2. DAILY / WEEKLY / MONTHLY SALES */}
+      {/* 2. SALES (Bar Chart + Pie Chart + Table) */}
       {activeTab === 'sales' && (
-        <div className="flex flex-col gap-5">
+        <div className="space-y-5">
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
             <Card padding="sm">
-              <p className="text-[12px] font-medium text-[var(--text-secondary)]">Net sales revenue</p>
+              <p className="text-[12px] text-[var(--text-secondary)]">Net sales revenue</p>
               <button
                 type="button"
                 onClick={() => setModalMetric('salesRevenue')}
-                className="mt-1.5 text-[22px] font-semibold tabular-nums text-[var(--text-primary)] hover:text-[var(--accent)] cursor-pointer"
+                className="mt-1 text-[22px] font-semibold tabular-nums text-[var(--text-primary)] hover:text-[var(--accent)] cursor-pointer"
               >
                 {formatKobo(calculator.netSalesRevenueKobo, c)}
               </button>
             </Card>
             <Card padding="sm">
-              <p className="text-[12px] font-medium text-[var(--text-secondary)]">Money collected</p>
+              <p className="text-[12px] text-[var(--text-secondary)]">Money collected</p>
               <button
                 type="button"
                 onClick={() => setModalMetric('moneyCollected')}
-                className="mt-1.5 text-[22px] font-semibold tabular-nums text-[var(--text-primary)] hover:text-[var(--accent)] cursor-pointer"
+                className="mt-1 text-[22px] font-semibold tabular-nums text-[var(--text-primary)] hover:text-[var(--accent)] cursor-pointer"
               >
                 {formatKobo(calculator.moneyCollectedKobo, c)}
               </button>
             </Card>
             <Card padding="sm">
-              <p className="text-[12px] font-medium text-[var(--text-secondary)]">Sales records</p>
-              <p className="mt-1.5 text-[22px] font-semibold tabular-nums">
+              <p className="text-[12px] text-[var(--text-secondary)]">Sales records</p>
+              <p className="mt-1 text-[22px] font-semibold tabular-nums">
                 {bundle.salesInRange.length + bundle.unallocatedInRange.length}
               </p>
             </Card>
           </div>
 
-          <Card>
-            <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-              <h2 className="text-[16px] font-semibold text-[var(--text-primary)]">
-                Sales grouped by
-              </h2>
-              <div className="flex flex-wrap gap-1.5 print-hide">
-                {(
-                  [
-                    ['day', 'Day'],
-                    ['week', 'Week'],
-                    ['month', 'Month'],
-                    ['method', 'Payment method'],
-                    ['person', 'Staff member'],
-                  ] as const
-                ).map(([key, label]) => (
-                  <button
-                    key={key}
-                    type="button"
-                    onClick={() => setSalesGroupBy(key)}
-                    className={`min-h-[34px] rounded-[8px] border px-3 text-[12px] font-medium cursor-pointer ${
-                      salesGroupBy === key
-                        ? 'border-[var(--accent)] bg-[var(--accent-pale)] text-[var(--accent)]'
-                        : 'border-[var(--border)] bg-[var(--surface)] text-[var(--text-secondary)]'
-                    }`}
-                  >
-                    {label}
-                  </button>
-                ))}
+          <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
+            <Card className="xl:col-span-7">
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+                <h2
+                  style={{ fontFamily: "'Outfit', 'Inter', sans-serif" }}
+                  className="text-[17px] font-semibold text-[var(--text-primary)]"
+                >
+                  Sales vs collected money
+                </h2>
+                <div className="flex flex-wrap gap-1 rounded-[8px] bg-[var(--surface-muted)] p-0.5 print-hide">
+                  {(
+                    [
+                      ['day', 'Day'],
+                      ['week', 'Week'],
+                      ['month', 'Month'],
+                      ['method', 'Method'],
+                      ['person', 'Staff'],
+                    ] as const
+                  ).map(([key, label]) => (
+                    <button
+                      key={key}
+                      type="button"
+                      onClick={() => setSalesGroupBy(key)}
+                      className={`rounded-[6px] px-2.5 py-1 text-[12px] font-medium cursor-pointer ${
+                        salesGroupBy === key
+                          ? 'bg-[var(--surface)] text-[var(--text-primary)] shadow-[0_1px_2px_rgba(23,33,47,0.06)]'
+                          : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
               </div>
-            </div>
+              <DualSeriesBarChart
+                buckets={salesGroupedRows.map((row) => ({
+                  id: row.key,
+                  label: row.label,
+                  primary: row.revenueKobo,
+                  secondary: row.collectedKobo,
+                }))}
+                currency={c}
+                primaryLabel="Sales revenue"
+                secondaryLabel="Collected"
+                emptyText={`No sales recorded in ${calculator.range.labelInWords}.`}
+              />
+            </Card>
 
-            {salesGroupedRows.length === 0 ? (
-              <p className="py-6 text-[13px] text-[var(--text-secondary)]">
-                No sales recorded in {calculator.range.labelInWords}.
-              </p>
-            ) : (
+            <Card className="xl:col-span-5">
+              <h2
+                style={{ fontFamily: "'Outfit', 'Inter', sans-serif" }}
+                className="mb-4 text-[17px] font-semibold text-[var(--text-primary)]"
+              >
+                Share by {salesGroupBy === 'method' ? 'payment method' : salesGroupBy === 'person' ? 'staff member' : salesGroupBy}
+              </h2>
+              <InteractiveDonutChart
+                slices={salesGroupedRows.slice(0, 6).map((r, i) => ({
+                  id: r.key,
+                  label: r.label,
+                  value: r.revenueKobo,
+                  color: CHART_PALETTE[i % CHART_PALETTE.length],
+                  note: `${r.count} sale(s)`,
+                }))}
+                currency={c}
+                centerLabel="Total sales"
+                size={176}
+              />
+            </Card>
+          </div>
+
+          {salesGroupedRows.length > 0 && (
+            <Card>
               <div className="overflow-auto rounded-[8px] border border-[var(--border)]">
                 <table className="w-full text-left text-[13px]">
                   <thead className="bg-[var(--surface-muted)] text-[12px] text-[var(--text-secondary)]">
                     <tr>
                       <th className="px-3 py-2.5 font-medium">Group</th>
-                      <th className="px-3 py-2.5 text-right font-medium">Sales count</th>
+                      <th className="px-3 py-2.5 text-right font-medium">Count</th>
                       <th className="px-3 py-2.5 text-right font-medium">Sales revenue</th>
-                      <th className="px-3 py-2.5 text-right font-medium">Collected on sales</th>
+                      <th className="px-3 py-2.5 text-right font-medium">Collected</th>
                       <th className="px-3 py-2.5 text-right font-medium print-hide">Records</th>
                     </tr>
                   </thead>
@@ -657,7 +1347,7 @@ export function ReportsPage() {
                             onClick={() => setModalMetric('salesRevenue')}
                             className="text-[12px] font-medium text-[var(--accent)] hover:underline cursor-pointer"
                           >
-                            View records
+                            View
                           </button>
                         </td>
                       </tr>
@@ -665,123 +1355,184 @@ export function ReportsPage() {
                   </tbody>
                 </table>
               </div>
-            )}
-          </Card>
+            </Card>
+          )}
         </div>
       )}
 
-      {/* 3. GOODS SOLD (STRICT SEPARATE UNITS) */}
+      {/* 3. GOODS SOLD (Horizontal Bar Chart + Strict Separate Units Table) */}
       {activeTab === 'goods_sold' && (
-        <Card>
-          <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h2 className="text-[16px] font-semibold text-[var(--text-primary)]">
-                Goods sold (grouped separately by product and unit)
+        <div className="space-y-5">
+          <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
+            <Card className="xl:col-span-7">
+              <div className="mb-4 flex flex-wrap items-start justify-between gap-2">
+                <div>
+                  <h2
+                    style={{ fontFamily: "'Outfit', 'Inter', sans-serif" }}
+                    className="text-[17px] font-semibold text-[var(--text-primary)]"
+                  >
+                    Top goods sold by value
+                  </h2>
+                  <p className="mt-0.5 text-[12px] text-[var(--text-secondary)]">
+                    Unlike units (cartons vs pieces) are always kept separate.
+                  </p>
+                </div>
+                <Button variant="secondary" size="sm" onClick={() => setModalMetric('goodsSold')}>
+                  Source sales
+                </Button>
+              </div>
+              <HorizontalBarList
+                items={[...calculator.goodsSoldLines]
+                  .sort((a, b) => b.amountKobo - a.amountKobo)
+                  .slice(0, 8)
+                  .map((line, i) => ({
+                    id: line.productId,
+                    label: line.productName,
+                    value: line.amountKobo,
+                    color: CHART_PALETTE[i % CHART_PALETTE.length],
+                    sublabel: `${line.quantity} ${line.unit}`,
+                  }))}
+                currency={c}
+                emptyText={`No itemized product sales recorded in ${calculator.range.labelInWords}.`}
+                onItemClick={(id) => navigate(buildInventoryDetailRoute(id))}
+              />
+            </Card>
+
+            <Card className="xl:col-span-5">
+              <h2
+                style={{ fontFamily: "'Outfit', 'Inter', sans-serif" }}
+                className="mb-4 text-[17px] font-semibold text-[var(--text-primary)]"
+              >
+                Revenue share by product
               </h2>
-              <p className="text-[12px] text-[var(--text-secondary)]">
-                Unlike units (such as cartons vs pieces) are never added together into a single count.
-              </p>
-            </div>
-            <Button variant="secondary" size="sm" onClick={() => setModalMetric('goodsSold')}>
-              Inspect source sales
-            </Button>
+              <InteractiveDonutChart
+                slices={[...calculator.goodsSoldLines]
+                  .sort((a, b) => b.amountKobo - a.amountKobo)
+                  .slice(0, 6)
+                  .map((line, i) => ({
+                    id: `${line.productId}::${line.unit}`,
+                    label: `${line.productName} (${line.unit})`,
+                    value: line.amountKobo,
+                    color: CHART_PALETTE[i % CHART_PALETTE.length],
+                    note: `${line.quantity} ${line.unit}`,
+                  }))}
+                currency={c}
+                centerLabel="Goods sold"
+                size={176}
+              />
+            </Card>
           </div>
 
-          {calculator.goodsSoldLines.length === 0 ? (
-            <p className="py-6 text-[13px] text-[var(--text-secondary)]">
-              No itemized product sales recorded in {calculator.range.labelInWords}.
-            </p>
-          ) : (
-            <div className="overflow-auto rounded-[8px] border border-[var(--border)]">
-              <table className="w-full text-left text-[13px]">
-                <thead className="bg-[var(--surface-muted)] text-[12px] text-[var(--text-secondary)]">
-                  <tr>
-                    <th className="px-3 py-2.5 font-medium">Product</th>
-                    <th className="px-3 py-2.5 text-right font-medium">Quantity &amp; unit</th>
-                    <th className="px-3 py-2.5 text-right font-medium">Recorded value</th>
-                    <th className="px-3 py-2.5 font-medium">Payment methods</th>
-                    <th className="px-3 py-2.5 font-medium">Notes</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[var(--border-subtle)]">
-                  {calculator.goodsSoldLines.map((line) => (
-                    <tr key={`${line.productId}::${line.unit}`}>
-                      <td className="px-3 py-2.5 font-medium">
-                        <Link
-                          to={buildInventoryDetailRoute(line.productId)}
-                          className="hover:text-[var(--accent)] hover:underline"
-                        >
-                          {line.productName}
-                        </Link>
-                      </td>
-                      <td className="px-3 py-2.5 text-right font-medium tabular-nums">
-                        {line.quantity} {line.unit}
-                      </td>
-                      <td className="px-3 py-2.5 text-right tabular-nums">
-                        {formatKobo(line.amountKobo, c)}
-                      </td>
-                      <td className="px-3 py-2.5 text-[var(--text-secondary)]">
-                        {line.paymentMethods.join(', ')}
-                      </td>
-                      <td className="px-3 py-2.5">
-                        {line.hasEstimatedLines ? (
-                          <Badge variant="warning">Contains estimated qty</Badge>
-                        ) : (
-                          <Badge variant="success">Confirmed</Badge>
-                        )}
-                      </td>
+          {calculator.goodsSoldLines.length > 0 && (
+            <Card>
+              <div className="overflow-auto rounded-[8px] border border-[var(--border)]">
+                <table className="w-full text-left text-[13px]">
+                  <thead className="bg-[var(--surface-muted)] text-[12px] text-[var(--text-secondary)]">
+                    <tr>
+                      <th className="px-3 py-2.5 font-medium">Product</th>
+                      <th className="px-3 py-2.5 text-right font-medium">Quantity &amp; unit</th>
+                      <th className="px-3 py-2.5 text-right font-medium">Recorded value</th>
+                      <th className="px-3 py-2.5 font-medium">Payment methods</th>
+                      <th className="px-3 py-2.5 font-medium">Status</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                  </thead>
+                  <tbody className="divide-y divide-[var(--border-subtle)]">
+                    {calculator.goodsSoldLines.map((line) => (
+                      <tr key={`${line.productId}::${line.unit}`}>
+                        <td className="px-3 py-2.5 font-medium">
+                          <Link
+                            to={buildInventoryDetailRoute(line.productId)}
+                            className="hover:text-[var(--accent)] hover:underline"
+                          >
+                            {line.productName}
+                          </Link>
+                        </td>
+                        <td className="px-3 py-2.5 text-right font-medium tabular-nums">
+                          {line.quantity} {line.unit}
+                        </td>
+                        <td className="px-3 py-2.5 text-right tabular-nums">
+                          {formatKobo(line.amountKobo, c)}
+                        </td>
+                        <td className="px-3 py-2.5 text-[var(--text-secondary)]">
+                          {line.paymentMethods.join(', ')}
+                        </td>
+                        <td className="px-3 py-2.5">
+                          {line.hasEstimatedLines ? (
+                            <Badge variant="warning">Estimated qty</Badge>
+                          ) : (
+                            <Badge variant="success">Confirmed</Badge>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </Card>
           )}
-        </Card>
+        </div>
       )}
 
-      {/* 4. GOODS BOUGHT (CONFIRMED DELIVERIES VS AWAITING) */}
+      {/* 4. GOODS BOUGHT */}
       {activeTab === 'goods_bought' && (
-        <div className="flex flex-col gap-5">
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-            <Card padding="sm">
-              <p className="text-[12px] font-medium text-[var(--text-secondary)]">
-                Confirmed goods received
-              </p>
-              <button
-                type="button"
-                onClick={() => setModalMetric('goodsBought')}
-                className="mt-1.5 text-[22px] font-semibold tabular-nums hover:text-[var(--accent)] cursor-pointer"
+        <div className="space-y-5">
+          <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
+            <Card className="xl:col-span-5">
+              <h2
+                style={{ fontFamily: "'Outfit', 'Inter', sans-serif" }}
+                className="mb-4 text-[17px] font-semibold text-[var(--text-primary)]"
               >
-                {formatKobo(calculator.goodsBoughtConfirmedKobo, c)}
-              </button>
+                Confirmed vs awaiting
+              </h2>
+              <InteractiveDonutChart
+                slices={[
+                  {
+                    id: 'received',
+                    label: 'Confirmed received',
+                    value: bundle.purchasesConfirmedInRange.length,
+                    color: '#147D73',
+                    note: formatKobo(calculator.goodsBoughtConfirmedKobo, c),
+                  },
+                  {
+                    id: 'awaiting',
+                    label: 'Awaiting delivery',
+                    value: bundle.purchasesAwaitingInRange.length,
+                    color: '#B87419',
+                    note: 'Excluded until delivered',
+                  },
+                ]}
+                currency={c}
+                unit="count"
+                centerLabel="Deliveries"
+                size={172}
+              />
             </Card>
-            <Card padding="sm">
-              <p className="text-[12px] font-medium text-[var(--text-secondary)]">
-                Confirmed receipts
-              </p>
-              <p className="mt-1.5 text-[22px] font-semibold tabular-nums">
-                {bundle.purchasesConfirmedInRange.length}
-              </p>
-            </Card>
-            <Card padding="sm">
-              <p className="text-[12px] font-medium text-[var(--text-secondary)]">
-                Awaiting delivery (excluded)
-              </p>
-              <p className="mt-1.5 text-[22px] font-semibold tabular-nums text-[var(--warning)]">
-                {bundle.purchasesAwaitingInRange.length}
-              </p>
+
+            <Card className="xl:col-span-7">
+              <h2
+                style={{ fontFamily: "'Outfit', 'Inter', sans-serif" }}
+                className="mb-4 text-[17px] font-semibold text-[var(--text-primary)]"
+              >
+                Stock received by supplier
+              </h2>
+              <HorizontalBarList
+                items={topSuppliersByReceived.map((s, i) => ({
+                  id: s.name,
+                  label: s.name,
+                  value: s.kobo,
+                  color: CHART_PALETTE[i % CHART_PALETTE.length],
+                }))}
+                currency={c}
+                emptyText={`No confirmed stock deliveries in ${calculator.range.labelInWords}.`}
+              />
             </Card>
           </div>
 
-          <Card>
-            <h2 className="mb-3 text-[16px] font-semibold text-[var(--text-primary)]">
-              Confirmed received deliveries
-            </h2>
-            {bundle.purchasesConfirmedInRange.length === 0 ? (
-              <p className="py-4 text-[13px] text-[var(--text-secondary)]">
-                No confirmed stock deliveries in {calculator.range.labelInWords}.
-              </p>
-            ) : (
+          {bundle.purchasesConfirmedInRange.length > 0 && (
+            <Card>
+              <h3 className="mb-3 text-[15px] font-semibold text-[var(--text-primary)]">
+                Confirmed received deliveries
+              </h3>
               <div className="overflow-auto rounded-[8px] border border-[var(--border)]">
                 <table className="w-full text-left text-[13px]">
                   <thead className="bg-[var(--surface-muted)] text-[12px] text-[var(--text-secondary)]">
@@ -821,16 +1572,16 @@ export function ReportsPage() {
                   </tbody>
                 </table>
               </div>
-            )}
-          </Card>
+            </Card>
+          )}
 
           {bundle.purchasesAwaitingInRange.length > 0 && (
             <Card>
-              <h2 className="mb-1 text-[15px] font-semibold text-[var(--text-primary)]">
+              <h3 className="mb-1 text-[15px] font-semibold text-[var(--text-primary)]">
                 Invoices awaiting delivery (kept separate)
-              </h2>
+              </h3>
               <p className="mb-3 text-[12px] text-[var(--text-secondary)]">
-                Uploaded invoices do not enter stock or Goods bought until physical delivery is confirmed.
+                Uploaded invoices do not enter stock or goods bought until delivery is confirmed.
               </p>
               <div className="divide-y divide-[var(--border-subtle)] rounded-[8px] border border-[var(--border)]">
                 {bundle.purchasesAwaitingInRange.map((p) => (
@@ -839,7 +1590,7 @@ export function ReportsPage() {
                     className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-[13px]"
                   >
                     <div>
-                      <span className="font-semibold">{p.reference}</span> •{' '}
+                      <span className="font-semibold">{p.reference}</span> ·{' '}
                       <span>{p.supplierName || 'Supplier'}</span>
                     </div>
                     <Button
@@ -857,72 +1608,111 @@ export function ReportsPage() {
         </div>
       )}
 
-      {/* 5. OPERATING EXPENSES */}
+      {/* 5. OPERATING EXPENSES (Dedicated Pie + Bar Charts + Where Money Went Story) */}
       {activeTab === 'expenses' && (
-        <div className="flex flex-col gap-5">
-          <Card>
-            <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h2 className="text-[16px] font-semibold text-[var(--text-primary)]">
-                  Operating expenses breakdown
-                </h2>
-                <p className="text-[12px] text-[var(--text-secondary)]">
-                  Excludes stock purchases and stock losses. Total:{' '}
-                  <strong className="text-[var(--text-primary)]">
-                    {formatKobo(calculator.recordedExpensesKobo, c)}
-                  </strong>
-                </p>
-              </div>
-              <div className="flex flex-wrap gap-2 print-hide">
-                <select
-                  aria-label="Filter expense category"
-                  value={expenseCategory}
-                  onChange={(e) => setExpenseCategory(e.target.value as ExpenseCategory | 'All')}
-                  className="min-h-[36px] rounded-[8px] border border-[var(--border)] bg-[var(--surface)] px-3 text-[12px]"
-                >
-                  {EXPENSE_CATEGORIES.map((cat) => (
-                    <option key={cat} value={cat}>
-                      {cat === 'All' ? 'All categories' : cat}
-                    </option>
-                  ))}
-                </select>
-                <select
-                  aria-label="Filter expense payment method"
-                  value={expenseMethod}
-                  onChange={(e) =>
-                    setExpenseMethod(
-                      e.target.value as Exclude<PaymentMethod, 'Credit / unpaid'> | 'All'
-                    )
-                  }
-                  className="min-h-[36px] rounded-[8px] border border-[var(--border)] bg-[var(--surface)] px-3 text-[12px]"
-                >
-                  <option value="All">All payment methods</option>
-                  <option value="Cash">Cash</option>
-                  <option value="Transfer">Transfer</option>
-                  <option value="POS">POS</option>
-                  <option value="Other">Other</option>
-                </select>
-              </div>
+        <div className="space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2
+                style={{ fontFamily: "'Outfit', 'Inter', sans-serif" }}
+                className="text-[19px] font-semibold text-[var(--text-primary)]"
+              >
+                {copy.whereMoneyTitle}
+              </h2>
+              <p className="text-[12px] text-[var(--text-secondary)]">
+                Total deducted in {calculator.range.labelInWords}:{' '}
+                <strong className="text-[var(--danger)] tabular-nums">
+                  {formatKobo(calculator.recordedExpensesKobo, c)}
+                </strong>
+              </p>
             </div>
-
-            {expenseSubtotals.length > 0 && (
-              <div className="mb-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
-                {expenseSubtotals.map((sub) => (
-                  <div
-                    key={sub.category}
-                    className="rounded-[8px] border border-[var(--border)] bg-[var(--app-bg)] p-3"
-                  >
-                    <p className="text-[11px] font-medium text-[var(--text-secondary)]">
-                      {sub.category} ({sub.count})
-                    </p>
-                    <p className="mt-1 text-[15px] font-semibold tabular-nums">
-                      {formatKobo(sub.kobo, c)}
-                    </p>
-                  </div>
+            <div className="flex flex-wrap gap-2 print-hide">
+              <select
+                aria-label="Filter expense category"
+                value={expenseCategory}
+                onChange={(e) => setExpenseCategory(e.target.value as ExpenseCategory | 'All')}
+                className="min-h-[36px] rounded-[8px] border border-[var(--border)] bg-[var(--surface)] px-3 text-[12px]"
+              >
+                {EXPENSE_CATEGORIES.map((cat) => (
+                  <option key={cat} value={cat}>
+                    {cat === 'All' ? 'All categories' : cat}
+                  </option>
                 ))}
-              </div>
-            )}
+              </select>
+              <select
+                aria-label="Filter expense payment method"
+                value={expenseMethod}
+                onChange={(e) =>
+                  setExpenseMethod(
+                    e.target.value as Exclude<PaymentMethod, 'Credit / unpaid'> | 'All'
+                  )
+                }
+                className="min-h-[36px] rounded-[8px] border border-[var(--border)] bg-[var(--surface)] px-3 text-[12px]"
+              >
+                <option value="All">All payment methods</option>
+                <option value="Cash">Cash</option>
+                <option value="Transfer">Transfer</option>
+                <option value="POS">POS</option>
+                <option value="Other">Other</option>
+              </select>
+            </div>
+          </div>
 
+          <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
+            <Card className="xl:col-span-5">
+              <h3 className="mb-4 text-[15px] font-semibold text-[var(--text-primary)]">
+                Expense share (pie chart)
+              </h3>
+              <InteractiveDonutChart
+                slices={filteredExpensePieSlices}
+                currency={c}
+                centerLabel="Total spent"
+                emptyText={copy.expStoryEmpty}
+                size={184}
+              />
+            </Card>
+
+            <Card className="xl:col-span-7">
+              <h3 className="mb-4 text-[15px] font-semibold text-[var(--text-primary)]">
+                Biggest spending categories (bar chart)
+              </h3>
+              <HorizontalBarList
+                items={expenseSubtotals.map((sub, i) => ({
+                  id: sub.category,
+                  label: sub.category,
+                  value: sub.kobo,
+                  color: CHART_PALETTE[i % CHART_PALETTE.length],
+                  sublabel: `${sub.count} record(s)`,
+                }))}
+                currency={c}
+                emptyText={copy.expStoryEmpty}
+                onItemClick={(cat) => setExpenseCategory(cat as ExpenseCategory)}
+              />
+
+              <div className="mt-5 border-t border-[var(--border-subtle)] pt-4 text-[13px] leading-[20px] text-[var(--text-secondary)]">
+                {expenseSubtotals.length > 0 ? (
+                  <p>
+                    <strong className="text-[var(--text-primary)]">Explanation: </strong>
+                    Most of your spending went into{' '}
+                    <strong className="text-[var(--text-primary)]">{expenseSubtotals[0].category}</strong>{' '}
+                    ({formatKobo(expenseSubtotals[0].kobo, c)} across {expenseSubtotals[0].count} record(s)).
+                    {expenseByMethod.length > 0 && (
+                      <>
+                        {' '}Most expenses were paid via{' '}
+                        <strong className="text-[var(--text-primary)]">{expenseByMethod[0].method}</strong>{' '}
+                        ({formatKobo(expenseByMethod[0].kobo, c)}).
+                      </>
+                    )}{' '}
+                    Every recorded expense automatically deducts from your live balance above so you always know what is left. {copy.expStoryTip}
+                  </p>
+                ) : (
+                  <p>{copy.expStoryTip}</p>
+                )}
+              </div>
+            </Card>
+          </div>
+
+          <Card>
             {filteredExpenses.length === 0 ? (
               <p className="py-5 text-[13px] text-[var(--text-secondary)]">
                 No operating expenses match the selected filters in {calculator.range.labelInWords}.
@@ -963,125 +1753,106 @@ export function ReportsPage() {
 
       {/* 6. CASH VS TRANSFER / POS */}
       {activeTab === 'cash_vs_transfer' && (
-        <div className="flex flex-col gap-5">
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            <Card padding="sm">
-              <p className="text-[12px] text-[var(--text-secondary)]">Cash collected</p>
-              <p className="mt-1 text-[20px] font-semibold tabular-nums">
-                {formatKobo(calculator.cashCollectedKobo, c)}
-              </p>
-            </Card>
-            <Card padding="sm">
-              <p className="text-[12px] text-[var(--text-secondary)]">Bank transfer collected</p>
-              <p className="mt-1 text-[20px] font-semibold tabular-nums">
-                {formatKobo(calculator.transferCollectedKobo, c)}
-              </p>
-            </Card>
-            <Card padding="sm">
-              <p className="text-[12px] text-[var(--text-secondary)]">POS / Other collected</p>
-              <p className="mt-1 text-[20px] font-semibold tabular-nums">
-                {formatKobo(calculator.cardOtherCollectedKobo, c)}
-              </p>
-            </Card>
-            <Card padding="sm">
-              <p className="text-[12px] text-[var(--text-secondary)]">Net money collected</p>
-              <button
-                type="button"
-                onClick={() => setModalMetric('moneyCollected')}
-                className="mt-1 text-[20px] font-bold tabular-nums text-[var(--accent)] hover:underline cursor-pointer"
+        <div className="space-y-5">
+          <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
+            <Card className="xl:col-span-5">
+              <h2
+                style={{ fontFamily: "'Outfit', 'Inter', sans-serif" }}
+                className="mb-4 text-[17px] font-semibold text-[var(--text-primary)]"
               >
-                {formatKobo(calculator.moneyCollectedKobo, c)}
-              </button>
+                Collected payment mix
+              </h2>
+              <InteractiveDonutChart
+                slices={paymentMethodSlices}
+                currency={c}
+                centerLabel="Collected"
+                onSliceClick={() => setModalMetric('moneyCollected')}
+                size={180}
+              />
+            </Card>
+
+            <Card className="xl:col-span-7">
+              <h2
+                style={{ fontFamily: "'Outfit', 'Inter', sans-serif" }}
+                className="mb-4 text-[17px] font-semibold text-[var(--text-primary)]"
+              >
+                Collected vs refunds vs unpaid credit
+              </h2>
+              <MoneyFlowBarChart
+                currency={c}
+                items={[
+                  { id: 'cash', label: 'Cash', value: calculator.cashCollectedKobo, color: '#147D73', prefix: '+', detail: 'Actual cash paid directly into your shop drawer.' },
+                  { id: 'transfer', label: 'Transfer', value: calculator.transferCollectedKobo, color: '#3267A8', prefix: '+', detail: 'Money received via bank transfer.' },
+                  { id: 'pos', label: 'POS / Other', value: calculator.cardOtherCollectedKobo, color: '#17212F', prefix: '+', detail: 'Payments received via POS terminal or other channel.' },
+                  { id: 'refunds', label: 'Refunds', value: calculator.refundPayoutsCashKobo + calculator.refundPayoutsNonCashKobo, color: '#C2413B', prefix: '−', detail: 'Money paid back to customers for returned goods.' },
+                  { id: 'credit', label: 'Still Owed', value: calculator.outstandingCreditKobo, color: '#B87419', detail: 'Credit sales not yet paid back. Kept separate until collected.' },
+                ]}
+              />
+              <p className="mt-3 text-[12px] text-[var(--text-secondary)]">
+                Credit sales stay separate from collected cash until customers actually pay. Earlier credit repayments collected in this period:{' '}
+                <strong className="text-[var(--text-primary)] tabular-nums">
+                  {formatKobo(calculator.repaymentsOnEarlierSalesKobo, c)}
+                </strong>.
+              </p>
             </Card>
           </div>
-
-          <Card>
-            <h2 className="mb-2 text-[16px] font-semibold text-[var(--text-primary)]">
-              Collection vs credit separation
-            </h2>
-            <p className="mb-4 text-[12px] text-[var(--text-secondary)]">
-              Credit sales are excluded from collected money until cash, transfer, or POS repayments are logged.
-            </p>
-            <dl className="divide-y divide-[var(--border-subtle)] text-[13px]">
-              <div className="flex justify-between py-2.5">
-                <dt className="text-[var(--text-secondary)]">Repayments collected on earlier credit sales</dt>
-                <dd className="font-semibold tabular-nums">
-                  {formatKobo(calculator.repaymentsOnEarlierSalesKobo, c)}
-                </dd>
-              </div>
-              <div className="flex justify-between py-2.5">
-                <dt className="text-[var(--text-secondary)]">Cash refund payouts deducted</dt>
-                <dd className="font-semibold tabular-nums">
-                  −{formatKobo(calculator.refundPayoutsCashKobo, c)}
-                </dd>
-              </div>
-              <div className="flex justify-between py-2.5">
-                <dt className="text-[var(--text-secondary)]">Transfer refund payouts deducted</dt>
-                <dd className="font-semibold tabular-nums">
-                  −{formatKobo(calculator.refundPayoutsNonCashKobo, c)}
-                </dd>
-              </div>
-              <div className="flex justify-between py-2.5">
-                <dt className="text-[var(--text-secondary)]">
-                  Unpaid customer credit still outstanding (separate)
-                </dt>
-                <dd className="font-semibold tabular-nums text-[var(--warning)]">
-                  {formatKobo(calculator.outstandingCreditKobo, c)}
-                </dd>
-              </div>
-            </dl>
-          </Card>
         </div>
       )}
 
       {/* 7. CUSTOMER CREDIT & AGEING */}
       {activeTab === 'customer_credit' && (
-        <div className="flex flex-col gap-5">
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-4">
-            <Card padding="sm">
-              <p className="text-[12px] text-[var(--text-secondary)]">Total open credit</p>
-              <button
-                type="button"
-                onClick={() => setModalMetric('outstandingCredit')}
-                className="mt-1 text-[20px] font-bold tabular-nums text-[var(--accent)] hover:underline cursor-pointer"
+        <div className="space-y-5">
+          <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
+            <Card className="xl:col-span-5">
+              <h2
+                style={{ fontFamily: "'Outfit', 'Inter', sans-serif" }}
+                className="mb-4 text-[17px] font-semibold text-[var(--text-primary)]"
               >
-                {formatKobo(calculator.outstandingCreditKobo, c)}
-              </button>
+                Credit age split
+              </h2>
+              <InteractiveDonutChart
+                slices={creditAgeingItems.map((b) => ({
+                  id: b.id,
+                  label: b.label,
+                  value: b.value,
+                  color: b.color,
+                  note: b.sublabel,
+                }))}
+                currency={c}
+                centerLabel="Open credit"
+                emptyText="No unpaid customer credit balances right now."
+                size={176}
+              />
             </Card>
-            {(['0–7 days', '8–30 days', '30+ days'] as const).map((bucket) => (
-              <Card key={bucket} padding="sm">
-                <p className="text-[12px] text-[var(--text-secondary)]">Ageing: {bucket}</p>
-                <p className="mt-1 text-[18px] font-semibold tabular-nums">
-                  {formatKobo(bundle.creditBuckets[bucket].totalKobo, c)}
-                </p>
-                <p className="text-[11px] text-[var(--text-tertiary)]">
-                  {bundle.creditBuckets[bucket].count} sale(s)
-                </p>
-              </Card>
-            ))}
+
+            <Card className="xl:col-span-7">
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+                <h2
+                  style={{ fontFamily: "'Outfit', 'Inter', sans-serif" }}
+                  className="text-[17px] font-semibold text-[var(--text-primary)]"
+                >
+                  How long balances have been unpaid
+                </h2>
+                <Button size="sm" variant="secondary" onClick={() => navigate(ROUTES.CUSTOMER_CREDIT)}>
+                  Record repayment
+                </Button>
+              </div>
+              <HorizontalBarList
+                items={creditAgeingItems}
+                currency={c}
+                emptyText={`No unpaid customer credit balances as of ${calculator.range.endDate}.`}
+              />
+            </Card>
           </div>
 
-          <Card>
-            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-[16px] font-semibold text-[var(--text-primary)]">
-                Open credit balances (as of {calculator.range.endDate})
-              </h2>
-              <Button size="sm" variant="secondary" onClick={() => navigate(ROUTES.CUSTOMER_CREDIT)}>
-                Record repayment
-              </Button>
-            </div>
-            {bundle.creditRows.length === 0 ? (
-              <p className="py-5 text-[13px] text-[var(--text-secondary)]">
-                No unpaid customer credit balances as of {calculator.range.endDate}.
-              </p>
-            ) : (
+          {bundle.creditRows.length > 0 && (
+            <Card>
               <div className="overflow-auto rounded-[8px] border border-[var(--border)]">
                 <table className="w-full text-left text-[13px]">
                   <thead className="bg-[var(--surface-muted)] text-[12px] text-[var(--text-secondary)]">
                     <tr>
                       <th className="px-3 py-2.5 font-medium">Customer</th>
                       <th className="px-3 py-2.5 font-medium">Sale ref</th>
-                      <th className="px-3 py-2.5 font-medium">Sale date</th>
                       <th className="px-3 py-2.5 font-medium">Age bucket</th>
                       <th className="px-3 py-2.5 text-right font-medium">Original</th>
                       <th className="px-3 py-2.5 text-right font-medium">Paid</th>
@@ -1093,7 +1864,6 @@ export function ReportsPage() {
                       <tr key={row.saleId}>
                         <td className="px-3 py-2.5 font-medium">{row.customerLabel}</td>
                         <td className="px-3 py-2.5">{row.saleReference}</td>
-                        <td className="px-3 py-2.5">{row.businessDate}</td>
                         <td className="px-3 py-2.5">
                           <Badge variant={row.ageBucket === '30+ days' ? 'danger' : 'warning'}>
                             {row.ageBucket} ({row.ageDays}d)
@@ -1113,8 +1883,8 @@ export function ReportsPage() {
                   </tbody>
                 </table>
               </div>
-            )}
-          </Card>
+            </Card>
+          )}
         </div>
       )}
 
@@ -1127,7 +1897,7 @@ export function ReportsPage() {
                 Stock counts &amp; discrepancy reasons
               </h2>
               <p className="text-[12px] text-[var(--text-secondary)]">
-                Physical counts compared against expected stock with split reasons (missing sales, supplier shortages, damage, conversion issues).
+                Physical counts compared against expected stock with recorded variance reasons.
               </p>
             </div>
             <Button size="sm" variant="secondary" onClick={() => navigate(ROUTES.STOCKTAKE_NEW)}>
@@ -1150,7 +1920,7 @@ export function ReportsPage() {
                     <div>
                       <p className="text-[14px] font-semibold text-[var(--text-primary)]">{st.title}</p>
                       <p className="text-[12px] text-[var(--text-secondary)]">
-                        {formatDateTime(st.createdAt)} • By {st.createdBy}
+                        {formatDateTime(st.createdAt)} · By {st.createdBy}
                       </p>
                     </div>
                     <Badge variant={st.status === 'Reconciled' ? 'success' : 'warning'}>
@@ -1180,15 +1950,15 @@ export function ReportsPage() {
                             </td>
                             <td className="px-4 py-2.5 text-right font-semibold tabular-nums">
                               {entry.discrepancy === null
-                                ? '—'
+                                ? '-'
                                 : entry.discrepancy > 0
                                 ? `+${entry.discrepancy}`
                                 : entry.discrepancy}
                             </td>
                             <td className="px-4 py-2.5 text-[12px] text-[var(--text-secondary)]">
                               {entry.splitReasons && entry.splitReasons.length > 0
-                                ? entry.splitReasons.map((sr) => `${sr.reason}: ${sr.quantity}`).join(' • ')
-                                : entry.notes || '—'}
+                                ? entry.splitReasons.map((sr) => `${sr.reason}: ${sr.quantity}`).join(' · ')
+                                : entry.notes || '-'}
                             </td>
                           </tr>
                         ))}
@@ -1211,7 +1981,7 @@ export function ReportsPage() {
                 Supplier deliveries &amp; discrepancy resolution
               </h2>
               <p className="text-[12px] text-[var(--text-secondary)]">
-                Tracks invoiced vs physically received quantities, damages, and open supplier claims.
+                Invoiced vs physically received quantities, damages, and open supplier claims.
               </p>
             </div>
             <div className="flex flex-wrap gap-2 print-hide">
@@ -1312,7 +2082,7 @@ export function ReportsPage() {
 
       {/* 10. STOCK VALUATION, LOW STOCK & STOCK LOSSES */}
       {activeTab === 'stock_and_losses' && (
-        <div className="flex flex-col gap-5">
+        <div className="space-y-5">
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
             <Card padding="sm">
               <p className="text-[12px] text-[var(--text-secondary)]">Known stock value at cost</p>
@@ -1321,21 +2091,19 @@ export function ReportsPage() {
               </p>
               <p className="mt-1 text-[11px] text-[var(--text-secondary)]">
                 {bundle.valuation.isComplete
-                  ? `${bundle.valuation.valuedProductCount} in-stock product(s) valued`
-                  : `Incomplete, ${bundle.valuation.missingCostCount} product(s) missing cost`}
+                  ? `${bundle.valuation.valuedProductCount} product(s) valued`
+                  : `${bundle.valuation.missingCostCount} missing cost`}
               </p>
             </Card>
             <Card padding="sm">
               <p className="text-[12px] text-[var(--text-secondary)]">Verified low / out of stock</p>
               <p className="mt-1 text-[20px] font-semibold tabular-nums">{verifiedLowStock.length}</p>
               <p className="mt-1 text-[11px] text-[var(--text-secondary)]">
-                Only Verified items trigger reorder flags
+                Verified items only
               </p>
             </Card>
             <Card padding="sm">
-              <p className="text-[12px] text-[var(--text-secondary)]">
-                Stock losses ({calculator.range.labelInWords})
-              </p>
+              <p className="text-[12px] text-[var(--text-secondary)]">Stock losses</p>
               <button
                 type="button"
                 onClick={() => setModalMetric('stockLosses')}
@@ -1349,11 +2117,72 @@ export function ReportsPage() {
             </Card>
           </div>
 
+          <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
+            <Card className="xl:col-span-5">
+              <h2
+                style={{ fontFamily: "'Outfit', 'Inter', sans-serif" }}
+                className="mb-4 text-[17px] font-semibold text-[var(--text-primary)]"
+              >
+                Stock loss reasons
+              </h2>
+              <InteractiveDonutChart
+                slices={lossByReason.map((r, i) => ({
+                  id: r.reason,
+                  label: r.reason,
+                  value: r.kobo > 0 ? r.kobo : r.count,
+                  color: CHART_PALETTE[i % CHART_PALETTE.length],
+                  note: `${r.count} record(s)`,
+                }))}
+                currency={c}
+                unit={lossByReason.some((r) => r.kobo > 0) ? 'money' : 'count'}
+                centerLabel="Losses"
+                emptyText="No damaged, expired, or missing stock recorded in this period."
+                size={172}
+              />
+            </Card>
+
+            <Card className="xl:col-span-7">
+              <h2
+                style={{ fontFamily: "'Outfit', 'Inter', sans-serif" }}
+                className="mb-4 text-[17px] font-semibold text-[var(--text-primary)]"
+              >
+                Inventory readiness
+              </h2>
+              <HorizontalBarList
+                currency={c}
+                unit="count"
+                items={[
+                  {
+                    id: 'valued',
+                    label: 'Counted & priced',
+                    value: bundle.valuation.valuedProductCount,
+                    color: '#147D73',
+                    detail: 'Products with known cost and stock quantity.',
+                  },
+                  {
+                    id: 'unverified',
+                    label: 'Needs physical count',
+                    value: unverifiedProducts.length,
+                    color: '#B87419',
+                    detail: 'Count these before reordering so you do not guess.',
+                  },
+                  {
+                    id: 'low',
+                    label: 'Verified low / out of stock',
+                    value: verifiedLowStock.length,
+                    color: '#C2413B',
+                    detail: 'Confirmed low stock ready for restocking.',
+                  },
+                ]}
+              />
+            </Card>
+          </div>
+
           <Card>
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-[16px] font-semibold text-[var(--text-primary)]">
+              <h3 className="text-[15px] font-semibold text-[var(--text-primary)]">
                 Stock losses &amp; damages
-              </h2>
+              </h3>
               <div className="flex items-center gap-2 print-hide">
                 <select
                   aria-label="Filter stock loss reason"
@@ -1411,7 +2240,7 @@ export function ReportsPage() {
                               Photo
                             </span>
                           ) : (
-                            '—'
+                            '-'
                           )}
                         </td>
                       </tr>
@@ -1422,77 +2251,69 @@ export function ReportsPage() {
             )}
           </Card>
 
-          <Card>
-            <h2 className="mb-1 text-[16px] font-semibold text-[var(--text-primary)]">
-              Verified low stock vs items needing physical count
-            </h2>
-            <p className="mb-3 text-[12px] text-[var(--text-secondary)]">
-              Estimated or Unknown products are separated so you never reorder based on unverified assumptions.
-            </p>
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-              <div className="rounded-[8px] border border-[var(--border)] p-3">
-                <p className="mb-2 text-[13px] font-semibold text-[var(--text-primary)]">
-                  Verified reorder candidates ({verifiedLowStock.length})
-                </p>
-                {verifiedLowStock.length === 0 ? (
-                  <p className="text-[12px] text-[var(--text-secondary)]">None below threshold.</p>
-                ) : (
-                  <ul className="divide-y divide-[var(--border-subtle)] text-[13px]">
-                    {verifiedLowStock.map((p) => (
-                      <li key={p.id} className="flex items-center justify-between py-2">
+          <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
+            <Card>
+              <p className="mb-2 text-[14px] font-semibold text-[var(--text-primary)]">
+                Verified reorder candidates ({verifiedLowStock.length})
+              </p>
+              {verifiedLowStock.length === 0 ? (
+                <p className="text-[12px] text-[var(--text-secondary)]">None below threshold.</p>
+              ) : (
+                <ul className="divide-y divide-[var(--border-subtle)] text-[13px]">
+                  {verifiedLowStock.map((p) => (
+                    <li key={p.id} className="flex items-center justify-between py-2">
+                      <Link
+                        to={buildInventoryDetailRoute(p.id)}
+                        className="font-medium hover:text-[var(--accent)] hover:underline"
+                      >
+                        {p.name}
+                      </Link>
+                      <div className="flex items-center gap-2">
+                        <span className="tabular-nums text-[12px]">
+                          {p.expectedQuantity} {p.baseUnit}
+                        </span>
+                        <StockQuantityIndicator state={p.status.quantityState} />
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </Card>
+
+            <Card>
+              <p className="mb-2 text-[14px] font-semibold text-[var(--text-primary)]">
+                Count before ordering ({unverifiedProducts.length})
+              </p>
+              {unverifiedProducts.length === 0 ? (
+                <p className="text-[12px] text-[var(--text-secondary)]">All products verified.</p>
+              ) : (
+                <ul className="divide-y divide-[var(--border-subtle)] text-[13px]">
+                  {unverifiedProducts.map((p) => (
+                    <li key={p.id} className="flex items-center justify-between py-2">
+                      <span className="min-w-0 truncate pr-2">
                         <Link
                           to={buildInventoryDetailRoute(p.id)}
                           className="font-medium hover:text-[var(--accent)] hover:underline"
                         >
                           {p.name}
                         </Link>
-                        <div className="flex items-center gap-2">
-                          <span className="tabular-nums text-[12px]">
-                            {p.expectedQuantity} {p.baseUnit}
-                          </span>
-                          <StockQuantityIndicator state={p.status.quantityState} />
-                        </div>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </div>
-
-              <div className="rounded-[8px] border border-[var(--border)] p-3">
-                <p className="mb-2 text-[13px] font-semibold text-[var(--text-primary)]">
-                  Count before ordering ({unverifiedProducts.length})
-                </p>
-                {unverifiedProducts.length === 0 ? (
-                  <p className="text-[12px] text-[var(--text-secondary)]">All products verified.</p>
-                ) : (
-                  <ul className="divide-y divide-[var(--border-subtle)] text-[13px]">
-                    {unverifiedProducts.map((p) => (
-                      <li key={p.id} className="flex items-center justify-between py-2">
-                        <span className="min-w-0 truncate pr-2">
-                          <Link
-                            to={buildInventoryDetailRoute(p.id)}
-                            className="font-medium hover:text-[var(--accent)] hover:underline"
-                          >
-                            {p.name}
-                          </Link>
-                          <span className="block text-[11px] text-[var(--text-secondary)]">
-                            {formatRelativeDate(p.status.lastVerifiedAt)}
-                          </span>
+                        <span className="block text-[11px] text-[var(--text-secondary)]">
+                          {formatRelativeDate(p.status.lastVerifiedAt)}
                         </span>
-                        <div className="flex items-center gap-2">
-                          <StockConfidenceIndicator confidence={p.status.confidence} />
-                          <ExternalLink
-                            className="h-3.5 w-3.5 text-[var(--text-tertiary)] cursor-pointer"
-                            onClick={() => navigate(buildInventoryDetailRoute(p.id))}
-                          />
-                        </div>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </div>
-            </div>
-          </Card>
+                      </span>
+                      <div className="flex items-center gap-2">
+                        <StockConfidenceIndicator confidence={p.status.confidence} />
+                        <ExternalLink
+                          className="h-3.5 w-3.5 text-[var(--text-tertiary)] cursor-pointer"
+                          onClick={() => navigate(buildInventoryDetailRoute(p.id))}
+                        />
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </Card>
+          </div>
         </div>
       )}
 
@@ -1509,7 +2330,7 @@ export function ReportsPage() {
         <div className="flex items-center justify-between">
           <span>
             <Info className="mr-1 inline h-3 w-3" />
-            Sticksmartix • {activeMerchant.name} • Printed {generatedTimestamp}
+            Sticksmartix · {activeMerchant.name} · Printed {generatedTimestamp}
           </span>
           <span>Data completeness: {calculator.completeness.level}</span>
         </div>

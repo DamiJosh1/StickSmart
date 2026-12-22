@@ -613,31 +613,46 @@ export const assistantService = {
 
     const buildLocalEmpatheticReply = (): AssistantMessage => {
       const firstName = (state.user?.name?.trim().split(' ')[0]) || 'friend';
-      const q = question.toLowerCase();
+      const q = question.trim().toLowerCase();
       const lowItems = products.filter(
         (p) => p.status.quantityState === 'Low stock' || p.status.quantityState === 'Out of stock'
       );
 
       let text = '';
+      const isGreeting = /^(?:hi+|hey+|hello+|yo+|sup|good\s*(?:morning|afternoon|evening|night)|how\s*(?:are\s*you|far|you\s*dey)|wetin\s*dey|what'?s\s*up)[\s!?.]*$/i.test(q);
       const asksHowToAdd =
         (q.includes('add') || q.includes('include') || q.includes('put') || q.includes('upload') || q.includes('bought before') || q.includes('old stock')) &&
         (q.includes('product') || q.includes('good') || q.includes('item') || q.includes('stock') || q.includes('it in here'));
+      const asksGrowth =
+        q.includes('grow') || q.includes('more stock') || q.includes('boost') || q.includes('expand') || q.includes('build my');
 
-      if (asksHowToAdd) {
+      if (isGreeting) {
         text =
           lang === 'pidgin'
-            ? `${firstName}, e very easy to put goods wey you don already buy before inside ${merchant?.name ?? 'your shop'}:\n\n1. Open **My Goods** (Inventory) and tap **+ Add goods**.\n2. Type the name and pick the unit (pieces, packs, cartons, etc.).\n3. Put your **selling price** and **buy price** (cost) so profit go calculate by itself.\n4. For **Opening physical quantity**, type how many still remain for your hand right now.\n5. Tap **Save**, e go join your stock worth immediately!\n\nIf you just buy new goods from supplier, use **Buy / Receive stock** instead.`
+            ? `How far ${firstName}! Wetin dey happen today? Talk to me, whether na business gist, idea, or anything at all.`
+            : lang === 'simple_ng'
+            ? `Hey ${firstName}! How is your day going? Ask me anything on your mind, business or everyday life.`
+            : `Hey ${firstName}! Good to hear from you. What's on your mind today?`;
+      } else if (asksHowToAdd) {
+        text =
+          lang === 'pidgin'
+            ? `${firstName}, e very easy to put goods wey you don already buy before inside ${merchant?.name ?? 'your shop'}:\n\n1. Open **My Goods** (Inventory) and tap **+ Add goods**.\n2. Type the name and pick the unit (pieces, packs, cartons, etc.).\n3. Put your **selling price** and **buy price** (cost) so profit go calculate by itself.\n4. For **Opening physical quantity**, type how many still remain for your hand right now.\n5. Tap **Save**, e go join your balance immediately!\n\nIf you just buy new goods from supplier, use **Buy / Receive stock** instead.`
             : lang === 'simple_ng'
             ? `${firstName}, here is how to add goods you already bought before to ${merchant?.name ?? 'your shop'}:\n\n1. Open **My Goods** and tap **Add goods**.\n2. Enter the name and unit (pieces, packs, cartons, etc.).\n3. Enter the **selling price** and **buy price** so profit calculates automatically.\n4. Type how many you still have on hand in **Opening physical quantity**.\n5. Tap **Save**.\n\nFor brand-new deliveries you just bought, use **Buy / Receive stock**.`
-            : `${firstName}, here is how to include products you already bought before in ${merchant?.name ?? 'your shop'}:\n\n1. Open **Inventory** and tap **Add product**.\n2. Enter the product name and base unit (pieces, packs, cartons, etc.).\n3. Enter the **selling price** and **purchase cost price** (so profit calculates automatically).\n4. Enter how many you still have left in **Opening physical quantity**.\n5. Tap **Save**, your live stock worth will update automatically.\n\nWhen new stock arrives from a supplier later, use **Receive stock** instead.`;
+            : `${firstName}, here is how to include products you already bought before in ${merchant?.name ?? 'your shop'}:\n\n1. Open **Inventory** and tap **Add product**.\n2. Enter the product name and base unit (pieces, packs, cartons, etc.).\n3. Enter the **selling price** and **purchase cost price** (so profit calculates automatically).\n4. Enter how many you still have left in **Opening physical quantity**.\n5. Tap **Save**, your live balance will update automatically.\n\nWhen new stock arrives from a supplier later, use **Receive stock** instead.`;
+      } else if (asksGrowth) {
+        text =
+          lang === 'pidgin'
+            ? `Smart question ${firstName}. To grow your stock fast without borrowing wahala:\n\n1. **Focus on fast-movers first:** Put most of your cash inside the 2 or 3 goods wey people buy every single day, no lock money inside slow items.\n2. **Separate cost money from chop money:** Anytime you sell something, keep the buy-price money aside strictly for restock.\n3. **Bundle slow goods:** Pair slow items with hot-selling ones at a small sweet discount to turn them back to cash.\n4. **Negotiate small supplier credit:** Once one supplier trusts you, ask to drop 60% cash and balance the rest after you sell.\n5. **Chase unpaid credit:** Call or send polite WhatsApp message to anyone owing you so that cash comes back into stock.\n\nWhich exact goods dey move fastest for your side right now?`
+            : `Smart move asking this early, ${firstName}. Here is how sharp shop owners grow stock consistently without getting squeezed:\n\n1. **Back your fastest sellers first:** Put most of your restock cash into the items that sell out fastest, not slow items sitting on the shelf.\n2. **Ring-fence your restock capital:** Every time money comes in, separate the cost price from your profit so spending never eats into your buying power.\n3. **Turn slow stock back into cash:** Bundle slow-moving items with popular ones or run a quick weekend deal.\n4. **Build supplier trust for short credit:** Pay one reliable supplier on time 3 or 4 times, then negotiate paying a deposit now and balancing after delivery sells.\n5. **Sell on pre-order when cash is tight:** Post what you're bringing in on WhatsApp status and let regulars lock in with deposits.\n6. **Collect money owed to you:** Unpaid customer credit is your own stock sitting in someone else's pocket.\n\nWhat type of goods are you selling most right now? I can help tailor a specific restock plan for it.`;
       } else if (q.includes('low') || q.includes('finish') || q.includes('reorder')) {
         if (lowItems.length === 0) {
           text =
             lang === 'pidgin'
-              ? `My padi ${firstName}, good news! None of your counted goods for ${merchant?.name ?? 'your shop'} don reach low stock right now. Keep monitoring am well!`
+              ? `Good news ${firstName}, none of your counted goods don reach low stock right now. Keep monitoring am well!`
               : lang === 'simple_ng'
-              ? `Hello ${firstName}, good news! None of your counted goods in ${merchant?.name ?? 'your shop'} are almost finished right now.`
-              : `Hi ${firstName}, good news! None of your counted products in ${merchant?.name ?? 'your shop'} are marked low or out of stock right now.`;
+              ? `Good news ${firstName}, none of your counted goods are almost finished right now.`
+              : `Good news ${firstName}, none of your counted products are marked low or out of stock right now.`;
         } else {
           const list = lowItems
             .slice(0, 8)
@@ -645,10 +660,8 @@ export const assistantService = {
             .join('\n');
           text =
             lang === 'pidgin'
-              ? `${firstName}, I check ${merchant?.name ?? 'your shop'}, these goods don almost finish:\n${list}\n\nTry plan to restock dem soon so customer no go turn back.`
-              : lang === 'simple_ng'
-              ? `${firstName}, here are the goods running low in ${merchant?.name ?? 'your shop'}:\n${list}\n\nTry buy more soon so your customers always find what they want.`
-              : `${firstName}, here are the items currently low or out of stock in ${merchant?.name ?? 'your shop'}:\n${list}\n\nConsider restocking these soon so you don't miss sales.`;
+              ? `These goods don almost finish:\n${list}\n\nTry plan to restock dem soon so customer no go turn back.`
+              : `These items are running low or out of stock:\n${list}\n\nPrioritize restocking the fastest-selling ones first so you don't miss sales.`;
         }
       } else if (q.includes('profit') || q.includes('gain') || q.includes('today') || q.includes('loss')) {
         const rev = formatKobo(todayCalc.netSalesRevenueKobo, currency);
@@ -659,23 +672,21 @@ export const assistantService = {
             : null;
         text = profit
           ? lang === 'pidgin'
-            ? `${firstName}, for ${merchant?.name ?? 'your shop'} today:\n• Sales: ${rev}\n• Expenses: ${exp}\n• Profit wey remain: ${profit}\n\nWell done for the hustle today! Every single naira counts.`
-            : lang === 'simple_ng'
-            ? `${firstName}, here is today for ${merchant?.name ?? 'your shop'}:\n• Total sales: ${rev}\n• Money spent: ${exp}\n• Profit left: ${profit}\n\nWell done! Keep recording every sale and expense.`
-            : `${firstName}, here is today's snapshot for ${merchant?.name ?? 'your shop'}:\n• Sales revenue: ${rev}\n• Operating expenses: ${exp}\n• Estimated profit left: ${profit}\n\nGreat work staying on top of your numbers!`
+            ? `For ${merchant?.name ?? 'your shop'} today:\n• Sales: ${rev}\n• Expenses: ${exp}\n• Profit left: ${profit}`
+            : `Today for ${merchant?.name ?? 'your shop'}:\n• Sales revenue: ${rev}\n• Expenses: ${exp}\n• Profit left: ${profit}`
           : lang === 'pidgin'
-          ? `${firstName}, today sales for ${merchant?.name ?? 'your shop'} na ${rev}, and expenses na ${exp}. I no fit show exact profit yet because some goods never get buy price, just open My Goods and add the buy price, e go show by itself!`
-          : `${firstName}, today's sales for ${merchant?.name ?? 'your shop'} are ${rev}, and expenses are ${exp}. To show exact profit automatically, add the missing purchase cost price(s) in Inventory, no need to click any calculate button!`;
+          ? `Today sales na ${rev}, expenses na ${exp}. Add buy price inside My Goods so profit go show exact by itself.`
+          : `Today's sales are ${rev} and expenses are ${exp}. Add the missing cost price(s) in Inventory to see exact profit automatically.`;
       } else if (q.includes('slow') || q.includes('sad') || q.includes('stress') || q.includes('tired') || q.includes('encourage')) {
         text =
           lang === 'pidgin'
-            ? `Ah ${firstName}, I really feel you, market get slow days, and e fit tire person body and mind. Take small breath, drink water, no blame yourself. Right now ${merchant?.name ?? 'your shop'} still get ${products.length} goods worth about ${formatKobo(stockVal.primaryValueKobo, currency)}. Slow day no mean bad business, tomorrow fit scatter with blessings. I dey here with you!`
-            : `I hear you, ${firstName}, and it's completely okay to feel tired when sales are slow. Every strong business goes through quiet days. Right now ${merchant?.name ?? 'your shop'} still has ${products.length} product(s) tracked (worth about ${formatKobo(stockVal.primaryValueKobo, currency)}). Take a calm breath, consistency always wins, and better days are ahead. I'm right here with you.`;
+            ? `I hear you ${firstName}. Slow market days fit really wear person out, no lie. Take small break, drink water, and remember say one quiet day no cancel your hustle. Tomorrow go better.`
+            : `I hear you, ${firstName}. Quiet days in business can honestly feel heavy, so don't beat yourself up over it. Step back for a breather, reset your mind, and we can brainstorm a quick promo or WhatsApp push if you want to wake up tomorrow's sales.`;
       } else {
         text =
           lang === 'pidgin'
-            ? `Hello ${firstName}! I check ${merchant?.name ?? 'your shop'}: you get ${products.length} goods (${formatKobo(stockVal.primaryValueKobo, currency)} worth), today sales na ${formatKobo(todayCalc.netSalesRevenueKobo, currency)}, and credit owed na ${formatKobo(todayCalc.outstandingCreditKobo, currency)}. Right now my full chat network dey rest small, so ask about adding goods, low stock, today profit, or debt and I go help sharp-sharp!`
-            : `Hello ${firstName}! I checked ${merchant?.name ?? 'your shop'}: you have ${products.length} product(s) tracked (estimated worth ${formatKobo(stockVal.primaryValueKobo, currency)}), today's sales are ${formatKobo(todayCalc.netSalesRevenueKobo, currency)}, and customer credit owed is ${formatKobo(todayCalc.outstandingCreditKobo, currency)}. My full conversation service is temporarily unreachable from this device right now, so try asking again in a moment or ask me about adding products, low stock, today's profit, or slow-day encouragement.`;
+            ? `Hey ${firstName}, my live network dey reconnect small right now, so tap Retry in a second and I go give you full gist!`
+            : `Hey ${firstName}, my connection dropped for a moment, so tap Retry in a second and I'll give you a proper answer.`;
       }
 
       return {
@@ -683,7 +694,7 @@ export const assistantService = {
         sender: 'assistant',
         text,
         timestamp: new Date().toISOString(),
-        citations: [`${merchant?.name ?? 'Your shop'} live records`],
+        citations: isGreeting ? [] : [`Sticksmartix Assistant`],
       };
     };
 

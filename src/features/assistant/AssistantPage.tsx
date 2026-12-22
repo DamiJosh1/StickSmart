@@ -51,11 +51,11 @@ export function AssistantPage() {
   const welcomeText = useMemo(
     () =>
       language === 'pidgin'
-        ? `How far ${firstName}! I dey happy to yarn with you today. I sabi everything about ${activeMerchant.name}: your goods, sales, profit, expenses, and who owe you. You fit ask me about your shop or any life matter at all. Wetin dey your mind?`
+        ? `How far ${firstName}! Good to see you. Talk to me about anything at all, whether na business ideas, life gist, jokes, or your shop. Wetin dey your mind today?`
         : language === 'simple_ng'
-        ? `Hello ${firstName}! I am happy to talk with you today. I know your shop records for ${activeMerchant.name}: your goods, sales, gain, expenses, and customers owing you. Ask me anything about your business or your life.`
-        : `Hi ${firstName}, I'm really glad you're here! I know your full account details for ${activeMerchant.name}: your goods, sales, profit, expenses, and customer credit. Ask me anything about your shop, money, customers, or everyday life advice.`,
-    [language, firstName, activeMerchant.name]
+        ? `Hey ${firstName}! Good to have you here. You can talk to me about anything: business growth, money, life advice, or your shop. What is on your mind today?`
+        : `Hey ${firstName}! Good to see you. We can talk about anything: growing your business, creative ideas, life, tough decisions, or checking in on your shop. What's on your mind?`,
+    [language, firstName]
   );
 
   const suggestedPrompts = useMemo(
@@ -76,10 +76,7 @@ export function AssistantPage() {
       sender: 'assistant',
       text: welcomeText,
       timestamp: new Date().toISOString(),
-      citations: [
-        `${merchantProducts.length} product(s) tracked`,
-        `${merchantSales.length} recorded sale(s)`,
-      ],
+      citations: [],
     },
   ]);
 
