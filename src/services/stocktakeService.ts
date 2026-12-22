@@ -49,7 +49,7 @@ export const stocktakeService = {
     const session: StocktakeSession = {
       id: sessionId,
       merchantId: input.merchantId,
-      title: input.title.trim() || `Stock count — ${bDate}`,
+      title: input.title.trim() || `Stock count: ${bDate}`,
       scope: input.scope ?? 'Selected products',
       scopeDetail: input.scopeDetail?.trim() || undefined,
       blindCount: input.blindCount ?? false,

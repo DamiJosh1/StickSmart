@@ -190,7 +190,7 @@ export const assistantService = {
     return {
       lines,
       notice:
-        'Nothing has been recorded yet. Approximate amounts are marked Estimated — review and confirm to update stock.',
+        'Nothing has been recorded yet. Approximate amounts are marked Estimated, review and confirm to update stock.',
     };
   },
 
@@ -244,7 +244,7 @@ export const assistantService = {
         },
         {
           id: 'sp_2',
-          extractedLabel: 'Indomie Chicken packs (mixed stack — check 70g vs 120g)',
+          extractedLabel: 'Indomie Chicken packs (mixed stack, check 70g vs 120g)',
           matchedProductId: indomieSmall?.id ?? null,
           matchedProductName: indomieSmall?.name,
           suggestedQuantity: 14,
@@ -351,7 +351,7 @@ export const assistantService = {
           unit: 'trays',
           unitPrice: 19400,
           confidence: peak ? 'Medium' : 'Uncertain',
-          uncertaintyNote: 'Unit on invoice is "trays" — confirm conversion to pieces or create unit.',
+          uncertaintyNote: 'Unit on invoice is "trays", confirm conversion to pieces or create unit.',
           decision: 'Pending',
         },
         {
@@ -414,8 +414,15 @@ export const assistantService = {
       },
     });
 
-    const { computeStockValuation } = await import('../utils/stockValuation');
-    const stockVal = computeStockValuation(products);
+    const { computeLiveShopBalance } = await import('../utils/stockValuation');
+    const liveBalance = computeLiveShopBalance({
+      products,
+      sales,
+      customerPayments,
+      expenses,
+      refunds: state.refunds.filter((r) => r.merchantId === merchantId),
+    });
+    const stockVal = liveBalance.stockValuation;
 
     // Build accurate customer debtor summary
     const paymentsBySale = new Map<string, number>();
@@ -479,6 +486,10 @@ export const assistantService = {
         estimatedRetailValue: formatKobo(stockVal.retailValueKobo, currency),
         estimatedCostCapital: formatKobo(stockVal.costValueKobo, currency),
         estimatedGrossMarginPotential: formatKobo(stockVal.estimatedMarginKobo, currency),
+        netBalanceAfterExpenses: formatKobo(liveBalance.netBalanceKobo, currency),
+        totalExpensesDeducted: formatKobo(liveBalance.totalExpensesKobo, currency),
+        cashAtHand: formatKobo(liveBalance.cashAtHandKobo, currency),
+        moneyLeftAfterExpenses: formatKobo(liveBalance.netMoneyLeftKobo, currency),
       },
       productsCatalogue: products.slice(0, 60).map((p) => ({
         name: p.name,
@@ -608,7 +619,18 @@ export const assistantService = {
       );
 
       let text = '';
-      if (q.includes('low') || q.includes('finish') || q.includes('reorder')) {
+      const asksHowToAdd =
+        (q.includes('add') || q.includes('include') || q.includes('put') || q.includes('upload') || q.includes('bought before') || q.includes('old stock')) &&
+        (q.includes('product') || q.includes('good') || q.includes('item') || q.includes('stock') || q.includes('it in here'));
+
+      if (asksHowToAdd) {
+        text =
+          lang === 'pidgin'
+            ? `${firstName}, e very easy to put goods wey you don already buy before inside ${merchant?.name ?? 'your shop'}:\n\n1. Open **My Goods** (Inventory) and tap **+ Add goods**.\n2. Type the name and pick the unit (pieces, packs, cartons, etc.).\n3. Put your **selling price** and **buy price** (cost) so profit go calculate by itself.\n4. For **Opening physical quantity**, type how many still remain for your hand right now.\n5. Tap **Save**, e go join your stock worth immediately!\n\nIf you just buy new goods from supplier, use **Buy / Receive stock** instead.`
+            : lang === 'simple_ng'
+            ? `${firstName}, here is how to add goods you already bought before to ${merchant?.name ?? 'your shop'}:\n\n1. Open **My Goods** and tap **Add goods**.\n2. Enter the name and unit (pieces, packs, cartons, etc.).\n3. Enter the **selling price** and **buy price** so profit calculates automatically.\n4. Type how many you still have on hand in **Opening physical quantity**.\n5. Tap **Save**.\n\nFor brand-new deliveries you just bought, use **Buy / Receive stock**.`
+            : `${firstName}, here is how to include products you already bought before in ${merchant?.name ?? 'your shop'}:\n\n1. Open **Inventory** and tap **Add product**.\n2. Enter the product name and base unit (pieces, packs, cartons, etc.).\n3. Enter the **selling price** and **purchase cost price** (so profit calculates automatically).\n4. Enter how many you still have left in **Opening physical quantity**.\n5. Tap **Save**, your live stock worth will update automatically.\n\nWhen new stock arrives from a supplier later, use **Receive stock** instead.`;
+      } else if (q.includes('low') || q.includes('finish') || q.includes('reorder')) {
         if (lowItems.length === 0) {
           text =
             lang === 'pidgin'
@@ -619,11 +641,11 @@ export const assistantService = {
         } else {
           const list = lowItems
             .slice(0, 8)
-            .map((p) => `• ${p.name} (${p.expectedQuantity ?? '?'} ${p.baseUnit} — ${p.status.quantityState})`)
+            .map((p) => `• ${p.name} (${p.expectedQuantity ?? '?'} ${p.baseUnit}, ${p.status.quantityState})`)
             .join('\n');
           text =
             lang === 'pidgin'
-              ? `${firstName}, I check ${merchant?.name ?? 'your shop'} — these goods don almost finish:\n${list}\n\nTry plan to restock dem soon so customer no go turn back.`
+              ? `${firstName}, I check ${merchant?.name ?? 'your shop'}, these goods don almost finish:\n${list}\n\nTry plan to restock dem soon so customer no go turn back.`
               : lang === 'simple_ng'
               ? `${firstName}, here are the goods running low in ${merchant?.name ?? 'your shop'}:\n${list}\n\nTry buy more soon so your customers always find what they want.`
               : `${firstName}, here are the items currently low or out of stock in ${merchant?.name ?? 'your shop'}:\n${list}\n\nConsider restocking these soon so you don't miss sales.`;
@@ -642,18 +664,18 @@ export const assistantService = {
             ? `${firstName}, here is today for ${merchant?.name ?? 'your shop'}:\n• Total sales: ${rev}\n• Money spent: ${exp}\n• Profit left: ${profit}\n\nWell done! Keep recording every sale and expense.`
             : `${firstName}, here is today's snapshot for ${merchant?.name ?? 'your shop'}:\n• Sales revenue: ${rev}\n• Operating expenses: ${exp}\n• Estimated profit left: ${profit}\n\nGreat work staying on top of your numbers!`
           : lang === 'pidgin'
-          ? `${firstName}, today sales for ${merchant?.name ?? 'your shop'} na ${rev}, and expenses na ${exp}. I no fit show exact profit yet because some goods never get buy price — just open My Goods and add the buy price, e go show by itself!`
-          : `${firstName}, today's sales for ${merchant?.name ?? 'your shop'} are ${rev}, and expenses are ${exp}. To show exact profit automatically, add the missing purchase cost price(s) in Inventory — no need to click any calculate button!`;
+          ? `${firstName}, today sales for ${merchant?.name ?? 'your shop'} na ${rev}, and expenses na ${exp}. I no fit show exact profit yet because some goods never get buy price, just open My Goods and add the buy price, e go show by itself!`
+          : `${firstName}, today's sales for ${merchant?.name ?? 'your shop'} are ${rev}, and expenses are ${exp}. To show exact profit automatically, add the missing purchase cost price(s) in Inventory, no need to click any calculate button!`;
       } else if (q.includes('slow') || q.includes('sad') || q.includes('stress') || q.includes('tired') || q.includes('encourage')) {
         text =
           lang === 'pidgin'
-            ? `Ah ${firstName}, I really feel you — market get slow days, and e fit tire person body and mind. Take small breath, drink water, no blame yourself. Right now ${merchant?.name ?? 'your shop'} still get ${products.length} goods worth about ${formatKobo(stockVal.primaryValueKobo, currency)}. Slow day no mean bad business — tomorrow fit scatter with blessings. I dey here with you!`
-            : `I hear you, ${firstName}, and it's completely okay to feel tired when sales are slow. Every strong business goes through quiet days. Right now ${merchant?.name ?? 'your shop'} still has ${products.length} product(s) tracked (worth about ${formatKobo(stockVal.primaryValueKobo, currency)}). Take a calm breath — consistency always wins, and better days are ahead. I'm right here with you.`;
+            ? `Ah ${firstName}, I really feel you, market get slow days, and e fit tire person body and mind. Take small breath, drink water, no blame yourself. Right now ${merchant?.name ?? 'your shop'} still get ${products.length} goods worth about ${formatKobo(stockVal.primaryValueKobo, currency)}. Slow day no mean bad business, tomorrow fit scatter with blessings. I dey here with you!`
+            : `I hear you, ${firstName}, and it's completely okay to feel tired when sales are slow. Every strong business goes through quiet days. Right now ${merchant?.name ?? 'your shop'} still has ${products.length} product(s) tracked (worth about ${formatKobo(stockVal.primaryValueKobo, currency)}). Take a calm breath, consistency always wins, and better days are ahead. I'm right here with you.`;
       } else {
         text =
           lang === 'pidgin'
-            ? `Hello ${firstName}! I check ${merchant?.name ?? 'your shop'}: you get ${products.length} goods (${formatKobo(stockVal.primaryValueKobo, currency)} worth), today sales na ${formatKobo(todayCalc.netSalesRevenueKobo, currency)}, and credit owed na ${formatKobo(todayCalc.outstandingCreditKobo, currency)}. Right now my full chat network dey rest small, so ask about low stock, today profit, or debt and I go help sharp-sharp!`
-            : `Hello ${firstName}! I checked ${merchant?.name ?? 'your shop'}: you have ${products.length} product(s) tracked (estimated worth ${formatKobo(stockVal.primaryValueKobo, currency)}), today's sales are ${formatKobo(todayCalc.netSalesRevenueKobo, currency)}, and customer credit owed is ${formatKobo(todayCalc.outstandingCreditKobo, currency)}. My full conversation service is temporarily unreachable from this device right now, so try asking again in a moment or ask me about low stock, today's profit, or slow-day encouragement.`;
+            ? `Hello ${firstName}! I check ${merchant?.name ?? 'your shop'}: you get ${products.length} goods (${formatKobo(stockVal.primaryValueKobo, currency)} worth), today sales na ${formatKobo(todayCalc.netSalesRevenueKobo, currency)}, and credit owed na ${formatKobo(todayCalc.outstandingCreditKobo, currency)}. Right now my full chat network dey rest small, so ask about adding goods, low stock, today profit, or debt and I go help sharp-sharp!`
+            : `Hello ${firstName}! I checked ${merchant?.name ?? 'your shop'}: you have ${products.length} product(s) tracked (estimated worth ${formatKobo(stockVal.primaryValueKobo, currency)}), today's sales are ${formatKobo(todayCalc.netSalesRevenueKobo, currency)}, and customer credit owed is ${formatKobo(todayCalc.outstandingCreditKobo, currency)}. My full conversation service is temporarily unreachable from this device right now, so try asking again in a moment or ask me about adding products, low stock, today's profit, or slow-day encouragement.`;
       }
 
       return {
@@ -665,6 +687,9 @@ export const assistantService = {
       };
     };
 
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 28_000);
+
     try {
       const res = await fetch('/api/v1/assistant/ask', {
         method: 'POST',
@@ -672,6 +697,7 @@ export const assistantService = {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${token}`,
         },
+        signal: controller.signal,
         body: JSON.stringify({
           merchantId,
           question,
@@ -696,6 +722,9 @@ export const assistantService = {
       } | null;
 
       if (!res.ok || !json?.ok || !json.data?.answer) {
+        if (res.status === 503 || res.status === 429 || json?.error?.code === 'ASSISTANT_UNAVAILABLE') {
+          return buildLocalEmpatheticReply();
+        }
         throw new AppDomainError(
           (json?.error?.code as AppDomainError['code']) || 'ASSISTANT_UNAVAILABLE',
           json?.error?.message ||
@@ -718,8 +747,10 @@ export const assistantService = {
       if (err instanceof AppDomainError) {
         throw err;
       }
-      // Network/offline failure against static host: provide warm real-data reply instead of dead error
+      // Network/timeout/offline failure: provide warm real-data reply instead of dead silence
       return buildLocalEmpatheticReply();
+    } finally {
+      clearTimeout(timeoutId);
     }
   },
 };

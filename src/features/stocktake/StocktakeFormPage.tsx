@@ -46,7 +46,7 @@ export function StocktakeFormPage() {
 
   const [sessionStartIso] = useState<string>(() => new Date().toISOString());
   const [title, setTitle] = useState(
-    `Physical count — ${new Date().toLocaleDateString('en-NG', { day: 'numeric', month: 'short' })}`
+    `Physical count, ${new Date().toLocaleDateString('en-NG', { day: 'numeric', month: 'short' })}`
   );
   const [scope, setScope] = useState<NonNullable<StocktakeSession['scope']>>('Selected products');
   const [scopeDetail, setScopeDetail] = useState('');

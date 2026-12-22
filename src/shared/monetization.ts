@@ -710,8 +710,8 @@ export function evaluateSubscriptionEntitlement(
       ? 'Your renewal payment is past due. Renew before the grace period ends to avoid read-only mode.'
       : isReadOnly
       ? subscription.state === 'incomplete'
-        ? 'This workspace does not have an active free trial because your account already used its 7-day free trial on another workspace. Choose a package on Billing to unlock writing — your existing records and CSV exports remain available.'
-        : 'Your 7-day free trial or subscription period has ended. Your business is in read-only mode — your records are preserved and CSV exports remain available. Renew or subscribe to continue recording sales, purchases, and expenses.'
+        ? 'This workspace does not have an active free trial because your account already used its 7-day free trial on another workspace. Choose a package on Billing to unlock writing, your existing records and CSV exports remain available.'
+        : 'Your 7-day free trial or subscription period has ended. Your business is in read-only mode, your records are preserved and CSV exports remain available. Renew or subscribe to continue recording sales, purchases, and expenses.'
       : undefined;
 
   return {

@@ -136,7 +136,7 @@ export function RegisterPage() {
   return (
     <AuthLayout
       heading="Create Sticksmartix Account"
-      helperCopy="Start with a clean 7-day free trial — no card required and zero fake numbers."
+      helperCopy="Start with a clean 7-day free trial, no card required and zero fake numbers."
       asideHeading="Start Tracking Real Stock Right Away"
       asideTagline="Set up your shop in minutes with explicit pack & unit rules, guided deliveries, and a transparent counter ledger."
     >

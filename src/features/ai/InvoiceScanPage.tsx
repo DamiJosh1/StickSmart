@@ -429,7 +429,7 @@ export function InvoiceScanPage() {
                                 </Badge>
                                 {item.uncertaintyNote && (
                                   <span className="text-[11px] font-medium text-[var(--warning)]">
-                                    Low confidence — {item.uncertaintyNote}
+                                    Low confidence, {item.uncertaintyNote}
                                   </span>
                                 )}
                               </div>

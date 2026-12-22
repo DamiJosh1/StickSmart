@@ -279,9 +279,9 @@ export function ReturnsPage() {
                   value={stockCondition}
                   onChange={(e) => setStockCondition(e.target.value as ReturnStockCondition)}
                   options={[
-                    { value: 'Resalable', label: 'Resalable — returns to sellable stock' },
-                    { value: 'Awaiting inspection', label: 'Awaiting inspection — Quarantine stock' },
-                    { value: 'Damaged', label: 'Damaged — does NOT return to sellable stock' },
+                    { value: 'Resalable', label: 'Resalable, returns to sellable stock' },
+                    { value: 'Awaiting inspection', label: 'Awaiting inspection, Quarantine stock' },
+                    { value: 'Damaged', label: 'Damaged, does NOT return to sellable stock' },
                   ]}
                 />
 

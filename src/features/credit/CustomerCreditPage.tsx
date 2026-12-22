@@ -240,7 +240,7 @@ export function CustomerCreditPage() {
       <Modal
         open={Boolean(activeAccount)}
         onClose={() => setActiveAccount(null)}
-        title={`Collect repayment — ${activeAccount?.customerLabel ?? ''}`}
+        title={`Collect repayment: ${activeAccount?.customerLabel ?? ''}`}
         description={
           activeAccount
             ? `Linked to ${activeAccount.sale.reference} • Remaining balance: ${formatKobo(

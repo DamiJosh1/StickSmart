@@ -127,7 +127,7 @@ export function ProductDetailPage() {
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-[8px] border border-[#E7D8B6] bg-[#FFFDF7] px-4 py-2.5 text-[12px]">
           <span className="text-[var(--text-primary)]">
             {product.status.confidence === 'Unknown'
-              ? 'Count this product to enable reliable stock alerts — quantity is currently Unknown.'
+              ? 'Count this product to enable reliable stock alerts, quantity is currently Unknown.'
               : 'Low-stock alerts on this product rely on an Estimated count until physically verified.'}
           </span>
           <Button
@@ -406,7 +406,7 @@ export function ProductDetailPage() {
       <Modal
         open={adjustOpen}
         onClose={() => setAdjustOpen(false)}
-        title={`Adjust stock — ${product.name}`}
+        title={`Adjust stock: ${product.name}`}
         description="Adjustments create a new movement record without altering past history."
       >
         <form onSubmit={handleAdjustSubmit} className="flex flex-col gap-4">

@@ -1,6 +1,6 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { ArrowRight, Send, WifiOff } from 'lucide-react';
+import { AlertCircle, ArrowRight, RefreshCw, Send, WifiOff } from 'lucide-react';
 import { PageHeader } from '../../components/PageHeader';
 import { Card } from '../../components/Card';
 import { Button } from '../../components/Button';
@@ -51,10 +51,10 @@ export function AssistantPage() {
   const welcomeText = useMemo(
     () =>
       language === 'pidgin'
-        ? `How far ${firstName}! I dey happy to yarn with you today. I sabi everything about ${activeMerchant.name} — your goods, sales, profit, expenses, and who owe you. You fit ask me about your shop or any life matter at all. Wetin dey your mind?`
+        ? `How far ${firstName}! I dey happy to yarn with you today. I sabi everything about ${activeMerchant.name}: your goods, sales, profit, expenses, and who owe you. You fit ask me about your shop or any life matter at all. Wetin dey your mind?`
         : language === 'simple_ng'
-        ? `Hello ${firstName}! I am happy to talk with you today. I know your shop records for ${activeMerchant.name} — your goods, sales, gain, expenses, and customers owing you. Ask me anything about your business or your life.`
-        : `Hi ${firstName}, I'm really glad you're here! I know your full account details for ${activeMerchant.name} — your goods, sales, profit, expenses, and customer credit. Ask me anything about your shop, money, customers, or everyday life advice.`,
+        ? `Hello ${firstName}! I am happy to talk with you today. I know your shop records for ${activeMerchant.name}: your goods, sales, gain, expenses, and customers owing you. Ask me anything about your business or your life.`
+        : `Hi ${firstName}, I'm really glad you're here! I know your full account details for ${activeMerchant.name}: your goods, sales, profit, expenses, and customer credit. Ask me anything about your shop, money, customers, or everyday life advice.`,
     [language, firstName, activeMerchant.name]
   );
 
@@ -91,8 +91,17 @@ export function AssistantPage() {
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [lastFailedPrompt, setLastFailedPrompt] = useState('');
+  const chatScrollRef = useRef<HTMLDivElement | null>(null);
 
-  const sendPrompt = async (promptText: string) => {
+  useEffect(() => {
+    const el = chatScrollRef.current;
+    if (el) {
+      el.scrollTop = el.scrollHeight;
+    }
+  }, [messages, loading, error]);
+
+  const sendPrompt = async (promptText: string, options?: { isRetry?: boolean }) => {
     const trimmed = promptText.trim();
     if (!trimmed || loading || connectionStatus === 'Offline' || aiBlocked) return;
 
@@ -104,15 +113,18 @@ export function AssistantPage() {
         text: m.text,
       }));
 
-    const userMsg: AssistantMessage = {
-      id: `user_${Date.now()}`,
-      sender: 'user',
-      text: trimmed,
-      timestamp: new Date().toISOString(),
-    };
     setError('');
-    setMessages((prev) => [...prev, userMsg]);
-    setInput('');
+    setLastFailedPrompt('');
+    if (!options?.isRetry) {
+      const userMsg: AssistantMessage = {
+        id: `user_${Date.now()}`,
+        sender: 'user',
+        text: trimmed,
+        timestamp: new Date().toISOString(),
+      };
+      setMessages((prev) => [...prev, userMsg]);
+      setInput('');
+    }
     setLoading(true);
 
     try {
@@ -122,7 +134,12 @@ export function AssistantPage() {
       });
       setMessages((prev) => [...prev, reply]);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to process assistant request.');
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Could not get a reply right now. Please tap Retry.'
+      );
+      setLastFailedPrompt(trimmed);
     } finally {
       setLoading(false);
     }
@@ -162,15 +179,6 @@ export function AssistantPage() {
         </div>
       )}
 
-      {error && (
-        <div
-          role="alert"
-          className="mb-4 rounded-[8px] border border-[var(--danger)]/30 bg-[var(--danger-bg)] px-4 py-3 text-[13px] text-[var(--danger)]"
-        >
-          {error}
-        </div>
-      )}
-
       <div className="grid grid-cols-1 gap-6 min-[1200px]:grid-cols-12">
         {/* Conversation column */}
         <div className="min-[1200px]:col-span-8">
@@ -194,7 +202,10 @@ export function AssistantPage() {
               </div>
             </div>
 
-            <div className="flex max-h-[520px] flex-col gap-4 overflow-y-auto px-5 py-5">
+            <div
+              ref={chatScrollRef}
+              className="flex max-h-[520px] flex-col gap-4 overflow-y-auto px-5 py-5 scroll-smooth"
+            >
               {messages.map((msg) => (
                 <div
                   key={msg.id}
@@ -258,9 +269,35 @@ export function AssistantPage() {
                 </div>
               ))}
               {loading && (
-                <p className="text-[13px] text-[var(--text-secondary)]">
-                  {t(language, 'asst.thinking')}
-                </p>
+                <div
+                  role="status"
+                  aria-live="polite"
+                  className="flex items-center gap-2.5 rounded-[8px] border border-[var(--border)] bg-[var(--surface)] px-4 py-3 text-[13px] text-[var(--text-secondary)]"
+                >
+                  <span className="inline-block h-2.5 w-2.5 animate-pulse rounded-full bg-[var(--accent)]" />
+                  <span>{t(language, 'asst.thinking')}</span>
+                </div>
+              )}
+              {error && (
+                <div
+                  role="alert"
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-[8px] border border-[var(--danger)]/30 bg-[var(--danger-bg)] px-4 py-3 text-[13px] text-[var(--danger)]"
+                >
+                  <div className="flex items-start gap-2">
+                    <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                    <span>{error}</span>
+                  </div>
+                  {lastFailedPrompt && (
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      leftIcon={<RefreshCw className="h-3.5 w-3.5" />}
+                      onClick={() => void sendPrompt(lastFailedPrompt, { isRetry: true })}
+                    >
+                      Retry
+                    </Button>
+                  )}
+                </div>
               )}
             </div>
 

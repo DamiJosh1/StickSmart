@@ -167,7 +167,7 @@ export function ReconciliationPage() {
             min="0"
             value={cashWithdrawals}
             onChange={(e) => setCashWithdrawals(e.target.value)}
-            helperText="Recorded separately — never treated as a business expense."
+            helperText="Recorded separately, never treated as a business expense."
           />
           <Input
             label={`Actual counted cash (${activeMerchant.currency})`}
@@ -320,7 +320,7 @@ export function ReconciliationPage() {
               <li key={tr.id} className="flex items-center justify-between py-2.5">
                 <div>
                   <span className="font-medium text-[var(--text-primary)]">
-                    {tr.reference} — {tr.description}
+                    {tr.reference}, {tr.description}
                   </span>
                   <p className="text-[11px] text-[var(--text-tertiary)]">
                     {formatDateTime(tr.recordedAt)}

@@ -38,7 +38,7 @@ export interface GeminiExtractedSaleCandidate {
 
 export type GeminiSaleExtractor = (inputText: string) => Promise<GeminiExtractedSaleCandidate[]>;
 
-const GEMINI_MODEL = 'gemini-4-hydrogen';
+const GEMINI_MODEL = 'gemini-helium';
 const PARSER_VERSION = '2.0.0';
 const RATE_LIMIT_WINDOW_MS = 60_000;
 const RATE_LIMIT_MAX_PER_MERCHANT = 30;

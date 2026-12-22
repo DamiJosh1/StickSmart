@@ -230,7 +230,7 @@ export function ExpensesPage() {
               </Button>
             </div>
             <p className="mt-1 text-[12px] text-[var(--text-secondary)]">
-              Do not enter stock purchases for resale here — use Receive Stock for goods bought.
+              Do not enter stock purchases for resale here, use Receive Stock for goods bought.
             </p>
 
             {error && (

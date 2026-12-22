@@ -140,7 +140,7 @@ export function QuickSaleEntryPage() {
     <div className="mx-auto max-w-4xl">
       <PageHeader
         title="Quick phrase & voice sale entry"
-        subtitle="Dictate or type sold items — approximate phrases are tagged Estimated, and original text stays visible."
+        subtitle="Dictate or type sold items, approximate phrases are tagged Estimated, and original text stays visible."
         breadcrumbs={[
           { label: 'Sales', to: ROUTES.SALES },
           { label: 'Record a sale', to: ROUTES.SALES_NEW },

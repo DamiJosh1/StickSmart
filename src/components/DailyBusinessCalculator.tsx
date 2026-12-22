@@ -18,7 +18,7 @@ import {
 } from '../services/calculatorService';
 import type { CalculatorMetricKey } from '../types';
 import { formatKobo } from '../utils/money';
-import { computeStockValuation, formatMaybeMaskedKobo } from '../utils/stockValuation';
+import { computeLiveShopBalance, formatMaybeMaskedKobo } from '../utils/stockValuation';
 import { Badge } from './Badge';
 import { Button } from './Button';
 import { Card } from './Card';
@@ -69,10 +69,18 @@ export function DailyBusinessCalculator() {
     ]
   );
 
-  const stockValuation = useMemo(
-    () => computeStockValuation(products.filter((p) => p.merchantId === activeMerchant.id)),
-    [products, activeMerchant.id]
+  const liveBalance = useMemo(
+    () =>
+      computeLiveShopBalance({
+        products: products.filter((p) => p.merchantId === activeMerchant.id),
+        sales: sales.filter((s) => s.merchantId === activeMerchant.id),
+        customerPayments: customerPayments.filter((p) => p.merchantId === activeMerchant.id),
+        expenses: expenses.filter((e) => e.merchantId === activeMerchant.id),
+        refunds: refunds.filter((r) => r.merchantId === activeMerchant.id),
+      }),
+    [products, sales, customerPayments, expenses, refunds, activeMerchant.id]
   );
+  const stockValuation = liveBalance.stockValuation;
 
   const currency = activeMerchant.currency;
 
@@ -284,21 +292,65 @@ export function DailyBusinessCalculator() {
           onExplain={() => setExplainMetric('outstandingCredit')}
         />
 
-        {/* Quick operational summary card for Goods bought, Live stock worth & Losses */}
+        {/* Quick live balance & operational summary card */}
         <div className="flex flex-col justify-between rounded-[10px] border border-[var(--border)] bg-[var(--app-bg)] p-4">
           <div className="space-y-2 text-[12px]">
+            <button
+              type="button"
+              onClick={() => navigate(ROUTES.EXPENSES)}
+              className="flex w-full items-center justify-between text-left hover:text-[var(--accent)] cursor-pointer"
+            >
+              <span className="font-medium text-[var(--text-primary)]">
+                {t(language, 'topbar.stockLabel').replace(':', '')}
+              </span>
+              <span
+                className={`font-bold tabular-nums ${
+                  liveBalance.netBalanceKobo !== null && liveBalance.netBalanceKobo < 0
+                    ? 'text-[var(--danger)]'
+                    : 'text-[var(--accent)]'
+                }`}
+              >
+                {formatMaybeMaskedKobo(liveBalance.netBalanceKobo, currency, balancesHidden, {
+                  incompleteLabel: t(language, 'topbar.notSet'),
+                })}
+              </span>
+            </button>
             <button
               type="button"
               onClick={() => navigate(ROUTES.INVENTORY)}
               className="flex w-full items-center justify-between text-left hover:text-[var(--accent)] cursor-pointer"
             >
               <span className="text-[var(--text-secondary)]">{t(language, 'calc.goodsOnHand')}</span>
-              <span className="font-semibold tabular-nums text-[var(--accent)]">
+              <span className="font-semibold tabular-nums text-[var(--text-primary)]">
                 {formatMaybeMaskedKobo(stockValuation.primaryValueKobo, currency, balancesHidden, {
                   incompleteLabel: t(language, 'topbar.notSet'),
                 })}
               </span>
             </button>
+            <button
+              type="button"
+              onClick={() => navigate(ROUTES.EXPENSES)}
+              className="flex w-full items-center justify-between text-left hover:text-[var(--accent)] cursor-pointer"
+            >
+              <span className="text-[var(--text-secondary)]">{t(language, 'topbar.expensesDeducted')}</span>
+              <span
+                className={`font-semibold tabular-nums ${
+                  liveBalance.totalExpensesKobo > 0 ? 'text-[var(--danger)]' : 'text-[var(--text-primary)]'
+                }`}
+              >
+                {balancesHidden
+                  ? '••••••'
+                  : liveBalance.totalExpensesKobo > 0
+                  ? `−${formatMaybeMaskedKobo(liveBalance.totalExpensesKobo, currency, false)}`
+                  : formatMaybeMaskedKobo(0, currency, false)}
+              </span>
+            </button>
+            <div className="flex w-full items-center justify-between text-left border-t border-[var(--border-subtle)] pt-1.5">
+              <span className="text-[var(--text-secondary)]">{t(language, 'topbar.cashAtHand')}</span>
+              <span className="font-semibold tabular-nums text-[var(--text-primary)]">
+                {formatMaybeMaskedKobo(liveBalance.cashAtHandKobo, currency, balancesHidden)}
+              </span>
+            </div>
             <button
               type="button"
               onClick={() => setDrillMetric('goodsBought')}
@@ -372,7 +424,7 @@ export function DailyBusinessCalculator() {
                     <span className="min-w-0 truncate text-[var(--text-primary)]">
                       {line.productName}{' '}
                       <span className="text-[var(--text-secondary)]">
-                        — {line.quantity} {line.unit}
+                        · {line.quantity} {line.unit}
                       </span>
                     </span>
                     <span className="shrink-0 font-semibold tabular-nums text-[var(--text-primary)]">
@@ -412,7 +464,7 @@ export function DailyBusinessCalculator() {
                       <span className="min-w-0 truncate text-[var(--text-primary)]">
                         {line.productName}{' '}
                         <span className="text-[var(--text-secondary)]">
-                          — {line.quantity} {line.unit}
+                          · {line.quantity} {line.unit}
                         </span>
                       </span>
                       <span className="shrink-0 font-semibold tabular-nums text-[var(--text-primary)]">

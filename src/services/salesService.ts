@@ -182,7 +182,7 @@ export const salesService = {
             product.status.confidence === 'Unknown'
               ? 'Sale recorded, but opening physical count is still Unknown.'
               : exceedsExpected
-              ? 'Sold past recorded expected stock — physical count recommended.'
+              ? 'Sold past recorded expected stock, physical count recommended.'
               : 'Based on recorded sales and receipts since last physical count.',
           lastVerifiedAt: product.status.lastVerifiedAt,
         },
@@ -203,7 +203,7 @@ export const salesService = {
         notes: isOffline
           ? 'Recorded offline (pending sync).'
           : exceedsExpected
-          ? 'Sold past expected stock — count check flagged.'
+          ? 'Sold past expected stock, count check flagged.'
           : undefined,
         recordedBy,
         recordedAt: now,
@@ -356,7 +356,7 @@ export const salesService = {
           reference: `${target.reference}-CAN`,
           sourceType: 'adjustment',
           sourceId: target.id,
-          notes: `Sale cancelled (${reason}) — goods returned / not handed to customer.`,
+          notes: `Sale cancelled (${reason}), goods returned / not handed to customer.`,
           recordedBy,
           recordedAt: now,
           businessDate: target.businessDate,

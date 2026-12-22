@@ -44,7 +44,7 @@ export function QuickStockLookupModal({ open, onClose }: QuickStockLookupModalPr
       title="Quick stock lookup"
       description={
         connectionStatus === 'Offline'
-          ? 'Offline mode — showing cached local inventory on this device.'
+          ? 'Offline mode, showing cached local inventory on this device.'
           : 'Instant check of shelf stock, verification status, prices, and 1-tap actions.'
       }
       maxWidthClass="max-w-2xl"

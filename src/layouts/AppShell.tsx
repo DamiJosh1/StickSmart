@@ -233,7 +233,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <ShieldAlert className="h-4 w-4 shrink-0" aria-hidden="true" />
               <span>
                 {entitlement.reasonMessage ||
-                  'Subscription inactive. Workspace is in read-only mode — records are preserved and CSV exports remain open.'}
+                  'Subscription inactive. Workspace is in read-only mode, records are preserved and CSV exports remain open.'}
               </span>
             </div>
             <div className="flex items-center gap-3 text-[12px] font-semibold">
@@ -258,7 +258,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <div className="flex items-center gap-2">
               <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
               <span>
-                Renewal payment past due — {entitlement.graceDaysRemaining} day(s) left in grace
+                Renewal payment past due, {entitlement.graceDaysRemaining} day(s) left in grace
                 period before read-only mode starts.
               </span>
             </div>

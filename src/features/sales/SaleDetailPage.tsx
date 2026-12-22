@@ -234,7 +234,7 @@ export function SaleDetailPage() {
                 className="mt-1"
               />
               <span>
-                <strong>Goods were NOT given to customer (or were returned undamaged)</strong> — add the sold quantities back into expected stock.
+                <strong>Goods were NOT given to customer (or were returned undamaged)</strong>, add the sold quantities back into expected stock.
               </span>
             </label>
           </div>

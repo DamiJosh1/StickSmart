@@ -119,7 +119,7 @@ export function OnboardingPage() {
     }
     let resolvedStoreName = primaryStoreName;
     if (step === 2 && !primaryStoreName.trim()) {
-      resolvedStoreName = `${businessName.trim()} — Main Store`;
+      resolvedStoreName = `${businessName.trim()} (Main Store)`;
       setPrimaryStoreName(resolvedStoreName);
     }
     if (step < 4) {
@@ -185,7 +185,7 @@ export function OnboardingPage() {
         currency,
         timezone,
         operatingMode,
-        primaryStoreName: primaryStoreName.trim() || `${businessName.trim()} — Main Store`,
+        primaryStoreName: primaryStoreName.trim() || `${businessName.trim()} (Main Store)`,
         primaryStoreAddress: primaryStoreAddress.trim() || undefined,
       });
 
@@ -203,7 +203,7 @@ export function OnboardingPage() {
   };
 
   const stepLabels = ['Business details', 'Primary store', 'Operating mode', 'Review & launch'];
-  const effectiveStoreName = primaryStoreName.trim() || `${businessName.trim() || 'Business'} — Main Store`;
+  const effectiveStoreName = primaryStoreName.trim() || `${businessName.trim() || 'Business'} (Main Store)`;
   const emailVerified = Boolean(user?.emailVerified) || isDemoMode;
 
   useEffect(() => {
@@ -423,7 +423,7 @@ export function OnboardingPage() {
                 label="Primary store name"
                 value={primaryStoreName}
                 onChange={(e) => setPrimaryStoreName(e.target.value)}
-                placeholder={`${businessName.trim() || 'Shop'} — Main Store`}
+                placeholder={`${businessName.trim() || 'Shop'} (Main Store)`}
               />
 
               <Input

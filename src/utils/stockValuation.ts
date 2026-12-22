@@ -1,4 +1,12 @@
-import type { Kobo, Product } from '../types';
+import type {
+  CustomerPayment,
+  Expense,
+  ExpenseCategory,
+  Kobo,
+  Product,
+  RefundRecord,
+  Sale,
+} from '../types';
 import { formatKobo, nairaToKobo } from './money';
 
 export const MASKED_BALANCE_LABEL = '••••••';
@@ -18,6 +26,39 @@ export interface StockValuationSummary {
   estimatedMarginKobo: Kobo | null;
   primaryValueKobo: Kobo | null;
   primaryBasis: 'retail' | 'cost' | 'none';
+}
+
+export interface ExpenseBreakdownItem {
+  category: ExpenseCategory;
+  amountKobo: Kobo;
+  count: number;
+}
+
+export interface LiveShopBalanceSummary {
+  stockValuation: StockValuationSummary;
+  /** Remaining goods worth (auto-deducts when goods are sold/lost) */
+  goodsRemainingKobo: Kobo | null;
+  /** All confirmed/active operating expenses deducted */
+  totalExpensesKobo: Kobo;
+  expenseCount: number;
+  /** Cash-paid operating expenses */
+  cashExpensesKobo: Kobo;
+  /** Transfer/POS/other-paid operating expenses */
+  nonCashExpensesKobo: Kobo;
+  /** Grouped breakdown showing what expenses were used for */
+  expenseBreakdown: ExpenseBreakdownItem[];
+  /** Headline top balance: goods remaining minus recorded operating expenses */
+  netBalanceKobo: Kobo | null;
+  /** Total money collected from sales + customer credit repayments − refunds */
+  totalCollectedKobo: Kobo;
+  cashCollectedKobo: Kobo;
+  nonCashCollectedKobo: Kobo;
+  cashRefundsKobo: Kobo;
+  nonCashRefundsKobo: Kobo;
+  /** Cash left in hand: cash sales/repayments − cash refunds − cash expenses */
+  cashAtHandKobo: Kobo;
+  /** Total money left across cash + transfer/POS after paying expenses */
+  netMoneyLeftKobo: Kobo;
 }
 
 /**
@@ -122,6 +163,131 @@ export function computeStockValuation(products: Product[]): StockValuationSummar
     estimatedMarginKobo: pairedCount > 0 ? pairedRetailSumKobo - pairedCostSumKobo : null,
     primaryValueKobo,
     primaryBasis,
+  };
+}
+
+/**
+ * Computes the live shop balance where:
+ * - Every sale reduces remaining goods worth automatically via expectedQuantity.
+ * - Every active operating expense is deducted from the headline balance AND from money/cash left.
+ * - Cancelled or Reversed records are excluded so figures always stay honest.
+ */
+export function computeLiveShopBalance(input: {
+  products: Product[];
+  sales: Sale[];
+  customerPayments?: CustomerPayment[];
+  expenses: Expense[];
+  refunds?: RefundRecord[];
+}): LiveShopBalanceSummary {
+  const {
+    products,
+    sales,
+    customerPayments = [],
+    expenses,
+    refunds = [],
+  } = input;
+
+  const stockValuation = computeStockValuation(products);
+
+  // Active operating expenses (exclude Cancelled / Reversed)
+  let totalExpensesKobo = 0;
+  let cashExpensesKobo = 0;
+  let nonCashExpensesKobo = 0;
+  let expenseCount = 0;
+  const byCat = new Map<ExpenseCategory, { amountKobo: Kobo; count: number }>();
+
+  for (const exp of expenses) {
+    if (exp.recordStatus === 'Cancelled' || exp.recordStatus === 'Reversed') continue;
+    const amtKobo = nairaToKobo(exp.amount || 0);
+    if (amtKobo <= 0) continue;
+    totalExpensesKobo += amtKobo;
+    expenseCount += 1;
+    if (exp.paymentMethod === 'Cash') {
+      cashExpensesKobo += amtKobo;
+    } else {
+      nonCashExpensesKobo += amtKobo;
+    }
+    const prev = byCat.get(exp.category) ?? { amountKobo: 0, count: 0 };
+    byCat.set(exp.category, { amountKobo: prev.amountKobo + amtKobo, count: prev.count + 1 });
+  }
+
+  const expenseBreakdown: ExpenseBreakdownItem[] = Array.from(byCat.entries())
+    .map(([category, info]) => ({ category, amountKobo: info.amountKobo, count: info.count }))
+    .sort((a, b) => b.amountKobo - a.amountKobo);
+
+  // Cash / Transfer / POS collected from sales and customer repayments
+  let cashCollectedKobo = 0;
+  let nonCashCollectedKobo = 0;
+
+  for (const sale of sales) {
+    if (sale.recordStatus === 'Cancelled' || sale.recordStatus === 'Reversed') continue;
+    const totalKobo = nairaToKobo(sale.totalAmount ?? 0);
+    const paidAtSaleKobo =
+      sale.paymentMethod === 'Credit / unpaid'
+        ? nairaToKobo(sale.paidAmount ?? 0)
+        : sale.paidAmount != null
+        ? nairaToKobo(sale.paidAmount)
+        : totalKobo;
+    if (paidAtSaleKobo <= 0) continue;
+    if (sale.paymentMethod === 'Cash') {
+      cashCollectedKobo += paidAtSaleKobo;
+    } else if (sale.paymentMethod === 'Credit / unpaid') {
+      // Partial deposit without explicit method defaults to cash bucket only if paid
+      cashCollectedKobo += paidAtSaleKobo;
+    } else {
+      nonCashCollectedKobo += paidAtSaleKobo;
+    }
+  }
+
+  for (const cp of customerPayments) {
+    const amtKobo = nairaToKobo(cp.amount ?? 0);
+    if (amtKobo <= 0) continue;
+    if (cp.method === 'Cash') {
+      cashCollectedKobo += amtKobo;
+    } else {
+      nonCashCollectedKobo += amtKobo;
+    }
+  }
+
+  // Cash & Transfer refunds deducted from collected money
+  let cashRefundsKobo = 0;
+  let nonCashRefundsKobo = 0;
+  for (const ref of refunds) {
+    if (ref.recordStatus === 'Cancelled' || ref.recordStatus === 'Reversed') continue;
+    const amtKobo = nairaToKobo(ref.refundAmount ?? 0);
+    if (amtKobo <= 0) continue;
+    if (ref.outcome === 'Cash refund') {
+      cashRefundsKobo += amtKobo;
+    } else if (ref.outcome === 'Transfer refund') {
+      nonCashRefundsKobo += amtKobo;
+    }
+  }
+
+  const totalCollectedKobo =
+    cashCollectedKobo + nonCashCollectedKobo - cashRefundsKobo - nonCashRefundsKobo;
+  const cashAtHandKobo = cashCollectedKobo - cashRefundsKobo - cashExpensesKobo;
+  const netMoneyLeftKobo = totalCollectedKobo - totalExpensesKobo;
+
+  const goodsRemainingKobo = stockValuation.primaryValueKobo;
+  const netBalanceKobo =
+    goodsRemainingKobo !== null ? goodsRemainingKobo - totalExpensesKobo : null;
+
+  return {
+    stockValuation,
+    goodsRemainingKobo,
+    totalExpensesKobo,
+    expenseCount,
+    cashExpensesKobo,
+    nonCashExpensesKobo,
+    expenseBreakdown,
+    netBalanceKobo,
+    totalCollectedKobo,
+    cashCollectedKobo,
+    nonCashCollectedKobo,
+    cashRefundsKobo,
+    nonCashRefundsKobo,
+    cashAtHandKobo,
+    netMoneyLeftKobo,
   };
 }
 

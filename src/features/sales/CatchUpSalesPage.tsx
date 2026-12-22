@@ -103,7 +103,7 @@ export function CatchUpSalesPage() {
         businessDate,
         entryType: 'Late entry',
         periodCovered,
-        notes: `Caught up (${periodCovered})${method === 'approximate' ? ' — Estimated quantities' : ''}`,
+        notes: `Caught up (${periodCovered})${method === 'approximate' ? ', Estimated quantities' : ''}`,
         sellAnyway: true,
       });
       showToast({
@@ -519,7 +519,7 @@ export function CatchUpSalesPage() {
               <li key={u.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
                 <div>
                   <p className="font-semibold text-[var(--text-primary)]">
-                    {u.reference} — {formatKobo(nairaToKobo(u.amount), activeMerchant.currency)} ({u.paymentMethod})
+                    {u.reference}, {formatKobo(nairaToKobo(u.amount), activeMerchant.currency)} ({u.paymentMethod})
                   </p>
                   <p className="text-[12px] text-[var(--text-secondary)]">
                     {u.businessDate} ({u.periodCovered}) {u.notes ? `• ${u.notes}` : ''}

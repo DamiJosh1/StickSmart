@@ -239,7 +239,7 @@ export function RecordListModal({
     <Modal
       open={open}
       onClose={onClose}
-      title={`${explanation.title} — Supporting records`}
+      title={`${explanation.title}: Supporting records`}
       description={`${calculator.range.labelInWords} • Formula: ${explanation.formula}`}
       maxWidthClass="max-w-3xl"
       footer={

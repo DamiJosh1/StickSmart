@@ -1,6 +1,10 @@
 import { billingService } from './billingService';
 import { computeQuantityState, getStoreState, setStoreState, simulateDelay } from './dataStore';
-import { persistWorkspaceDoc, persistWorkspaceDocs, type WorkspaceWriteOp } from './workspaceFirestoreService';
+import {
+  persistWorkspaceDoc,
+  persistWorkspaceDocs,
+  type WorkspaceWriteOp,
+} from './workspaceFirestoreService';
 import type {
   MovementReason,
   PackagingConversion,

@@ -247,7 +247,7 @@ export function ReportsPage() {
               Sticksmartix Operational Report
             </p>
             <h1 className="text-[18px] font-bold text-[#17212F]">
-              {activeMerchant.name} — {activeMeta.label}
+              {activeMerchant.name} ({activeMeta.label})
             </h1>
             <p className="text-[12px] text-[#344054]">
               Period: {calculator.range.labelInWords} ({activeMerchant.timezone})
@@ -437,7 +437,7 @@ export function ReportsPage() {
                   <p className="font-medium text-[var(--text-primary)]">Cost of goods sold (COGS)</p>
                   <p className="text-[12px] text-[var(--text-secondary)]">
                     {calculator.cogsKobo === null
-                      ? `Incomplete — ${calculator.missingCostLineCount} sold line(s) missing cost`
+                      ? `Incomplete, ${calculator.missingCostLineCount} sold line(s) missing cost`
                       : 'Based on unit cost snapshot at time of sale'}
                   </p>
                 </div>
@@ -517,7 +517,7 @@ export function ReportsPage() {
                   Stock losses (shown separately):{' '}
                 </span>
                 <span className="text-[var(--text-secondary)]">
-                  {calculator.stockLossCount} record(s) — damaged, expired, spoiled, missing, or internal use
+                  {calculator.stockLossCount} record(s), damaged, expired, spoiled, missing, or internal use
                 </span>
               </div>
               <button
@@ -1322,7 +1322,7 @@ export function ReportsPage() {
               <p className="mt-1 text-[11px] text-[var(--text-secondary)]">
                 {bundle.valuation.isComplete
                   ? `${bundle.valuation.valuedProductCount} in-stock product(s) valued`
-                  : `Incomplete — ${bundle.valuation.missingCostCount} product(s) missing cost`}
+                  : `Incomplete, ${bundle.valuation.missingCostCount} product(s) missing cost`}
               </p>
             </Card>
             <Card padding="sm">

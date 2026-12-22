@@ -1125,7 +1125,7 @@ export const authService = {
       timezone: input.timezone || 'Africa/Lagos',
       operatingMode: mapOperatingModeToBackend(input.operatingMode),
       primaryStore: {
-        name: input.primaryStoreName?.trim() || `${input.businessName.trim()} — Main Store`,
+        name: input.primaryStoreName?.trim() || `${input.businessName.trim()} (Main Store)`,
         ...(input.primaryStoreAddress?.trim()
           ? { address: input.primaryStoreAddress.trim() }
           : {}),

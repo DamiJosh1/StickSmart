@@ -52,13 +52,13 @@ export function resolveBusinessDateRange(
   const today = toBusinessDate(nowDate, timezone);
   let startDate = today;
   let endDate = today;
-  let labelInWords = `Today — ${formatBusinessDateWords(today)}`;
+  let labelInWords = `Today, ${formatBusinessDateWords(today)}`;
 
   if (preset === 'yesterday') {
     const yesterday = shiftBusinessDate(today, -1);
     startDate = yesterday;
     endDate = yesterday;
-    labelInWords = `Yesterday — ${formatBusinessDateWords(yesterday)}`;
+    labelInWords = `Yesterday, ${formatBusinessDateWords(yesterday)}`;
   } else if (preset === 'this_week') {
     const [y, m, d] = today.split('-').map(Number);
     const utcMid = new Date(Date.UTC(y, (m || 1) - 1, d || 1, 12, 0, 0));
@@ -607,12 +607,12 @@ export function calculateDailyBusiness(input: CalculateDailyBusinessInput): Dail
   const completenessReasons: string[] = [];
   if (missingCostLineCount > 0) {
     completenessReasons.push(
-      `Buy price is missing for ${missingCostLineCount} sold item(s) (${formatKobo(missingCostSalesKobo, merchant.currency)} in sales) — add cost prices in Inventory to show exact profit.`
+      `Buy price is missing for ${missingCostLineCount} sold item(s) (${formatKobo(missingCostSalesKobo, merchant.currency)} in sales), add cost prices in Inventory to show exact profit.`
     );
   }
   if (unallocatedSalesKobo > 0) {
     completenessReasons.push(
-      `${formatKobo(unallocatedSalesKobo, merchant.currency)} in quick sales has no product name linked yet — match them to products anytime.`
+      `${formatKobo(unallocatedSalesKobo, merchant.currency)} in quick sales has no product name linked yet, match them to products anytime.`
     );
   }
   if (hasMissingPriceLines) {
@@ -629,7 +629,7 @@ export function calculateDailyBusiness(input: CalculateDailyBusinessInput): Dail
     );
   }
   if (resolvedRange.spansUnclosedToday && !closedToday && hasAnyRecords) {
-    completenessReasons.push('Today is still open — your numbers keep updating live until you close the day.');
+    completenessReasons.push('Today is still open, your numbers keep updating live until you close the day.');
   }
 
   let level: DataCompletenessLevel = 'Complete';

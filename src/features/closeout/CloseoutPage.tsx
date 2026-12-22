@@ -378,7 +378,7 @@ export function CloseoutPage() {
                           onChange={(e) => setAckUnresolved(e.target.checked)}
                           className="h-4 w-4 accent-[var(--accent)]"
                         />
-                        I have reviewed these unresolved items — close anyway
+                        I have reviewed these unresolved items, close anyway
                       </label>
                     </div>
                   )}
@@ -412,7 +412,7 @@ export function CloseoutPage() {
           <div className="mb-4 flex flex-wrap items-start justify-between gap-3 border-b border-[var(--border)] pb-4">
             <div>
               <h2 className="text-[20px] font-bold text-[var(--text-primary)]">
-                Daily Summary Report — {activeMerchant.name}
+                Daily Summary Report: {activeMerchant.name}
               </h2>
               <p className="mt-1 text-[13px] text-[var(--text-secondary)]">
                 Business date: <strong>{selectedDate}</strong> • Status:{' '}

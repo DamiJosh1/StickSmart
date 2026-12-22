@@ -51,7 +51,7 @@ export function getComputedNotifications(
       merchantId,
       type: 'pending_invoice',
       title: `Confirm delivery for ${pur.reference}`,
-      context: `${pur.supplierName || 'Supplier'} invoice uploaded — quantities have not entered stock yet.`,
+      context: `${pur.supplierName || 'Supplier'} invoice uploaded, quantities have not entered stock yet.`,
       timestamp: pur.recordedAt || nowIso,
       read: storedById.get(id)?.read ?? false,
       priority: 'normal',
@@ -176,7 +176,7 @@ export function getComputedNotifications(
       id,
       merchantId,
       type: 'billing_alert',
-      title: 'Renewal payment needed — grace period active',
+      title: 'Renewal payment needed, grace period active',
       context:
         ent.reasonMessage || 'Retry payment on Billing before your grace period expires.',
       timestamp: nowIso,
@@ -193,8 +193,8 @@ export function getComputedNotifications(
       type: 'billing_alert',
       title:
         ent.state === 'suspended'
-          ? 'Account suspended — read-only access'
-          : 'Trial or subscription expired — read-only mode',
+          ? 'Account suspended, read-only access'
+          : 'Trial or subscription expired, read-only mode',
       context:
         ent.reasonMessage ||
         'All existing records remain preserved and CSV reports can be exported anytime. Subscribe to restore write access.',

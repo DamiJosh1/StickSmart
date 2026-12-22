@@ -15,7 +15,7 @@ export function AuthLayout({
   heading,
   helperCopy,
   asideHeading = 'Run Every Counter & Shelf With Clarity',
-  asideTagline = 'From verified stock counts and 3-tap sales to end-of-day closeout and multi-branch control—built for real retail speed.',
+  asideTagline = 'From verified stock counts and 3-tap sales to end-of-day closeout and multi-branch control, built for real retail speed.',
   asideContent,
   children,
 }: AuthLayoutProps) {

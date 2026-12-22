@@ -93,7 +93,7 @@ export function getReadableFirestoreErrorMessage(error: unknown, fallback = 'Una
       const parsed = JSON.parse(raw) as { error?: string };
       const inner = parsed.error || '';
       if (/permission-denied|insufficient permissions/i.test(inner)) {
-        return 'Permission denied while syncing your shop data. Verify your email or retry signing in — your existing records are safe.';
+        return 'Permission denied while syncing your shop data. Verify your email or retry signing in, your existing records are safe.';
       }
       if (/offline|unavailable|deadline-exceeded|network/i.test(inner)) {
         return 'Network connection interrupted before saving completed. Check your internet and try again.';
@@ -104,7 +104,7 @@ export function getReadableFirestoreErrorMessage(error: unknown, fallback = 'Una
     }
   }
   if (/permission-denied|insufficient permissions/i.test(raw)) {
-    return 'Permission denied while syncing your shop data. Verify your email or retry signing in — your existing records are safe.';
+    return 'Permission denied while syncing your shop data. Verify your email or retry signing in, your existing records are safe.';
   }
   return raw || fallback;
 }
@@ -269,7 +269,7 @@ export function subscribeWorkspaceOperations(
           const message =
             code === 'permission-denied'
               ? `We could not load your saved ${names} right now (permissions check failed). Your data is safe and has NOT been deleted.`
-              : `We could not reach your saved ${names} right now. Check your connection and tap Retry — your data is safe.`;
+              : `We could not reach your saved ${names} right now. Check your connection and tap Retry, your data is safe.`;
           setStoreState((prev) => ({
             ...prev,
             ...(collectionName === 'app_products' ? { workspaceDataLoaded: true } : {}),

@@ -44,7 +44,7 @@ import {
 } from '../../utils/formatters';
 import { formatKobo } from '../../utils/money';
 import {
-  computeStockValuation,
+  computeLiveShopBalance,
   formatMaybeMaskedCurrency,
   formatMaybeMaskedKobo,
 } from '../../utils/stockValuation';
@@ -172,14 +172,18 @@ export function DashboardPage() {
     () => products.filter((p) => p.merchantId === activeMerchant.id),
     [products, activeMerchant.id]
   );
-  const stockValuation = useMemo(
-    () => computeStockValuation(merchantProducts),
-    [merchantProducts]
-  );
   const canViewCost = user?.role !== 'Staff' || can('reports.view');
   const merchantSales = useMemo(
     () => sales.filter((s) => s.merchantId === activeMerchant.id),
     [sales, activeMerchant.id]
+  );
+  const merchantPayments = useMemo(
+    () => customerPayments.filter((p) => p.merchantId === activeMerchant.id),
+    [customerPayments, activeMerchant.id]
+  );
+  const merchantRefunds = useMemo(
+    () => refunds.filter((r) => r.merchantId === activeMerchant.id),
+    [refunds, activeMerchant.id]
   );
   const merchantPurchases = useMemo(
     () => purchases.filter((p) => p.merchantId === activeMerchant.id),
@@ -193,6 +197,18 @@ export function DashboardPage() {
     () => expenses.filter((e) => e.merchantId === activeMerchant.id),
     [expenses, activeMerchant.id]
   );
+  const liveBalance = useMemo(
+    () =>
+      computeLiveShopBalance({
+        products: merchantProducts,
+        sales: merchantSales,
+        customerPayments: merchantPayments,
+        expenses: merchantExpenses,
+        refunds: merchantRefunds,
+      }),
+    [merchantProducts, merchantSales, merchantPayments, merchantExpenses, merchantRefunds]
+  );
+  const stockValuation = liveBalance.stockValuation;
   const merchantCloseouts = useMemo(
     () => closeouts.filter((c) => c.merchantId === activeMerchant.id),
     [closeouts, activeMerchant.id]
@@ -522,16 +538,34 @@ export function DashboardPage() {
 
           <div className="mt-3 flex items-end justify-between gap-2">
             <div className="min-w-0">
-              <p className="truncate text-[22px] leading-[28px] font-semibold tracking-[-0.02em] text-[var(--text-primary)] tabular-nums">
+              <p
+                className={`truncate text-[22px] leading-[28px] font-semibold tracking-[-0.02em] tabular-nums ${
+                  liveBalance.netBalanceKobo !== null && liveBalance.netBalanceKobo < 0
+                    ? 'text-[var(--danger)]'
+                    : 'text-[var(--text-primary)]'
+                }`}
+              >
                 {formatMaybeMaskedKobo(
-                  stockValuation.primaryValueKobo,
+                  liveBalance.netBalanceKobo,
                   activeMerchant.currency,
                   balancesHidden,
                   { incompleteLabel: 'Add stock & price' }
                 )}
               </p>
               <p className="mt-1 truncate text-[12px] font-medium text-[var(--accent)] tabular-nums">
-                {canViewCost && stockValuation.costValueKobo !== null
+                {liveBalance.totalExpensesKobo > 0
+                  ? `Goods ${formatMaybeMaskedKobo(
+                      stockValuation.primaryValueKobo,
+                      activeMerchant.currency,
+                      balancesHidden,
+                      { compact: true, incompleteLabel: '—' }
+                    )} − Exp ${formatMaybeMaskedKobo(
+                      liveBalance.totalExpensesKobo,
+                      activeMerchant.currency,
+                      balancesHidden,
+                      { compact: true }
+                    )}`
+                  : canViewCost && stockValuation.costValueKobo !== null
                   ? `Cost: ${formatMaybeMaskedKobo(
                       stockValuation.costValueKobo,
                       activeMerchant.currency,
@@ -543,9 +577,21 @@ export function DashboardPage() {
             </div>
           </div>
           <p className="mt-1.5 truncate text-[11px] text-[var(--text-tertiary)]">
-            {stockValuation.unknownQuantityCount > 0
-              ? `${stockValuation.unknownQuantityCount} uncounted excluded · deducts on sales`
-              : 'Deducts automatically on every sale'}
+            {liveBalance.totalExpensesKobo > 0
+              ? `Money left: ${formatMaybeMaskedKobo(
+                  liveBalance.netMoneyLeftKobo,
+                  activeMerchant.currency,
+                  balancesHidden,
+                  { compact: true }
+                )} · Cash: ${formatMaybeMaskedKobo(
+                  liveBalance.cashAtHandKobo,
+                  activeMerchant.currency,
+                  balancesHidden,
+                  { compact: true }
+                )}`
+              : stockValuation.unknownQuantityCount > 0
+              ? `${stockValuation.unknownQuantityCount} uncounted excluded · deducts on sales & expenses`
+              : 'Deducts automatically on sales & expenses'}
           </p>
         </button>
 

@@ -47,7 +47,7 @@ const TRAINING_STEPS: TrainingStep[] = [
     headline: 'Know Verified counts vs Estimated shelf stock',
     summary:
       'Add your fast-moving items with their base selling unit and optional carton-to-single conversion rules. Sticksmartix clearly tags stock as Verified (counted), Estimated, or Unknown.',
-    tip: 'Always confirm how many singles are inside a carton or pack—Sticksmartix never guesses pack conversions.',
+    tip: 'Always confirm how many singles are inside a carton or pack, Sticksmartix never guesses pack conversions.',
     actionLabel: 'Add your first product',
     actionRoute: ROUTES.INVENTORY_NEW,
     icon: PackageCheck,
@@ -92,7 +92,7 @@ const TRAINING_STEPS: TrainingStep[] = [
     id: 'trial-and-packages',
     stepNumber: 6,
     title: '7-Day Free Trial & Packages',
-    headline: 'Start free with no card—upgrade anytime via Paystack',
+    headline: 'Start free with no card, upgrade anytime via Paystack',
     summary:
       'Your workspace begins with a full 7-day free trial. Choose Starter, Growth, or Business in NGN or USD (monthly or 10× annual for 12 months). If a trial ends, your records stay safe and exportable in read-only mode.',
     tip: 'Open Billing & Plan anytime from the sidebar, or launch this interactive tour again from Overview.',
@@ -253,7 +253,7 @@ export function NewUserTrainingModal({
                 className="mt-1 text-[18px] leading-[24px] font-semibold text-white"
               >
                 {isFirst && firstName
-                  ? `Welcome ${firstName} — ${current.title}`
+                  ? `Welcome ${firstName}, ${current.title}`
                   : current.title}
               </h2>
               <p className="mt-0.5 truncate text-[12px] text-white/80">

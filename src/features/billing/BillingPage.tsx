@@ -381,10 +381,10 @@ export function BillingPage() {
             <div>
               <p className="font-semibold">
                 {entitlement.isSuspended
-                  ? 'Account suspended — Read-only mode active'
+                  ? 'Account suspended, Read-only mode active'
                   : entitlement.reasonCode === 'SUBSCRIPTION_REQUIRED'
-                  ? 'Subscription required for this workspace — Read-only mode active'
-                  : 'Trial or subscription expired — Read-only mode active'}
+                  ? 'Subscription required for this workspace, Read-only mode active'
+                  : 'Trial or subscription expired, Read-only mode active'}
               </p>
               <p className="mt-1 text-[var(--text-primary)]">
                 {entitlement.reasonMessage} All existing products, sales, purchases, and reports

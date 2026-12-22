@@ -1209,7 +1209,7 @@ export function SuperAdminPage() {
                           USD Revenue Ledger ($)
                         </h2>
                         <p className="text-[12px] text-[var(--text-secondary)]">
-                          Tracked strictly separately from NGN — zero dynamic conversion
+                          Tracked strictly separately from NGN, zero dynamic conversion
                         </p>
                       </div>
                       <span className="font-mono text-[11px] text-[var(--text-tertiary)]">
@@ -2600,7 +2600,7 @@ export function SuperAdminPage() {
       <Modal
         open={Boolean(trialTarget)}
         onClose={() => setTrialTarget(null)}
-        title={`Manage trial — ${trialTarget?.merchant.businessName ?? ''}`}
+        title={`Manage trial, ${trialTarget?.merchant.businessName ?? ''}`}
         maxWidthClass="max-w-md"
       >
         <form onSubmit={handleTrialSubmit} className="space-y-4">
@@ -2653,7 +2653,7 @@ export function SuperAdminPage() {
       <Modal
         open={Boolean(overrideTarget)}
         onClose={() => setOverrideTarget(null)}
-        title={`Override subscription — ${overrideTarget?.businessName ?? ''}`}
+        title={`Override subscription, ${overrideTarget?.businessName ?? ''}`}
         maxWidthClass="max-w-md"
       >
         <form onSubmit={handleOverrideSubmit} className="space-y-4">
@@ -2885,7 +2885,7 @@ export function SuperAdminPage() {
       <Modal
         open={Boolean(refundTarget)}
         onClose={() => setRefundTarget(null)}
-        title={`Issue Paystack refund — ${refundTarget?.reference ?? ''}`}
+        title={`Issue Paystack refund, ${refundTarget?.reference ?? ''}`}
         maxWidthClass="max-w-md"
       >
         {refundTarget && (

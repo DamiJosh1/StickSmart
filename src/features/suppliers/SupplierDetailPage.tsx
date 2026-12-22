@@ -471,7 +471,7 @@ export function SupplierDetailPage() {
                   <li key={ret.id} className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 text-[13px]">
                     <div>
                       <p className="font-medium text-[var(--text-primary)]">
-                        {ret.reference} — {ret.productName} ({ret.quantity} {ret.unit})
+                        {ret.reference}, {ret.productName} ({ret.quantity} {ret.unit})
                       </p>
                       <p className="text-[12px] text-[var(--text-secondary)] tabular-nums">
                         {ret.reason} • Expected: {formatCurrency(ret.expectedAmount, activeMerchant.currency)}{' '}
