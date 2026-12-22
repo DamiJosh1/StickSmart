@@ -27,6 +27,7 @@ import {
 import { createFirestoreAdminOperationsRepository } from './backend/firestoreAdminOperationsRepository';
 import { StickSmartOperationsService } from './backend/services/batch2Service';
 import { defaultSticksmartixAssistantService } from './backend/services/sticksmartixAssistantService';
+import { defaultVoiceNoteService } from './backend/services/voiceNoteService';
 import { executeDemoCleanupPlan, runDemoCleanupDryRun, type CleanupCandidateRecord } from './backend/domain/cleanup';
 import firebaseConfig from './firebase-applet-config.json';
 
@@ -46,14 +47,20 @@ const READ_ONLY_OPS = new Set([
 
 export function createApp(billingService: PaystackBillingService = defaultPaystackBillingService) {
   const app = express();
-  app.use(
-    express.json({
-      limit: '512kb',
-      verify: (req, _res, buf) => {
-        (req as AuthenticatedRequest).rawBody = buf;
-      },
-    })
-  );
+  const defaultJsonParser = express.json({
+    limit: '512kb',
+    verify: (req, _res, buf) => {
+      (req as AuthenticatedRequest).rawBody = buf;
+    },
+  });
+  const voiceJsonParser = express.json({ limit: '10mb' });
+  app.use((req, res, next) => {
+    if (req.path === '/api/v1/voice/analyze') {
+      next();
+      return;
+    }
+    defaultJsonParser(req, res, next);
+  });
   app.use(attachReferenceId);
   app.use((_req, res, next) => {
     res.setHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
@@ -422,6 +429,42 @@ export function createApp(billingService: PaystackBillingService = defaultPaysta
           language: req.body?.language,
           history: req.body?.history,
         });
+        res.json(okResponse(result));
+      } catch (err) {
+        sendApiError(err, req, res);
+      }
+    }
+  );
+
+  // Authenticated multilingual voice note transcription & smart record routing (Yoruba / Pidgin / English)
+  app.post(
+    '/api/v1/voice/analyze',
+    requireFirebaseAuthMiddleware,
+    voiceJsonParser,
+    async (req: AuthenticatedRequest, res) => {
+      try {
+        const merchantId =
+          typeof req.body?.merchantId === 'string' ? req.body.merchantId.trim() : '';
+        if (merchantId) {
+          const ent = billingService.evaluateMerchantBackendEntitlement(merchantId);
+          if (ent && !ent.canWrite) {
+            throw new AppDomainError(
+              ent.reasonCode ?? 'SUBSCRIPTION_EXPIRED_READ_ONLY',
+              ent.reasonMessage ?? 'Subscription is in read-only mode.'
+            );
+          }
+          if (ent && !ent.canUseAi) {
+            throw new AppDomainError(
+              'AI_QUOTA_REACHED',
+              `Monthly Sticksmartix scan allowance reached on ${ent.planName}.`
+            );
+          }
+        }
+
+        const result = await defaultVoiceNoteService.analyzeVoiceNote(
+          req.authUser!.uid,
+          req.body
+        );
         res.json(okResponse(result));
       } catch (err) {
         sendApiError(err, req, res);

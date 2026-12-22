@@ -1,6 +1,6 @@
 {
   "name": "StickSmart",
   "description": "Merchant workspace for inventory, sales, incoming stock, stocktakes, and stock accuracy.",
-  "requestFramePermissions": [],
+  "requestFramePermissions": ["microphone"],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

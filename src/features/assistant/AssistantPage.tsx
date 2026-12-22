@@ -1,10 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { AlertCircle, ArrowRight, RefreshCw, Send, WifiOff } from 'lucide-react';
+import { AlertCircle, ArrowRight, Mic, RefreshCw, Send, WifiOff } from 'lucide-react';
 import { PageHeader } from '../../components/PageHeader';
 import { Card } from '../../components/Card';
 import { Button } from '../../components/Button';
 import { Badge } from '../../components/Badge';
+import { VoiceNoteModal } from '../../components/VoiceNoteModal';
 import { useAppStore } from '../../hooks/useAppStore';
 import { getLanguageDisplayName, t } from '../../i18n/language';
 import { assistantService } from '../../services/assistantService';
@@ -87,6 +88,7 @@ export function AssistantPage() {
   }, [welcomeText]);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
+  const [voiceOpen, setVoiceOpen] = useState(false);
   const [error, setError] = useState('');
   const [lastFailedPrompt, setLastFailedPrompt] = useState('');
   const chatScrollRef = useRef<HTMLDivElement | null>(null);
@@ -319,6 +321,16 @@ export function AssistantPage() {
                 />
               </div>
               <Button
+                type="button"
+                variant="secondary"
+                disabled={connectionStatus === 'Offline' || loading || aiBlocked}
+                onClick={() => setVoiceOpen(true)}
+                aria-label="Record voice note"
+                title="Record voice note (Yoruba, Pidgin, or English)"
+              >
+                <Mic className="h-4 w-4 text-[var(--accent)]" />
+              </Button>
+              <Button
                 type="submit"
                 variant="primary"
                 disabled={!input.trim() || connectionStatus === 'Offline' || loading || aiBlocked}
@@ -398,6 +410,15 @@ export function AssistantPage() {
           </Card>
         </div>
       </div>
+
+      <VoiceNoteModal
+        open={voiceOpen}
+        onClose={() => setVoiceOpen(false)}
+        mode="assistant"
+        onSendQuestionToAssistant={(prompt) => {
+          void sendPrompt(prompt);
+        }}
+      />
     </div>
   );
 }

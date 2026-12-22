@@ -1,12 +1,13 @@
 import React, { useMemo, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { AlertCircle, Mic, MicOff, Plus } from 'lucide-react';
+import { AlertCircle, Mic, Plus } from 'lucide-react';
 import { useToast } from '../../app/ToastContext';
 import { Badge } from '../../components/Badge';
 import { Button } from '../../components/Button';
 import { Card } from '../../components/Card';
 import { PageHeader } from '../../components/PageHeader';
 import { Textarea } from '../../components/Textarea';
+import { VoiceNoteModal } from '../../components/VoiceNoteModal';
 import { useAppStore } from '../../hooks/useAppStore';
 import { ROUTES } from '../../routes/routes';
 import {
@@ -31,7 +32,7 @@ export function QuickSaleEntryPage() {
 
   const [phrase, setPhrase] = useState('Sold 2 Indomie and about 3 Peak milk');
   const [interpreting, setInterpreting] = useState(false);
-  const [listening, setListening] = useState(false);
+  const [voiceOpen, setVoiceOpen] = useState(false);
   const [draftLines, setDraftLines] = useState<QuickSaleDraftLine[] | null>(null);
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
@@ -56,42 +57,7 @@ export function QuickSaleEntryPage() {
   };
 
   const handleVoiceCapture = () => {
-    if (listening) {
-      setListening(false);
-      return;
-    }
-    const SpeechRec =
-      (window as unknown as Record<string, unknown>).SpeechRecognition ||
-      (window as unknown as Record<string, unknown>).webkitSpeechRecognition;
-
-    if (typeof SpeechRec === 'function') {
-      try {
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        const rec = new (SpeechRec as any)();
-        rec.lang = 'en-NG';
-        rec.interimResults = false;
-        setListening(true);
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        rec.onresult = (ev: any) => {
-          const transcript = ev.results?.[0]?.[0]?.transcript ?? '';
-          if (transcript) setPhrase(transcript);
-          setListening(false);
-        };
-        rec.onerror = () => setListening(false);
-        rec.onend = () => setListening(false);
-        rec.start();
-        return;
-      } catch {
-        setListening(false);
-      }
-    }
-
-    // Graceful fallback if browser speech recognition isn't available
-    setListening(true);
-    window.setTimeout(() => {
-      setListening(false);
-      setPhrase('Sold 2 Indomie, about 3 Peak milk, and 1 Milo');
-    }, 650);
+    setVoiceOpen(true);
   };
 
   const handleAddAliasToProduct = async (line: QuickSaleDraftLine, productId: string) => {
@@ -172,10 +138,10 @@ export function QuickSaleEntryPage() {
               type="button"
               variant="secondary"
               size="sm"
-              leftIcon={listening ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
+              leftIcon={<Mic className="h-4 w-4 text-[var(--accent)]" />}
               onClick={handleVoiceCapture}
             >
-              {listening ? 'Listening...' : 'Voice input'}
+              Record voice note
             </Button>
 
             <Button type="submit" variant="primary" loading={interpreting}>
@@ -383,6 +349,16 @@ export function QuickSaleEntryPage() {
           </div>
         )}
       </Card>
+
+      <VoiceNoteModal
+        open={voiceOpen}
+        onClose={() => setVoiceOpen(false)}
+        mode="sale_phrase"
+        onTranscriptReady={(res) => {
+          const bestText = (res.englishMeaning || res.transcript || '').trim();
+          if (bestText) setPhrase(bestText);
+        }}
+      />
     </div>
   );
 }

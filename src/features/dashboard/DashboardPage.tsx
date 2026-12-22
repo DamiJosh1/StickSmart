@@ -10,6 +10,7 @@ import {
   Clock,
   GraduationCap,
   MessageSquareText,
+  Mic,
   Package,
   Plus,
   Receipt,
@@ -25,6 +26,7 @@ import { Button } from '../../components/Button';
 import { Card } from '../../components/Card';
 import { DailyBusinessCalculator } from '../../components/DailyBusinessCalculator';
 import { NewUserTrainingModal } from '../../components/NewUserTrainingModal';
+import { VoiceNoteModal } from '../../components/VoiceNoteModal';
 import {
   StockConfidenceIndicator,
   StockQuantityIndicator,
@@ -127,6 +129,7 @@ export function DashboardPage() {
   const [productTab, setProductTab] = useState<'top' | 'attention'>('top');
   const [hoveredBucketIdx, setHoveredBucketIdx] = useState<number | null>(null);
   const [trainingOpen, setTrainingOpen] = useState(false);
+  const [voiceOpen, setVoiceOpen] = useState(false);
 
   const trainingStorageKey = user?.id && activeMerchant?.id
     ? `sticksmart_training_done_${user.id}_${activeMerchant.id}`
@@ -782,6 +785,14 @@ export function DashboardPage() {
           onClick={() => navigate(ROUTES.INVENTORY_NEW)}
         >
           Add product
+        </Button>
+        <Button
+          variant="secondary"
+          size="sm"
+          leftIcon={<Mic className="h-4 w-4 text-[var(--accent)]" />}
+          onClick={() => setVoiceOpen(true)}
+        >
+          Voice note
         </Button>
         <Button
           variant="secondary"
@@ -1540,6 +1551,11 @@ export function DashboardPage() {
         userName={user?.name}
         onClose={handleCloseTraining}
         onNavigateRoute={(route) => navigate(route)}
+      />
+
+      <VoiceNoteModal
+        open={voiceOpen}
+        onClose={() => setVoiceOpen(false)}
       />
     </div>
   );
