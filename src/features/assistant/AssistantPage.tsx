@@ -203,7 +203,7 @@ export function AssistantPage() {
 
             <div
               ref={chatScrollRef}
-              className="flex max-h-[520px] flex-col gap-4 overflow-y-auto px-5 py-5 scroll-smooth"
+              className="flex max-h-[520px] flex-col gap-3.5 overflow-y-auto px-3.5 py-4 scroll-smooth sm:gap-4 sm:px-5 sm:py-5"
             >
               {messages.map((msg) => (
                 <div
@@ -305,9 +305,9 @@ export function AssistantPage() {
                 e.preventDefault();
                 sendPrompt(input);
               }}
-              className="flex items-end gap-2.5 border-t border-[var(--border-subtle)] px-5 py-4"
+              className="flex items-end gap-2 border-t border-[var(--border-subtle)] px-3.5 py-3 sm:gap-2.5 sm:px-5 sm:py-4"
             >
-              <div className="flex-1">
+              <div className="min-w-0 flex-1">
                 <label htmlFor="assistant-query" className="sr-only">
                   {t(language, 'asst.placeholder')}
                 </label>

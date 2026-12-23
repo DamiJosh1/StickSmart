@@ -94,6 +94,7 @@ export function InteractiveDonutChart({
   unit = 'money',
   onSliceClick,
   size = 196,
+  layout = 'responsive',
 }: {
   slices: DonutSlice[];
   currency: string;
@@ -103,6 +104,7 @@ export function InteractiveDonutChart({
   unit?: 'money' | 'count';
   onSliceClick?: (sliceId: string) => void;
   size?: number;
+  layout?: 'responsive' | 'stacked';
 }) {
   const [activeId, setActiveId] = useState<string | null>(null);
 
@@ -184,10 +186,14 @@ export function InteractiveDonutChart({
   }
 
   return (
-    <div className="flex flex-col items-center gap-5 sm:flex-row sm:items-center">
+    <div
+      className={`flex flex-col items-center gap-4 ${
+        layout === 'responsive' ? 'sm:flex-row sm:items-center sm:gap-5' : ''
+      }`}
+    >
       <div
-        className="relative shrink-0"
-        style={{ width: size, height: size }}
+        className="relative max-w-full shrink-0 aspect-square"
+        style={{ width: `min(100%, ${size}px)` }}
         onMouseLeave={() => setActiveId(null)}
       >
         <svg viewBox="0 0 200 200" className="h-full w-full overflow-visible" role="img" aria-label={centerLabel}>
@@ -322,75 +328,80 @@ export function MoneyFlowBarChart({
 
   return (
     <div>
-      <div className="relative pt-3">
-        {/* Subtle horizontal reference lines */}
+      <div className="overflow-x-auto pb-1">
         <div
-          className="pointer-events-none absolute inset-x-0 top-3 bottom-[52px] flex flex-col justify-between"
-          aria-hidden="true"
+          className="relative pt-3"
+          style={{ minWidth: items.length > 4 ? `${Math.max(items.length * 66, 360)}px` : undefined }}
         >
-          {[1, 0.5, 0].map((level) => (
-            <div key={level} className="flex items-center gap-2">
-              <span className="w-12 shrink-0 text-right text-[10px] tabular-nums text-[var(--text-tertiary)]">
-                {level === 0 ? '0' : formatAxisCompact(Math.round(maxAbs * level), currency)}
-              </span>
-              <span className="h-px flex-1 bg-[var(--border-subtle)]" />
-            </div>
-          ))}
-        </div>
-
-        <div
-          className="relative z-10 grid items-end gap-2 pl-14 sm:gap-4"
-          style={{ gridTemplateColumns: `repeat(${items.length}, minmax(0, 1fr))` }}
-          onMouseLeave={() => setSelectedId(null)}
-        >
-          {items.map((item) => {
-            const absVal = Math.abs(item.value);
-            const heightPct = absVal > 0 ? Math.max(Math.round((absVal / maxAbs) * 100), 8) : 3;
-            const isSelected = selectedId === item.id;
-            const isDimmed = selectedId !== null && !isSelected;
-
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onMouseEnter={() => setSelectedId(item.id)}
-                onFocus={() => setSelectedId(item.id)}
-                onClick={() => {
-                  setSelectedId(item.id);
-                  onBarClick?.(item.id);
-                }}
-                className={`group flex flex-col items-center justify-end text-center transition-opacity duration-150 cursor-pointer ${
-                  isDimmed ? 'opacity-50' : 'opacity-100'
-                }`}
-              >
-                <span className="mb-1.5 text-[11px] font-semibold tabular-nums text-[var(--text-primary)]">
-                  {item.prefix ? `${item.prefix}` : ''}
-                  {formatAxisCompact(Math.abs(item.value), currency)}
+          {/* Subtle horizontal reference lines */}
+          <div
+            className="pointer-events-none absolute inset-x-0 top-3 bottom-[52px] flex flex-col justify-between"
+            aria-hidden="true"
+          >
+            {[1, 0.5, 0].map((level) => (
+              <div key={level} className="flex items-center gap-1.5 sm:gap-2">
+                <span className="w-10 shrink-0 text-right text-[10px] tabular-nums text-[var(--text-tertiary)] sm:w-12">
+                  {level === 0 ? '0' : formatAxisCompact(Math.round(maxAbs * level), currency)}
                 </span>
+                <span className="h-px flex-1 bg-[var(--border-subtle)]" />
+              </div>
+            ))}
+          </div>
 
-                <div className="flex h-[168px] w-full items-end justify-center">
-                  <div
-                    className="w-full max-w-[44px] rounded-t-[7px] transition-transform duration-150 group-hover:-translate-y-0.5"
-                    style={{
-                      height: `${heightPct}%`,
-                      backgroundColor: absVal > 0 ? item.color : 'var(--border)',
-                    }}
-                  />
-                </div>
+          <div
+            className="relative z-10 grid items-end gap-2 pl-12 sm:gap-4 sm:pl-14"
+            style={{ gridTemplateColumns: `repeat(${items.length}, minmax(0, 1fr))` }}
+            onMouseLeave={() => setSelectedId(null)}
+          >
+            {items.map((item) => {
+              const absVal = Math.abs(item.value);
+              const heightPct = absVal > 0 ? Math.max(Math.round((absVal / maxAbs) * 100), 8) : 3;
+              const isSelected = selectedId === item.id;
+              const isDimmed = selectedId !== null && !isSelected;
 
-                <div className="mt-2.5 flex h-[40px] flex-col items-center justify-start">
-                  <span className="line-clamp-2 text-[11px] font-medium leading-[14px] text-[var(--text-primary)]">
-                    {item.label}
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onMouseEnter={() => setSelectedId(item.id)}
+                  onFocus={() => setSelectedId(item.id)}
+                  onClick={() => {
+                    setSelectedId(item.id);
+                    onBarClick?.(item.id);
+                  }}
+                  className={`group flex flex-col items-center justify-end text-center transition-opacity duration-150 cursor-pointer ${
+                    isDimmed ? 'opacity-50' : 'opacity-100'
+                  }`}
+                >
+                  <span className="mb-1.5 whitespace-nowrap text-[10px] font-semibold tabular-nums text-[var(--text-primary)] sm:text-[11px]">
+                    {item.prefix ? `${item.prefix}` : ''}
+                    {formatAxisCompact(Math.abs(item.value), currency)}
                   </span>
-                  {item.sublabel && (
-                    <span className="mt-0.5 text-[10px] leading-[12px] text-[var(--text-tertiary)]">
-                      {item.sublabel}
+
+                  <div className="flex h-[156px] w-full items-end justify-center sm:h-[168px]">
+                    <div
+                      className="w-full max-w-[44px] rounded-t-[7px] transition-transform duration-150 group-hover:-translate-y-0.5"
+                      style={{
+                        height: `${heightPct}%`,
+                        backgroundColor: absVal > 0 ? item.color : 'var(--border)',
+                      }}
+                    />
+                  </div>
+
+                  <div className="mt-2.5 flex h-[40px] flex-col items-center justify-start">
+                    <span className="line-clamp-2 text-[11px] font-medium leading-[14px] text-[var(--text-primary)]">
+                      {item.label}
                     </span>
-                  )}
-                </div>
-              </button>
-            );
-          })}
+                    {item.sublabel && (
+                      <span className="mt-0.5 text-[10px] leading-[12px] text-[var(--text-tertiary)]">
+                        {item.sublabel}
+                      </span>
+                    )}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
         </div>
       </div>
 
@@ -568,12 +579,15 @@ export function DualSeriesBarChart({
         )}
       </div>
 
-      <div className="relative pt-2">
+      <div className="overflow-x-auto pb-1">
         <div
-          className="grid h-[180px] items-end gap-1.5 sm:gap-2.5"
-          style={{ gridTemplateColumns: `repeat(${visibleBuckets.length}, minmax(0, 1fr))` }}
-          onMouseLeave={() => setHoveredIdx(null)}
+          className={`relative pt-2 ${visibleBuckets.length > 7 ? 'min-w-[440px] sm:min-w-0' : ''}`}
         >
+          <div
+            className="grid h-[180px] items-end gap-1.5 sm:gap-2.5"
+            style={{ gridTemplateColumns: `repeat(${visibleBuckets.length}, minmax(0, 1fr))` }}
+            onMouseLeave={() => setHoveredIdx(null)}
+          >
           {visibleBuckets.map((b, idx) => {
             const pPct = b.primary > 0 ? Math.max(Math.round((b.primary / maxVal) * 100), 7) : 3;
             const sPct =
@@ -617,6 +631,7 @@ export function DualSeriesBarChart({
               </button>
             );
           })}
+          </div>
         </div>
       </div>
     </div>

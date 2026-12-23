@@ -732,7 +732,7 @@ export function VoiceNoteModal({
                                   : prev
                               );
                             }}
-                            className="min-h-[38px] w-full rounded-[8px] border border-[var(--border)] bg-[var(--app-bg)] px-2.5 text-[12px]"
+                            className="min-h-[44px] w-full rounded-[8px] border border-[var(--border)] bg-[var(--app-bg)] px-2.5 text-[14px] sm:min-h-[38px] sm:text-[12px]"
                           >
                             <option value="">Choose product ({entry.productName})...</option>
                             {merchantProducts.map((p) => (
@@ -755,7 +755,7 @@ export function VoiceNoteModal({
                                   : prev
                               )
                             }
-                            className="min-h-[38px] w-full rounded-[8px] border border-[var(--border)] bg-[var(--app-bg)] px-2.5 text-[12px] tabular-nums"
+                            className="min-h-[44px] w-full rounded-[8px] border border-[var(--border)] bg-[var(--app-bg)] px-2.5 text-[14px] sm:min-h-[38px] sm:text-[12px] tabular-nums"
                           />
                         </div>
                         <div className="sm:col-span-2">
@@ -772,7 +772,7 @@ export function VoiceNoteModal({
                                   : prev
                               )
                             }
-                            className="min-h-[38px] w-full rounded-[8px] border border-[var(--border)] bg-[var(--app-bg)] px-2.5 text-[12px] tabular-nums"
+                            className="min-h-[44px] w-full rounded-[8px] border border-[var(--border)] bg-[var(--app-bg)] px-2.5 text-[14px] sm:min-h-[38px] sm:text-[12px] tabular-nums"
                           />
                         </div>
                         <div className="sm:col-span-3">
@@ -786,7 +786,7 @@ export function VoiceNoteModal({
                                   : prev
                               )
                             }
-                            className="min-h-[38px] w-full rounded-[8px] border border-[var(--border)] bg-[var(--app-bg)] px-2.5 text-[12px]"
+                            className="min-h-[44px] w-full rounded-[8px] border border-[var(--border)] bg-[var(--app-bg)] px-2.5 text-[14px] sm:min-h-[38px] sm:text-[12px]"
                           >
                             {PAYMENT_METHODS.map((pm) => (
                               <option key={pm} value={pm}>{pm}</option>
@@ -809,7 +809,7 @@ export function VoiceNoteModal({
                                   : prev
                               )
                             }
-                            className="min-h-[38px] w-full rounded-[8px] border border-[var(--border)] bg-[var(--app-bg)] px-2.5 text-[12px]"
+                            className="min-h-[44px] w-full rounded-[8px] border border-[var(--border)] bg-[var(--app-bg)] px-2.5 text-[14px] sm:min-h-[38px] sm:text-[12px]"
                           >
                             {EXPENSE_CATEGORIES.map((cat) => (
                               <option key={cat} value={cat}>{cat}</option>
@@ -825,7 +825,7 @@ export function VoiceNoteModal({
                                 prev.type === 'expense' ? { ...prev, description: e.target.value } : prev
                               )
                             }
-                            className="min-h-[38px] w-full rounded-[8px] border border-[var(--border)] bg-[var(--app-bg)] px-2.5 text-[12px]"
+                            className="min-h-[44px] w-full rounded-[8px] border border-[var(--border)] bg-[var(--app-bg)] px-2.5 text-[14px] sm:min-h-[38px] sm:text-[12px]"
                           />
                         </div>
                         <div className="sm:col-span-2">
@@ -841,7 +841,7 @@ export function VoiceNoteModal({
                                   : prev
                               )
                             }
-                            className="min-h-[38px] w-full rounded-[8px] border border-[var(--border)] bg-[var(--app-bg)] px-2.5 text-[12px] tabular-nums"
+                            className="min-h-[44px] w-full rounded-[8px] border border-[var(--border)] bg-[var(--app-bg)] px-2.5 text-[14px] sm:min-h-[38px] sm:text-[12px] tabular-nums"
                           />
                         </div>
                         <div className="sm:col-span-3">
@@ -858,7 +858,7 @@ export function VoiceNoteModal({
                                   : prev
                               )
                             }
-                            className="min-h-[38px] w-full rounded-[8px] border border-[var(--border)] bg-[var(--app-bg)] px-2.5 text-[12px]"
+                            className="min-h-[44px] w-full rounded-[8px] border border-[var(--border)] bg-[var(--app-bg)] px-2.5 text-[14px] sm:min-h-[38px] sm:text-[12px]"
                           >
                             <option value="Cash">Cash</option>
                             <option value="Transfer">Transfer</option>
@@ -888,7 +888,7 @@ export function VoiceNoteModal({
                                   : prev
                               );
                             }}
-                            className="min-h-[38px] w-full rounded-[8px] border border-[var(--border)] bg-[var(--app-bg)] px-2.5 text-[12px]"
+                            className="min-h-[44px] w-full rounded-[8px] border border-[var(--border)] bg-[var(--app-bg)] px-2.5 text-[14px] sm:min-h-[38px] sm:text-[12px]"
                           >
                             <option value="">Choose product ({entry.productName})...</option>
                             {merchantProducts.map((p) => (
@@ -911,7 +911,7 @@ export function VoiceNoteModal({
                                   : prev
                               )
                             }
-                            className="min-h-[38px] w-full rounded-[8px] border border-[var(--border)] bg-[var(--app-bg)] px-2.5 text-[12px] tabular-nums"
+                            className="min-h-[44px] w-full rounded-[8px] border border-[var(--border)] bg-[var(--app-bg)] px-2.5 text-[14px] sm:min-h-[38px] sm:text-[12px] tabular-nums"
                           />
                         </div>
                         <div className="sm:col-span-4">
@@ -925,7 +925,7 @@ export function VoiceNoteModal({
                                   : prev
                               )
                             }
-                            className="min-h-[38px] w-full rounded-[8px] border border-[var(--border)] bg-[var(--app-bg)] px-2.5 text-[12px]"
+                            className="min-h-[44px] w-full rounded-[8px] border border-[var(--border)] bg-[var(--app-bg)] px-2.5 text-[14px] sm:min-h-[38px] sm:text-[12px]"
                           >
                             {STOCK_LOSS_REASONS.map((r) => (
                               <option key={r} value={r}>{r}</option>

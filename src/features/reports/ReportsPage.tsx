@@ -556,12 +556,18 @@ export function ReportsPage() {
     [expenseSubtotals]
   );
 
+  const deductedCogsKobo = calculator.cogsKobo ?? calculator.knownCogsKobo;
+  const deductedLossKobo = activeMerchant.preferences.stockLossReducesOperatingResult
+    ? calculator.stockLossesKobo ?? 0
+    : 0;
   const totalDeductionsKobo =
-    (calculator.cogsKobo ?? calculator.knownCogsKobo) +
-    calculator.recordedExpensesKobo +
-    (activeMerchant.preferences.stockLossReducesOperatingResult
-      ? calculator.stockLossesKobo ?? 0
-      : 0);
+    deductedCogsKobo + calculator.recordedExpensesKobo + deductedLossKobo;
+
+  const deductionParts = [
+    { label: 'Goods', value: deductedCogsKobo },
+    { label: 'Expenses', value: calculator.recordedExpensesKobo },
+    ...(deductedLossKobo > 0 ? [{ label: 'Loss', value: deductedLossKobo }] : []),
+  ];
 
   const topExpense = rangeExpenseSubtotals[0] ?? null;
   const topExpensePct =
@@ -761,55 +767,60 @@ export function ReportsPage() {
       {activeTab === 'profit_loss' && (
         <div className="space-y-5">
           {/* Quiet 4-number focal strip */}
-          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <div className="grid grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-4">
             <button
               type="button"
               onClick={() => setModalMetric('salesRevenue')}
-              className="rounded-[12px] border border-[var(--border)] bg-[var(--surface)] p-4 text-left transition-colors hover:border-[var(--border-strong)] cursor-pointer"
+              className="min-w-0 rounded-[12px] border border-[var(--border)] bg-[var(--surface)] p-3 text-left transition-colors hover:border-[var(--border-strong)] sm:p-4 cursor-pointer"
             >
-              <div className="flex items-center justify-between text-[12px] text-[var(--text-secondary)]">
-                <span>{copy.additionLabel}</span>
-                <ArrowUpRight className="h-3.5 w-3.5 text-[var(--accent)]" aria-hidden="true" />
+              <div className="flex items-center justify-between gap-1 text-[11px] text-[var(--text-secondary)] sm:text-[12px]">
+                <span className="truncate">{copy.additionLabel}</span>
+                <ArrowUpRight className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]" aria-hidden="true" />
               </div>
-              <p className="mt-1.5 text-[22px] leading-[28px] font-semibold tracking-[-0.02em] tabular-nums text-[var(--text-primary)]">
+              <p className="mt-1.5 truncate text-[17px] leading-[22px] font-semibold tracking-[-0.02em] tabular-nums text-[var(--text-primary)] sm:text-[22px] sm:leading-[28px]">
                 {formatKobo(calculator.netSalesRevenueKobo, c)}
               </p>
-              <p className="mt-1 text-[11px] text-[var(--text-tertiary)] tabular-nums">
-                {calculator.supportingIds.salesRevenue.length} sale(s) · Collected {formatKobo(calculator.moneyCollectedKobo, c)}
+              <p className="mt-1 truncate text-[11px] text-[var(--text-tertiary)] tabular-nums">
+                {calculator.supportingIds.salesRevenue.length} sale(s) · {formatKobo(calculator.moneyCollectedKobo, c)}
               </p>
             </button>
 
             <button
               type="button"
               onClick={() => setModalMetric('recordedExpenses')}
-              className="rounded-[12px] border border-[var(--border)] bg-[var(--surface)] p-4 text-left transition-colors hover:border-[var(--border-strong)] cursor-pointer"
+              className="min-w-0 rounded-[12px] border border-[var(--border)] bg-[var(--surface)] p-3 text-left transition-colors hover:border-[var(--border-strong)] sm:p-4 cursor-pointer"
             >
-              <div className="flex items-center justify-between text-[12px] text-[var(--text-secondary)]">
-                <span>{copy.deductionLabel}</span>
-                <ArrowDownRight className="h-3.5 w-3.5 text-[var(--danger)]" aria-hidden="true" />
+              <div className="flex items-center justify-between gap-1 text-[11px] text-[var(--text-secondary)] sm:text-[12px]">
+                <span className="truncate">{copy.deductionLabel}</span>
+                <ArrowDownRight className="h-3.5 w-3.5 shrink-0 text-[var(--danger)]" aria-hidden="true" />
               </div>
-              <p className="mt-1.5 text-[22px] leading-[28px] font-semibold tracking-[-0.02em] tabular-nums text-[var(--danger)]">
+              <p className="mt-1.5 truncate text-[17px] leading-[22px] font-semibold tracking-[-0.02em] tabular-nums text-[var(--danger)] sm:text-[22px] sm:leading-[28px]">
                 −{formatKobo(totalDeductionsKobo, c)}
               </p>
-              <p className="mt-1 text-[11px] text-[var(--text-tertiary)] tabular-nums">
-                Expenses {formatKobo(calculator.recordedExpensesKobo, c)}
+              <p className="mt-1 flex flex-wrap items-center gap-x-1 text-[11px] leading-[15px] text-[var(--text-tertiary)] tabular-nums">
+                {deductionParts.map((part, idx) => (
+                  <span key={part.label} className="whitespace-nowrap">
+                    {idx > 0 ? '+ ' : ''}
+                    {part.label} {formatKobo(part.value, c)}
+                  </span>
+                ))}
               </p>
             </button>
 
             <button
               type="button"
               onClick={() => setModalMetric('estimatedOperatingResult')}
-              className="rounded-[12px] border border-[var(--border)] bg-[var(--surface)] p-4 text-left transition-colors hover:border-[var(--border-strong)] cursor-pointer"
+              className="min-w-0 rounded-[12px] border border-[var(--border)] bg-[var(--surface)] p-3 text-left transition-colors hover:border-[var(--border-strong)] sm:p-4 cursor-pointer"
             >
-              <div className="flex items-center justify-between text-[12px] text-[var(--text-secondary)]">
-                <span>
+              <div className="flex items-center justify-between gap-1 text-[11px] text-[var(--text-secondary)] sm:text-[12px]">
+                <span className="truncate">
                   {calculator.estimatedOperatingResultKobo !== null && calculator.estimatedOperatingResultKobo < 0
                     ? copy.lossLabel
                     : copy.profitLabel}
                 </span>
               </div>
               <p
-                className={`mt-1.5 text-[22px] leading-[28px] font-semibold tracking-[-0.02em] tabular-nums ${
+                className={`mt-1.5 truncate text-[17px] leading-[22px] font-semibold tracking-[-0.02em] tabular-nums sm:text-[22px] sm:leading-[28px] ${
                   calculator.estimatedOperatingResultKobo === null
                     ? 'text-[var(--warning)]'
                     : calculator.estimatedOperatingResultKobo < 0
@@ -821,7 +832,7 @@ export function ReportsPage() {
                   incompleteLabel: copy.incompleteLabel,
                 })}
               </p>
-              <p className="mt-1 text-[11px] text-[var(--text-tertiary)]">
+              <p className="mt-1 truncate text-[11px] text-[var(--text-tertiary)]">
                 {calculator.range.labelInWords}
               </p>
             </button>
@@ -829,14 +840,14 @@ export function ReportsPage() {
             <button
               type="button"
               onClick={() => navigate(ROUTES.EXPENSES)}
-              className="rounded-[12px] border border-[var(--border)] bg-[var(--surface)] p-4 text-left transition-colors hover:border-[var(--border-strong)] cursor-pointer"
+              className="min-w-0 rounded-[12px] border border-[var(--border)] bg-[var(--surface)] p-3 text-left transition-colors hover:border-[var(--border-strong)] sm:p-4 cursor-pointer"
             >
-              <div className="flex items-center justify-between text-[12px] text-[var(--text-secondary)]">
-                <span>{copy.balanceLabel}</span>
-                <Wallet className="h-3.5 w-3.5 text-[var(--accent)]" aria-hidden="true" />
+              <div className="flex items-center justify-between gap-1 text-[11px] text-[var(--text-secondary)] sm:text-[12px]">
+                <span className="truncate">{copy.balanceLabel}</span>
+                <Wallet className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]" aria-hidden="true" />
               </div>
               <p
-                className={`mt-1.5 text-[22px] leading-[28px] font-semibold tracking-[-0.02em] tabular-nums ${
+                className={`mt-1.5 truncate text-[17px] leading-[22px] font-semibold tracking-[-0.02em] tabular-nums sm:text-[22px] sm:leading-[28px] ${
                   liveBalance.netBalanceKobo !== null && liveBalance.netBalanceKobo < 0
                     ? 'text-[var(--danger)]'
                     : 'text-[var(--text-primary)]'
@@ -844,8 +855,8 @@ export function ReportsPage() {
               >
                 {formatKobo(liveBalance.netBalanceKobo, c, { incompleteLabel: 'Add stock price' })}
               </p>
-              <p className="mt-1 text-[11px] text-[var(--text-tertiary)] tabular-nums">
-                Cash in hand {formatKobo(liveBalance.cashAtHandKobo, c)}
+              <p className="mt-1 truncate text-[11px] text-[var(--text-tertiary)] tabular-nums">
+                Cash {formatKobo(liveBalance.cashAtHandKobo, c)}
               </p>
             </button>
           </div>
@@ -952,7 +963,7 @@ export function ReportsPage() {
                       </p>
                     </div>
                   ) : (
-                    <div className="grid grid-cols-1 gap-6 md:grid-cols-2 md:items-center">
+                    <div className="grid grid-cols-1 gap-6 md:grid-cols-2 md:items-start">
                       <InteractiveDonutChart
                         slices={expensePieSlices}
                         currency={c}
@@ -961,7 +972,8 @@ export function ReportsPage() {
                           setExpenseCategory(cat as ExpenseCategory);
                           handleSelectTab('expenses');
                         }}
-                        size={172}
+                        size={168}
+                        layout="stacked"
                       />
                       <HorizontalBarList
                         items={rangeExpenseSubtotals.map((sub, i) => ({
@@ -1084,15 +1096,15 @@ export function ReportsPage() {
               <button
                 type="button"
                 onClick={() => setModalMetric('salesRevenue')}
-                className="flex w-full items-center justify-between py-3 text-left hover:bg-[var(--app-bg)] px-2 rounded-[6px] cursor-pointer"
+                className="flex w-full items-start justify-between gap-3 py-3 text-left hover:bg-[var(--app-bg)] px-2 rounded-[6px] sm:items-center cursor-pointer"
               >
-                <span>
+                <span className="min-w-0">
                   <span className="font-medium text-[var(--text-primary)]">Net sales revenue</span>
-                  <span className="ml-2 text-[12px] text-[var(--text-tertiary)]">
+                  <span className="block text-[12px] text-[var(--text-tertiary)] sm:ml-2 sm:inline">
                     Discounts −{formatKobo(calculator.discountsKobo, c)} · Refunds −{formatKobo(calculator.refundsKobo, c)}
                   </span>
                 </span>
-                <span className="font-semibold tabular-nums text-[var(--accent)]">
+                <span className="shrink-0 font-semibold tabular-nums text-[var(--accent)]">
                   {formatKobo(calculator.netSalesRevenueKobo, c)}
                 </span>
               </button>
@@ -1100,17 +1112,17 @@ export function ReportsPage() {
               <button
                 type="button"
                 onClick={() => setModalMetric('cogs')}
-                className="flex w-full items-center justify-between py-3 text-left hover:bg-[var(--app-bg)] px-2 rounded-[6px] cursor-pointer"
+                className="flex w-full items-start justify-between gap-3 py-3 text-left hover:bg-[var(--app-bg)] px-2 rounded-[6px] sm:items-center cursor-pointer"
               >
-                <span>
+                <span className="min-w-0">
                   <span className="font-medium text-[var(--text-primary)]">Cost of goods sold</span>
-                  <span className="ml-2 text-[12px] text-[var(--text-tertiary)]">
+                  <span className="block text-[12px] text-[var(--text-tertiary)] sm:ml-2 sm:inline">
                     {calculator.cogsKobo === null
                       ? `${calculator.missingCostLineCount} line(s) missing cost`
                       : 'Purchase cost of items sold'}
                   </span>
                 </span>
-                <span className="font-semibold tabular-nums text-[var(--text-primary)]">
+                <span className="shrink-0 font-semibold tabular-nums text-[var(--text-primary)]">
                   {formatKobo(calculator.cogsKobo, c, { incompleteLabel: 'Incomplete' })}
                 </span>
               </button>
@@ -1118,10 +1130,10 @@ export function ReportsPage() {
               <button
                 type="button"
                 onClick={() => setModalMetric('grossProfit')}
-                className="flex w-full items-center justify-between py-3 text-left hover:bg-[var(--app-bg)] px-2 rounded-[6px] cursor-pointer"
+                className="flex w-full items-center justify-between gap-3 py-3 text-left hover:bg-[var(--app-bg)] px-2 rounded-[6px] cursor-pointer"
               >
                 <span className="font-semibold text-[var(--text-primary)]">Gross profit</span>
-                <span className="font-bold tabular-nums text-[var(--text-primary)]">
+                <span className="shrink-0 font-bold tabular-nums text-[var(--text-primary)]">
                   {formatKobo(calculator.grossProfitKobo, c, { incompleteLabel: 'Incomplete' })}
                 </span>
               </button>
@@ -1129,15 +1141,15 @@ export function ReportsPage() {
               <button
                 type="button"
                 onClick={() => setModalMetric('recordedExpenses')}
-                className="flex w-full items-center justify-between py-3 text-left hover:bg-[var(--app-bg)] px-2 rounded-[6px] cursor-pointer"
+                className="flex w-full items-start justify-between gap-3 py-3 text-left hover:bg-[var(--app-bg)] px-2 rounded-[6px] sm:items-center cursor-pointer"
               >
-                <span>
+                <span className="min-w-0">
                   <span className="font-medium text-[var(--text-primary)]">Operating expenses</span>
-                  <span className="ml-2 text-[12px] text-[var(--text-tertiary)]">
+                  <span className="block text-[12px] text-[var(--text-tertiary)] sm:ml-2 sm:inline">
                     Excludes stock purchases and stock losses
                   </span>
                 </span>
-                <span className="font-semibold tabular-nums text-[var(--danger)]">
+                <span className="shrink-0 font-semibold tabular-nums text-[var(--danger)]">
                   −{formatKobo(calculator.recordedExpensesKobo, c)}
                 </span>
               </button>
@@ -1145,18 +1157,18 @@ export function ReportsPage() {
               <button
                 type="button"
                 onClick={() => setModalMetric('stockLosses')}
-                className="flex w-full items-center justify-between py-3 text-left hover:bg-[var(--app-bg)] px-2 rounded-[6px] cursor-pointer"
+                className="flex w-full items-start justify-between gap-3 py-3 text-left hover:bg-[var(--app-bg)] px-2 rounded-[6px] sm:items-center cursor-pointer"
               >
-                <span>
+                <span className="min-w-0">
                   <span className="font-medium text-[var(--text-primary)]">Stock losses</span>
-                  <span className="ml-2 text-[12px] text-[var(--text-tertiary)]">
+                  <span className="block text-[12px] text-[var(--text-tertiary)] sm:ml-2 sm:inline">
                     {calculator.stockLossCount} record(s) ·{' '}
                     {activeMerchant.preferences.stockLossReducesOperatingResult
                       ? 'Deducted from result'
                       : 'Tracked separately'}
                   </span>
                 </span>
-                <span className="font-semibold tabular-nums text-[var(--text-secondary)]">
+                <span className="shrink-0 font-semibold tabular-nums text-[var(--text-secondary)]">
                   {formatKobo(calculator.stockLossesKobo, c, { incompleteLabel: 'Incomplete' })}
                 </span>
               </button>
@@ -1164,13 +1176,13 @@ export function ReportsPage() {
               <button
                 type="button"
                 onClick={() => setModalMetric('estimatedOperatingResult')}
-                className="flex w-full items-center justify-between bg-[var(--accent-pale)]/55 px-3 py-3.5 rounded-[8px] text-left cursor-pointer"
+                className="flex w-full items-center justify-between gap-3 bg-[var(--accent-pale)]/55 px-3 py-3.5 rounded-[8px] text-left cursor-pointer"
               >
-                <span className="text-[14px] font-bold text-[var(--text-primary)]">
+                <span className="min-w-0 text-[14px] font-bold text-[var(--text-primary)]">
                   Estimated operating result
                 </span>
                 <span
-                  className={`text-[17px] font-bold tabular-nums ${
+                  className={`shrink-0 text-[16px] font-bold tabular-nums sm:text-[17px] ${
                     calculator.estimatedOperatingResultKobo !== null && calculator.estimatedOperatingResultKobo < 0
                       ? 'text-[var(--danger)]'
                       : 'text-[var(--accent)]'
