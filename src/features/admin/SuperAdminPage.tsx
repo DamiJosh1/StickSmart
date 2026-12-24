@@ -41,7 +41,8 @@ import { ROUTES } from '../../routes/routes';
 import { authService } from '../../services/authService';
 import { superAdminService, type PlatformSnapshot } from '../../services/superAdminService';
 import {
-  APPROVED_BOOTSTRAP_SUPER_ADMIN_EMAIL,
+  APPROVED_BOOTSTRAP_SUPER_ADMIN_EMAILS,
+  isBootstrapSuperAdminEmail,
   computeTrialCountdown,
   evaluateSubscriptionEntitlement,
   formatMinorCurrency,
@@ -195,7 +196,7 @@ export function SuperAdminPage() {
   const [adminResetSending, setAdminResetSending] = useState(false);
 
   const actorRole: PlatformAdminRole =
-    user?.email?.toLowerCase() === APPROVED_BOOTSTRAP_SUPER_ADMIN_EMAIL
+    isBootstrapSuperAdminEmail(user?.email)
       ? 'platform_super_admin'
       : platformAdminProfile?.status === 'active'
       ? platformAdminProfile.role
@@ -1988,8 +1989,8 @@ export function SuperAdminPage() {
                       Platform Administrators &amp; Permissions
                     </h2>
                     <p className="text-[12px] text-[var(--text-secondary)]">
-                      Bootstrap owner ({APPROVED_BOOTSTRAP_SUPER_ADMIN_EMAIL}) retains permanent
-                      platform_super_admin protection.
+                      Bootstrap owners ({APPROVED_BOOTSTRAP_SUPER_ADMIN_EMAILS.join(', ')}) retain
+                      permanent platform_super_admin protection.
                     </p>
                   </div>
                   {hasPlatformPermission(actorRole, 'admins.manage') && (

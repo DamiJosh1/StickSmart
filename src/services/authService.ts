@@ -45,7 +45,7 @@ import {
 } from '../firebase';
 import {
   AppDomainError,
-  APPROVED_BOOTSTRAP_SUPER_ADMIN_EMAIL,
+  isBootstrapSuperAdminEmail,
   CreateBusinessInputSchema,
   createReferenceId,
   DEFAULT_PLANS,
@@ -477,7 +477,7 @@ export function initAuthListener(): () => void {
     const uid = fbUser.uid;
     const displayName = fbUser.displayName || fbUser.email?.split('@')[0] || 'Merchant';
     const email = normalizeEmail(fbUser.email || '');
-    const isBootstrapAdmin = email === APPROVED_BOOTSTRAP_SUPER_ADMIN_EMAIL;
+    const isBootstrapAdmin = isBootstrapSuperAdminEmail(email);
 
     setStoreState((prev) => ({
       ...prev,
@@ -695,7 +695,7 @@ async function resolvePlatformAdminAccess(
   displayName: string
 ): Promise<{ isPlatformAdmin: boolean; platformAdminProfile: PlatformAdminDoc | null }> {
   const normalized = normalizeEmail(email);
-  const isBootstrapOwner = normalized === APPROVED_BOOTSTRAP_SUPER_ADMIN_EMAIL;
+  const isBootstrapOwner = isBootstrapSuperAdminEmail(normalized);
   if (isBootstrapOwner) {
     return {
       isPlatformAdmin: true,

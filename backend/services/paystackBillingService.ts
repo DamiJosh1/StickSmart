@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {
   AppDomainError,
-  APPROVED_BOOTSTRAP_SUPER_ADMIN_EMAIL,
+  isBootstrapSuperAdminEmail,
   AdminRefundSchema,
   CheckoutInitializeSchema,
   DEFAULT_PLATFORM_SETTINGS,
@@ -271,7 +271,7 @@ export class PaystackBillingService {
   public isAllowedPlatformAdminEmail(email: string): boolean {
     const normalized = normalizeEmail(email);
     if (!normalized) return false;
-    if (normalized === APPROVED_BOOTSTRAP_SUPER_ADMIN_EMAIL) return true;
+    if (isBootstrapSuperAdminEmail(normalized)) return true;
     return Object.values(this.state.admins).some(
       (a) => normalizeEmail(a.email) === normalized && a.status === 'active'
     );
@@ -279,7 +279,7 @@ export class PaystackBillingService {
 
   public getAdminRoleForUser(uid: string, email: string): PlatformAdminRole | null {
     const normalized = normalizeEmail(email);
-    if (normalized === APPROVED_BOOTSTRAP_SUPER_ADMIN_EMAIL) {
+    if (isBootstrapSuperAdminEmail(normalized)) {
       return 'platform_super_admin';
     }
     const byUid = this.state.admins[uid];
@@ -1306,13 +1306,9 @@ export class PaystackBillingService {
         uid: parsed.uid,
         email: emailNorm,
         displayName: parsed.displayName,
-        role:
-          emailNorm === APPROVED_BOOTSTRAP_SUPER_ADMIN_EMAIL
-            ? 'platform_super_admin'
-            : parsed.role,
-        status:
-          emailNorm === APPROVED_BOOTSTRAP_SUPER_ADMIN_EMAIL ? 'active' : parsed.status,
-        isBootstrapOwner: emailNorm === APPROVED_BOOTSTRAP_SUPER_ADMIN_EMAIL,
+        role: isBootstrapSuperAdminEmail(emailNorm) ? 'platform_super_admin' : parsed.role,
+        status: isBootstrapSuperAdminEmail(emailNorm) ? 'active' : parsed.status,
+        isBootstrapOwner: isBootstrapSuperAdminEmail(emailNorm),
         createdAt: this.state.admins[parsed.uid]?.createdAt ?? nowIso,
         updatedAt: nowIso,
         updatedByUid: caller.uid,

@@ -151,7 +151,7 @@ service cloud.firestore {
     function isBootstrapSuperAdminEmail() {
       return isVerifiedEmail()
         && request.auth.token.email is string
-        && request.auth.token.email.lower() == 'officialdylalux@gmail.com';
+        && request.auth.token.email.lower() in ['officialdylalux@gmail.com', 'sticksmartix@gmail.com'];
     }
 
     function platformAdminPath(uid) {
@@ -1706,7 +1706,7 @@ service cloud.firestore {
           (
             isOwner(uid)
             && isBootstrapSuperAdminEmail()
-            && incoming().email.lower() == 'officialdylalux@gmail.com'
+            && incoming().email.lower() in ['officialdylalux@gmail.com', 'sticksmartix@gmail.com']
             && incoming().role == 'platform_super_admin'
             && incoming().status == 'active'
           )
@@ -1721,7 +1721,7 @@ service cloud.firestore {
         && incoming().role in ['platform_super_admin', 'billing_admin', 'support_admin', 'readonly_analyst']
         && incoming().status in ['active', 'suspended']
         && isValidUpdatedTimestamp(incoming(), existing())
-        && !(existing().email.lower() == 'officialdylalux@gmail.com' && (incoming().status != 'active' || incoming().role != 'platform_super_admin'));
+        && !(existing().email.lower() in ['officialdylalux@gmail.com', 'sticksmartix@gmail.com'] && (incoming().status != 'active' || incoming().role != 'platform_super_admin'));
 
       allow delete: if false;
     }

@@ -18,7 +18,7 @@ import {
   AdminSubscriptionOverrideSchema,
   AdminTrialAdjustSchema,
   AppDomainError,
-  APPROVED_BOOTSTRAP_SUPER_ADMIN_EMAIL,
+  isBootstrapSuperAdminEmail,
   createReferenceId,
   DEFAULT_PLATFORM_SETTINGS,
   DEFAULT_PLANS,
@@ -88,7 +88,7 @@ function getCurrentAdminIdentity(): {
     );
   }
   const email = normalizeEmail(fbUser.email || state.user?.email || '');
-  const isBootstrap = email === APPROVED_BOOTSTRAP_SUPER_ADMIN_EMAIL;
+  const isBootstrap = isBootstrapSuperAdminEmail(email);
   const role: PlatformAdminRole | undefined = isBootstrap
     ? 'platform_super_admin'
     : state.platformAdminProfile?.status === 'active'
@@ -232,7 +232,7 @@ export const superAdminService = {
   async ensureBootstrapRecordsSeeded(): Promise<void> {
     const actor = getCurrentAdminIdentity();
 
-    if (actor.email === APPROVED_BOOTSTRAP_SUPER_ADMIN_EMAIL) {
+    if (isBootstrapSuperAdminEmail(actor.email)) {
       const adminRef = doc(db, 'platform_admins', actor.uid);
       const adminSnap = await getDoc(adminRef);
       if (!adminSnap.exists()) {
@@ -1279,12 +1279,12 @@ export const superAdminService = {
     const emailNorm = normalizeEmail(validated.email);
 
     if (
-      emailNorm === APPROVED_BOOTSTRAP_SUPER_ADMIN_EMAIL &&
+      isBootstrapSuperAdminEmail(emailNorm) &&
       (validated.role !== 'platform_super_admin' || validated.status !== 'active')
     ) {
       throw new AppDomainError(
         'FORBIDDEN',
-        `Bootstrap Super Admin (${APPROVED_BOOTSTRAP_SUPER_ADMIN_EMAIL}) cannot be suspended or demoted.`
+        `Bootstrap Super Admin (${emailNorm}) cannot be suspended or demoted.`
       );
     }
 
@@ -1305,7 +1305,7 @@ export const superAdminService = {
         displayName: validated.displayName,
         role: validated.role,
         status: validated.status,
-        isBootstrapOwner: emailNorm === APPROVED_BOOTSTRAP_SUPER_ADMIN_EMAIL,
+        isBootstrapOwner: isBootstrapSuperAdminEmail(emailNorm),
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
         updatedByUid: actor.uid,

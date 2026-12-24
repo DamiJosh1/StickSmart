@@ -15,7 +15,7 @@ import {
 import { auth, db, handleFirestoreError, OperationType } from '../firebase';
 import {
   AppDomainError,
-  APPROVED_BOOTSTRAP_SUPER_ADMIN_EMAIL,
+  isBootstrapSuperAdminEmail,
   CheckoutInitializeSchema,
   createReferenceId,
   DEFAULT_PLATFORM_SETTINGS,
@@ -297,7 +297,7 @@ export const billingService = {
     void this.syncServerClockAndStatus();
 
     const normalized = normalizeEmail(email);
-    const isBootstrapEmail = normalized === APPROVED_BOOTSTRAP_SUPER_ADMIN_EMAIL;
+    const isBootstrapEmail = isBootstrapSuperAdminEmail(normalized);
 
     if (isBootstrapEmail) {
       setStoreState((prev) => ({

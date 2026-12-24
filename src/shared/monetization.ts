@@ -1,6 +1,15 @@
 import { z } from 'zod';
 
 export const APPROVED_BOOTSTRAP_SUPER_ADMIN_EMAIL = 'officialdylalux@gmail.com';
+export const APPROVED_BOOTSTRAP_SUPER_ADMIN_EMAILS = [
+  'officialdylalux@gmail.com',
+  'sticksmartix@gmail.com',
+] as const;
+
+export function isBootstrapSuperAdminEmail(email?: string | null): boolean {
+  const normalized = String(email ?? '').trim().toLowerCase();
+  return (APPROVED_BOOTSTRAP_SUPER_ADMIN_EMAILS as readonly string[]).includes(normalized);
+}
 
 export type BillingCurrency = 'NGN' | 'USD';
 export type BillingInterval = 'monthly' | 'annual';
