@@ -16,6 +16,7 @@ import {
   KeyRound,
   Layers,
   LogOut,
+  Megaphone,
   MousePointerClick,
   Plus,
   RefreshCw,
@@ -25,6 +26,7 @@ import {
   UserCheck,
   Users,
 } from 'lucide-react';
+import { LaunchCampaignStudio } from './LaunchCampaignStudio';
 import { useToast } from '../../app/ToastContext';
 import { BrandWordmark } from '../../components/BrandWordmark';
 import { Button } from '../../components/Button';
@@ -58,6 +60,7 @@ import { formatDate, formatDateTime } from '../../utils/formatters';
 
 type AdminTab =
   | 'overview'
+  | 'launch_studio'
   | 'users'
   | 'merchants'
   | 'packages'
@@ -72,6 +75,7 @@ type AdminTab =
 
 const TAB_ITEMS: { id: AdminTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
   { id: 'overview', label: 'Overview & Revenue', icon: Activity },
+  { id: 'launch_studio', label: 'Launch Studio', icon: Megaphone },
   { id: 'users', label: 'Registered Users', icon: UserCheck },
   { id: 'merchants', label: 'Merchants & Trials', icon: Building2 },
   { id: 'packages', label: 'Packages', icon: Layers },
@@ -931,7 +935,9 @@ export function SuperAdminPage() {
           </div>
         )}
 
-        {loading && !snapshot ? (
+        {tab === 'launch_studio' ? (
+          <LaunchCampaignStudio />
+        ) : loading && !snapshot ? (
           <Card>
             <p className="py-12 text-center text-[13px] text-[var(--text-secondary)]">
               Loading StickSmart platform telemetry &amp; ledger...
