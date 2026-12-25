@@ -37,7 +37,7 @@ const DEFAULT_STEPS: Omit<CloseoutStepState, 'attentionCount'>[] = [
   { stepNumber: 4, key: 'expenses', title: 'Outstanding expenses', status: 'Needs attention' },
   { stepNumber: 5, key: 'credit', title: 'Customer credit', status: 'Completed' },
   { stepNumber: 6, key: 'returns', title: 'Refunds and returns', status: 'Completed' },
-  { stepNumber: 7, key: 'cash', title: 'Cash reconciliation (optional)', status: 'Needs attention' },
+  { stepNumber: 7, key: 'cash', title: 'Cash reconciliation', status: 'Needs attention' },
   { stepNumber: 8, key: 'stock_alerts', title: 'Stock alerts and discrepancies', status: 'Completed' },
   { stepNumber: 9, key: 'unresolved', title: 'Unresolved transactions', status: 'Completed' },
   { stepNumber: 10, key: 'close', title: 'Close the day', status: 'Needs attention' },

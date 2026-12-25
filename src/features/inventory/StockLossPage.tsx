@@ -229,7 +229,7 @@ export function StockLossPage() {
               />
 
               <Input
-                label="Notes (optional)"
+                label="Notes"
                 placeholder="e.g. Bottle dropped while unpacking carton"
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
@@ -237,7 +237,7 @@ export function StockLossPage() {
 
               <div>
                 <label className="mb-1 block text-[12px] font-medium text-[var(--text-primary)]">
-                  Photo evidence (optional)
+                  Photo evidence
                 </label>
                 <input
                   type="file"

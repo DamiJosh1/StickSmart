@@ -3,23 +3,23 @@ import { z } from 'zod';
 import { AppDomainError } from '../../src/shared';
 
 const VOICE_MODELS = ['gemini-3.5-flash-lite', 'gemini-helium'] as const;
-const VOICE_TIMEOUT_MS = 28_000;
-const MAX_AUDIO_BYTES = 6 * 1024 * 1024; // 6 MB decoded audio max (~4-6 min compressed)
+const VOICE_TIMEOUT_MS = 45_000;
+const MAX_AUDIO_BYTES = 8 * 1024 * 1024; // 8 MB decoded audio max (~5-8 min compressed)
 const RATE_LIMIT_WINDOW_MS = 60_000;
-const RATE_LIMIT_MAX_REQUESTS = 20;
+const RATE_LIMIT_MAX_REQUESTS = 25;
 
 const ALLOWED_AUDIO_MIME_TYPES = new Set([
   'audio/webm',
   'audio/mp4',
-  'audio/x-m4a',
-  'audio/m4a',
   'audio/ogg',
   'audio/wav',
-  'audio/x-wav',
   'audio/mpeg',
-  'audio/mp3',
   'audio/aac',
   'audio/flac',
+  'audio/3gpp',
+  'audio/3gpp2',
+  'audio/amr',
+  'audio/x-caf',
 ]);
 
 export const EXPENSE_CATEGORIES = [
@@ -49,21 +49,59 @@ export const PAYMENT_METHODS = [
   'Other',
 ] as const;
 
-const VoiceProductSchema = z.object({
-  id: z.string().min(1).max(120),
-  name: z.string().min(1).max(160),
-  baseUnit: z.string().min(1).max(40).default('piece'),
-  sellingPrice: z.number().finite().nonnegative().nullable().optional(),
-  aliases: z.array(z.string().max(80)).max(20).optional(),
+export const VoiceAnalyzeInputSchema = z.object({
+  merchantId: z.string().max(160).optional(),
+  audioBase64: z.string().min(16).max(Math.ceil((MAX_AUDIO_BYTES * 4) / 3) + 256),
+  mimeType: z.string().max(160).optional().default('audio/webm'),
+  fileName: z.string().max(260).optional(),
+  language: z.enum(['en', 'simple_ng', 'pidgin']).optional().default('en'),
+  products: z.array(z.unknown()).max(400).optional().default([]),
 });
 
-export const VoiceAnalyzeInputSchema = z.object({
-  merchantId: z.string().max(120).optional(),
-  audioBase64: z.string().min(16).max(Math.ceil((MAX_AUDIO_BYTES * 4) / 3) + 64),
-  mimeType: z.string().min(5).max(120),
+export const VoiceAnalyzeTextInputSchema = z.object({
+  merchantId: z.string().max(160).optional(),
+  text: z.string().trim().min(2).max(4000),
   language: z.enum(['en', 'simple_ng', 'pidgin']).optional().default('en'),
-  products: z.array(VoiceProductSchema).max(200).optional().default([]),
+  products: z.array(z.unknown()).max(400).optional().default([]),
 });
+
+function sanitizeProductList(rawProducts: unknown[]): Array<{
+  id: string;
+  name: string;
+  unit: string;
+  price: number | null;
+  aliases: string[];
+}> {
+  const safe: Array<{
+    id: string;
+    name: string;
+    unit: string;
+    price: number | null;
+    aliases: string[];
+  }> = [];
+  for (const item of rawProducts) {
+    if (!item || typeof item !== 'object') continue;
+    const p = item as Record<string, unknown>;
+    const id = typeof p.id === 'string' ? p.id.trim().slice(0, 120) : '';
+    const name = typeof p.name === 'string' ? p.name.trim().slice(0, 160) : '';
+    if (!id || !name) continue;
+    const unitRaw = typeof p.baseUnit === 'string' ? p.baseUnit.trim() : '';
+    const unit = (unitRaw || 'piece').slice(0, 40);
+    const price =
+      typeof p.sellingPrice === 'number' && Number.isFinite(p.sellingPrice) && p.sellingPrice >= 0
+        ? p.sellingPrice
+        : null;
+    const aliases = Array.isArray(p.aliases)
+      ? p.aliases
+          .filter((a): a is string => typeof a === 'string' && a.trim().length > 0)
+          .map((a) => a.trim().slice(0, 80))
+          .slice(0, 6)
+      : [];
+    safe.push({ id, name, unit, price, aliases });
+    if (safe.length >= 120) break;
+  }
+  return safe;
+}
 
 export const VoiceSaleEntrySchema = z.object({
   type: z.literal('sale'),
@@ -134,12 +172,54 @@ export const VoiceAnalyzeResultSchema = z.object({
 export type VoiceAnalyzeResult = z.infer<typeof VoiceAnalyzeResultSchema>;
 export type VoiceAnalyzeInput = z.infer<typeof VoiceAnalyzeInputSchema>;
 
-function normalizeAudioMimeType(rawMime: string): string {
+function inferMimeFromFileName(fileName?: string): string {
+  if (!fileName) return '';
+  const lower = fileName.toLowerCase();
+  if (lower.endsWith('.m4a') || lower.endsWith('.mp4')) return 'audio/mp4';
+  if (lower.endsWith('.mp3')) return 'audio/mpeg';
+  if (lower.endsWith('.wav')) return 'audio/wav';
+  if (lower.endsWith('.ogg') || lower.endsWith('.opus')) return 'audio/ogg';
+  if (lower.endsWith('.webm')) return 'audio/webm';
+  if (lower.endsWith('.aac')) return 'audio/aac';
+  if (lower.endsWith('.flac')) return 'audio/flac';
+  if (lower.endsWith('.3gp') || lower.endsWith('.3gpp')) return 'audio/3gpp';
+  if (lower.endsWith('.amr')) return 'audio/amr';
+  if (lower.endsWith('.caf')) return 'audio/x-caf';
+  return '';
+}
+
+function normalizeAudioMimeType(rawMime: string, fileName?: string): string {
   const base = rawMime.split(';')[0]?.trim().toLowerCase() ?? '';
-  if (base === 'audio/m4a' || base === 'audio/x-m4a') return 'audio/mp4';
-  if (base === 'audio/x-wav') return 'audio/wav';
-  if (base === 'audio/mp3') return 'audio/mpeg';
+  if (!base || base === 'application/octet-stream') {
+    return inferMimeFromFileName(fileName) || 'audio/webm';
+  }
+  if (base === 'audio/m4a' || base === 'audio/x-m4a' || base === 'video/mp4') return 'audio/mp4';
+  if (base === 'audio/x-wav' || base === 'audio/wave') return 'audio/wav';
+  if (base === 'audio/mp3' || base === 'audio/x-mpeg') return 'audio/mpeg';
+  if (base === 'audio/opus' || base === 'application/ogg') return 'audio/ogg';
+  if (base === 'video/webm') return 'audio/webm';
+  if (base === 'audio/x-aac') return 'audio/aac';
+  if (base === 'audio/x-flac') return 'audio/flac';
+  if (base === 'audio/3gp') return 'audio/3gpp';
   return base;
+}
+
+function extractJsonObject(rawText: string): Record<string, unknown> {
+  const cleaned = rawText
+    .trim()
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/\s*```$/i, '')
+    .trim();
+  try {
+    return JSON.parse(cleaned) as Record<string, unknown>;
+  } catch {
+    const start = cleaned.indexOf('{');
+    const end = cleaned.lastIndexOf('}');
+    if (start >= 0 && end > start) {
+      return JSON.parse(cleaned.slice(start, end + 1)) as Record<string, unknown>;
+    }
+    throw new Error('Model response did not contain valid JSON.');
+  }
 }
 
 function stripDataUrlPrefix(rawBase64: string): string {
@@ -249,9 +329,9 @@ WHEN CLEAR SPEECH IS PRESENT:
 2. Translate or clarify into plain English ("englishMeaning").
 3. Detect EVERY distinct shop event or question spoken and place it into "entries":
    - "sale": goods sold to a customer. Match "productId" and "productName" against the merchant product catalogue if there is a clear match (otherwise set productId to null and keep the spoken item name). Understand Yoruba number words (okan/mokan=1, meji=2, meta=3, merin=4, marun=5, mefa=6, meje=7, mejo=8, mesan=9, mewa=10, ogorun=100, egberun=1000). Set isEstimated=true for approximate words. Do NOT invent a quantity or amount that was not spoken. Use paymentMethod "Transfer" for bank transfer/alert, "POS" for POS/card, "Credit / unpaid" for unpaid/credit/owing, otherwise "Cash".
-   - "expense": money spent running the shop (fuel, transport, electricity, packaging, rent, staff costs, repairs, or other). Pick the closest category from the enum. Do NOT classify stock restocking as an expense.
+   - "expense": money spent running the shop (fuel, transport, electricity, packaging, rent, staff costs, repairs, or other). Pick the closest category from the enum and ALWAYS extract the numeric amount into "amount" when mentioned. Do NOT classify stock restocking as an expense.
    - "stock_loss": goods damaged, spoiled, expired, missing/stolen, or used internally. Match productId if clearly in the catalogue.
-   - "purchase": new goods bought from a supplier to restock the shop.
+   - "purchase": new goods bought from a supplier to restock the shop. Always extract total cost into "totalCost" when mentioned.
    - "question": any general question, profit/loss question, daily reflection, or advice request for the assistant.
 4. Write a warm, short 1-2 sentence "summary" in the requested app language ("en", "simple_ng", or "pidgin"). Never use long em-dashes.
 5. NEVER mention backend systems, code, or how the app was built. Return ONLY valid JSON matching the schema.`;
@@ -410,6 +490,7 @@ export class VoiceNoteService {
   async analyzeVoiceNote(callerUid: string, rawBody: unknown): Promise<VoiceAnalyzeResult> {
     const parsedInput = VoiceAnalyzeInputSchema.safeParse(rawBody);
     if (!parsedInput.success) {
+      console.warn('[VoiceNoteService] Validation failed:', parsedInput.error.issues.slice(0, 3));
       throw new AppDomainError(
         'VALIDATION_ERROR',
         'Voice note audio data is invalid or too large. Please keep recordings under 2 minutes.'
@@ -417,7 +498,7 @@ export class VoiceNoteService {
     }
 
     const input = parsedInput.data;
-    const normalizedMime = normalizeAudioMimeType(input.mimeType);
+    const normalizedMime = normalizeAudioMimeType(input.mimeType, input.fileName);
     if (!ALLOWED_AUDIO_MIME_TYPES.has(normalizedMime)) {
       throw new AppDomainError(
         'VALIDATION_ERROR',
@@ -427,16 +508,16 @@ export class VoiceNoteService {
 
     const base64Clean = stripDataUrlPrefix(input.audioBase64);
     const decodedBytes = Buffer.from(base64Clean, 'base64');
-    if (decodedBytes.length < 256) {
+    if (decodedBytes.length < 180) {
       throw new AppDomainError(
         'VALIDATION_ERROR',
-        'The recording appears empty or too short. Please hold or speak for at least 1 second.'
+        'The recording appears empty or too short. Please speak clearly for at least 1 second.'
       );
     }
     if (decodedBytes.length > MAX_AUDIO_BYTES) {
       throw new AppDomainError(
         'VALIDATION_ERROR',
-        'Voice note file is too large (max 6 MB). Please record a shorter clip.'
+        'Voice note file is too large (max 8 MB). Please record a shorter clip.'
       );
     }
 
@@ -455,18 +536,8 @@ export class VoiceNoteService {
       httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
     });
 
-    const catalogueText =
-      input.products.length > 0
-        ? JSON.stringify(
-            input.products.slice(0, 120).map((p) => ({
-              id: p.id,
-              name: p.name,
-              unit: p.baseUnit,
-              price: p.sellingPrice ?? null,
-              aliases: p.aliases?.slice(0, 6) ?? [],
-            }))
-          )
-        : '[]';
+    const sanitizedProducts = sanitizeProductList(input.products);
+    const catalogueText = sanitizedProducts.length > 0 ? JSON.stringify(sanitizedProducts) : '[]';
 
     const promptText = [
       `Requested summary language: ${input.language}`,
@@ -474,6 +545,69 @@ export class VoiceNoteService {
       'Listen carefully to the voice note (Yoruba, Nigerian Pidgin, English, or mixed). Transcribe it, explain its meaning in English, and classify every shop event or question into structured entries.',
     ].join('\n');
 
+    return this.runStructuredInteraction(ai, [
+      {
+        type: 'audio',
+        mime_type: normalizedMime,
+        data: base64Clean,
+      },
+      {
+        type: 'text',
+        text: promptText,
+      },
+    ]);
+  }
+
+  async analyzeTextNote(callerUid: string, rawBody: unknown): Promise<VoiceAnalyzeResult> {
+    const parsedInput = VoiceAnalyzeTextInputSchema.safeParse(rawBody);
+    if (!parsedInput.success) {
+      throw new AppDomainError(
+        'VALIDATION_ERROR',
+        'Please type a short description of your day before analyzing.'
+      );
+    }
+
+    const input = parsedInput.data;
+    this.assertRateLimit(input.merchantId || callerUid, Date.now());
+
+    const apiKey = process.env.GEMINI_API_KEY;
+    if (!apiKey || apiKey === 'MY_GEMINI_API_KEY') {
+      throw new AppDomainError(
+        'ASSISTANT_UNAVAILABLE',
+        'Smart note sorting is temporarily unavailable. Please try again shortly.'
+      );
+    }
+
+    const ai = new GoogleGenAI({
+      apiKey,
+      httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+    });
+
+    const sanitizedProducts = sanitizeProductList(input.products);
+    const catalogueText = sanitizedProducts.length > 0 ? JSON.stringify(sanitizedProducts) : '[]';
+
+    const promptText = [
+      `Requested summary language: ${input.language}`,
+      `Merchant product catalogue (for matching productId on sales/stock_loss): ${catalogueText}`,
+      'The merchant typed what happened in their shop today (may be English, Nigerian Pidgin, Yoruba, or mixed). Set hasSpeech to true, copy the text into transcript, clarify it in englishMeaning, write a short warm summary, and sort every distinct event into structured entries.',
+      `Shop note: ${input.text}`,
+    ].join('\n');
+
+    return this.runStructuredInteraction(ai, [
+      {
+        type: 'text',
+        text: promptText,
+      },
+    ]);
+  }
+
+  private async runStructuredInteraction(
+    ai: GoogleGenAI,
+    inputBlocks: Array<
+      | { type: 'audio'; mime_type: string; data: string }
+      | { type: 'text'; text: string }
+    >
+  ): Promise<VoiceAnalyzeResult> {
     let lastError: unknown = null;
     for (const model of VOICE_MODELS) {
       try {
@@ -481,17 +615,7 @@ export class VoiceNoteService {
           ai.interactions.create({
             model,
             system_instruction: VOICE_SYSTEM_INSTRUCTION,
-            input: [
-              {
-                type: 'audio',
-                mime_type: normalizedMime,
-                data: base64Clean,
-              },
-              {
-                type: 'text',
-                text: promptText,
-              },
-            ],
+            input: inputBlocks,
             response_format: {
               type: 'text',
               mime_type: 'application/json',
@@ -509,7 +633,7 @@ export class VoiceNoteService {
           continue;
         }
 
-        const parsedRaw = JSON.parse(rawJsonText) as Record<string, unknown>;
+        const parsedRaw = extractJsonObject(rawJsonText);
         const entries = Array.isArray(parsedRaw.entries)
           ? coerceParsedEntries(parsedRaw.entries)
           : [];
@@ -546,7 +670,7 @@ export class VoiceNoteService {
     );
     throw new AppDomainError(
       'ASSISTANT_UNAVAILABLE',
-      'Could not process that voice note right now. Please try again in a moment.'
+      'Could not process that voice note right now. Please try again or type your daily note.'
     );
   }
 }

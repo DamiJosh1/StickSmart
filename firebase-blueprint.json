@@ -9,6 +9,7 @@
         "email": { "type": "string", "format": "email", "maxLength": 254 },
         "displayName": { "type": "string", "minLength": 1, "maxLength": 100 },
         "phone": { "type": "string", "maxLength": 32 },
+        "avatarDataUrl": { "type": "string", "maxLength": 60000 },
         "status": { "type": "string", "enum": ["active", "deactivated", "pending_deletion"] },
         "emailVerified": { "type": "boolean" },
         "activeMerchantId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]*$", "maxLength": 128 },
@@ -983,6 +984,25 @@
         "lastSeenAt": { "type": "string", "format": "date-time" }
       },
       "required": ["targetId", "routeKey", "label", "kind", "visits", "clicks", "lastSeenAt"]
+    },
+    "PublicFeedback": {
+      "title": "PublicFeedback",
+      "description": "Publicly visible user star rating and testimonial at /public_feedback/{feedbackId} (one document per signed-in user UID, zero PII).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "minLength": 1, "maxLength": 128 },
+        "uid": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "minLength": 1, "maxLength": 128 },
+        "authorName": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "authorAvatarUrl": { "type": "string", "maxLength": 60000 },
+        "businessName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "roleLabel": { "type": "string", "minLength": 2, "maxLength": 60 },
+        "rating": { "type": "integer", "minimum": 1, "maximum": 5 },
+        "comment": { "type": "string", "minLength": 10, "maxLength": 400 },
+        "status": { "type": "string", "enum": ["published", "hidden"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "uid", "authorName", "businessName", "roleLabel", "rating", "comment", "status", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -1048,6 +1068,7 @@
     "/subscription_invoices/{invoiceId}": { "schema": { "$ref": "#/entities/SubscriptionInvoice" }, "description": "Subscription invoices and receipts." },
     "/billing_notifications/{notifId}": { "schema": { "$ref": "#/entities/BillingNotification" }, "description": "Billing & trial lifecycle notifications." },
     "/site_analytics_daily/{dateKey}": { "schema": { "$ref": "#/entities/SiteAnalyticsDaily" }, "description": "Daily exact site visit, session, unique visitor, and real click totals." },
-    "/site_click_targets/{targetId}": { "schema": { "$ref": "#/entities/SiteClickTarget" }, "description": "Per-route visit and real click target counters." }
+    "/site_click_targets/{targetId}": { "schema": { "$ref": "#/entities/SiteClickTarget" }, "description": "Per-route visit and real click target counters." },
+    "/public_feedback/{feedbackId}": { "schema": { "$ref": "#/entities/PublicFeedback" }, "description": "Publicly visible user ratings and testimonials (one per user UID, zero PII)." }
   }
 }

@@ -304,7 +304,7 @@ export function ExpensesPage() {
 
               <div>
                 <label className="mb-1 block text-[12px] font-medium text-[var(--text-primary)]">
-                  Receipt photo (optional)
+                  Receipt photo
                 </label>
                 <input
                   type="file"

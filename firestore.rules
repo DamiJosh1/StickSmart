@@ -228,6 +228,16 @@ service cloud.firestore {
     // -----------------------------------------------------------------------
     // Batch 1 Entity Validation Helpers (Preserved + Permission Ceiling Bumped)
     // -----------------------------------------------------------------------
+    function isValidAvatarUrl(val) {
+      return val is string
+        && val.size() <= 60000
+        && (
+          val == ''
+          || val.matches('^data:image/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$')
+          || val.matches('^https://.*')
+        );
+    }
+
     function isValidUserPayload(data, uid) {
       return data.keys().hasAll([
           'uid',
@@ -244,6 +254,7 @@ service cloud.firestore {
           'email',
           'displayName',
           'phone',
+          'avatarDataUrl',
           'status',
           'emailVerified',
           'activeMerchantId',
@@ -261,6 +272,7 @@ service cloud.firestore {
         && data.email.size() <= 254
         && isValidOptionalString(data.displayName, 1, 100)
         && (!('phone' in data) || isValidOptionalString(data.phone, 0, 32))
+        && (!('avatarDataUrl' in data) || isValidAvatarUrl(data.avatarDataUrl))
         && data.status in ['active', 'deactivated', 'pending_deletion']
         && data.emailVerified is bool
         && (!('activeMerchantId' in data) || data.activeMerchantId == null || isValidId(data.activeMerchantId))
@@ -631,7 +643,7 @@ service cloud.firestore {
         && isValidUpdatedTimestamp(incoming(), existing())
         && existing().status != 'pending_deletion'
         && (
-          incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'phone', 'locale', 'timezone', 'updatedAt'])
+          incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'phone', 'avatarDataUrl', 'locale', 'timezone', 'updatedAt'])
           ||
           (
             incoming().diff(existing()).affectedKeys().hasOnly(['onboarding', 'activeMerchantId', 'trialUsedMerchantId', 'lastLoginAt', 'emailVerified', 'updatedAt'])
@@ -2053,6 +2065,77 @@ service cloud.firestore {
         && incoming().lastSeenAt == request.time;
 
       allow delete: if false;
+    }
+
+    // -----------------------------------------------------------------------
+    // 18. /public_feedback/{feedbackId} — Public User Ratings & Testimonials
+    // -----------------------------------------------------------------------
+    match /public_feedback/{feedbackId} {
+      allow get: if isValidId(feedbackId)
+        && (
+          resource == null
+          || resource.data.status == 'published'
+          || isPlatformAdmin()
+          || (isSignedIn() && request.auth.uid == feedbackId)
+        );
+
+      allow list: if resource.data.status == 'published' || isPlatformAdmin();
+
+      allow create: if isSignedIn()
+        && isValidId(feedbackId)
+        && request.auth.uid == feedbackId
+        && noFixtureFlag(incoming())
+        && incoming().keys().hasAll([
+          'id', 'uid', 'authorName', 'businessName', 'roleLabel',
+          'rating', 'comment', 'status', 'createdAt', 'updatedAt'
+        ])
+        && incoming().keys().hasOnly([
+          'id', 'uid', 'authorName', 'authorAvatarUrl', 'businessName', 'roleLabel',
+          'rating', 'comment', 'status', 'createdAt', 'updatedAt'
+        ])
+        && incoming().id == feedbackId
+        && incoming().uid == request.auth.uid
+        && isValidOptionalString(incoming().authorName, 2, 80)
+        && (!('authorAvatarUrl' in incoming()) || isValidAvatarUrl(incoming().authorAvatarUrl))
+        && isValidOptionalString(incoming().businessName, 2, 100)
+        && isValidOptionalString(incoming().roleLabel, 2, 60)
+        && incoming().rating is int
+        && incoming().rating >= 1
+        && incoming().rating <= 5
+        && isValidOptionalString(incoming().comment, 10, 400)
+        && incoming().status == 'published'
+        && isValidCreatedTimestamps(incoming());
+
+      allow update: if isSignedIn()
+        && isValidId(feedbackId)
+        && noFixtureFlag(incoming())
+        && incoming().keys().hasAll([
+          'id', 'uid', 'authorName', 'businessName', 'roleLabel',
+          'rating', 'comment', 'status', 'createdAt', 'updatedAt'
+        ])
+        && incoming().keys().hasOnly([
+          'id', 'uid', 'authorName', 'authorAvatarUrl', 'businessName', 'roleLabel',
+          'rating', 'comment', 'status', 'createdAt', 'updatedAt'
+        ])
+        && incoming().id == existing().id
+        && incoming().uid == existing().uid
+        && isValidOptionalString(incoming().authorName, 2, 80)
+        && (!('authorAvatarUrl' in incoming()) || isValidAvatarUrl(incoming().authorAvatarUrl))
+        && isValidOptionalString(incoming().businessName, 2, 100)
+        && isValidOptionalString(incoming().roleLabel, 2, 60)
+        && incoming().rating is int
+        && incoming().rating >= 1
+        && incoming().rating <= 5
+        && isValidOptionalString(incoming().comment, 10, 400)
+        && isValidUpdatedTimestamp(incoming(), existing())
+        && (
+          (request.auth.uid == feedbackId && incoming().status == 'published')
+          || (isPlatformAdmin() && incoming().status in ['published', 'hidden'])
+        );
+
+      allow delete: if isSignedIn()
+        && isValidId(feedbackId)
+        && (request.auth.uid == feedbackId || isPlatformAdmin());
     }
   }
 }

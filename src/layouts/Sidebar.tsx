@@ -9,8 +9,10 @@ import {
   ChevronRight,
   ClipboardCheck,
   CreditCard,
+  Crown,
   LayoutDashboard,
   MessageSquareText,
+  Mic,
   Package,
   PanelLeftClose,
   PanelLeftOpen,
@@ -19,7 +21,6 @@ import {
   Settings,
   Shield,
   ShoppingBag,
-  Sparkles,
   Store,
   Truck,
   Users,
@@ -27,6 +28,7 @@ import {
 } from 'lucide-react';
 import { BrandWordmark } from '../components/BrandWordmark';
 import { IconButton } from '../components/IconButton';
+import { UserAvatar } from '../components/UserAvatar';
 import { ROUTES, SIDEBAR_NAV_ITEMS, type NavGroupKey, type NavItemConfig } from '../routes/routes';
 import { useAppStore } from '../hooks/useAppStore';
 import { useLiveNow } from '../hooks/useLiveNow';
@@ -43,6 +45,7 @@ const iconMap: Record<NavItemConfig['iconName'], React.ComponentType<{ className
   ArrowLeftRight,
   ClipboardCheck,
   CalendarCheck2,
+  Mic,
   MessageSquareText,
   BarChart3,
   Building2,
@@ -66,6 +69,7 @@ const navItemLabelKeys: Record<string, TranslationKey> = {
   'stock-movements': 'nav.stockMovements',
   stocktake: 'nav.stocktake',
   closeout: 'nav.closeout',
+  'voice-notes': 'nav.voiceNotes',
   assistant: 'nav.assistant',
   reports: 'nav.reports',
   suppliers: 'nav.suppliers',
@@ -368,7 +372,7 @@ export function Sidebar({
               <div className="mb-2.5 rounded-[12px] border border-[var(--border)] bg-[var(--app-bg)] p-3">
                 <div className="flex items-center gap-2">
                   <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[8px] bg-[var(--accent-pale)] text-[var(--accent)]">
-                    <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                    <Crown className="h-3.5 w-3.5" aria-hidden="true" />
                   </span>
                   <div className="min-w-0">
                     <p className="truncate text-[12px] font-semibold text-[var(--text-primary)]">
@@ -410,9 +414,12 @@ export function Sidebar({
               className="flex w-full items-center justify-between gap-2 rounded-[10px] px-2 py-1.5 text-left transition-colors hover:bg-[var(--surface-muted)] cursor-pointer"
             >
               <div className="flex min-w-0 items-center gap-2.5">
-                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--accent-pale)] text-[11px] font-semibold text-[var(--accent)]">
-                  {user?.avatarInitials ?? 'SM'}
-                </span>
+                <UserAvatar
+                  src={user?.avatarUrl}
+                  initials={user?.avatarInitials ?? 'SM'}
+                  alt={user?.name ?? 'Merchant'}
+                  size="sm"
+                />
                 <div className="min-w-0">
                   <p className="truncate text-[13px] font-semibold text-[var(--text-primary)]">
                     {user?.name ?? 'Merchant'}

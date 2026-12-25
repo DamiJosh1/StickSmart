@@ -15,7 +15,6 @@ import {
   Plus,
   Receipt,
   ShoppingBag,
-  Sparkles,
   Table2,
   TrendingUp,
   Truck,
@@ -27,6 +26,8 @@ import { Card } from '../../components/Card';
 import { DailyBusinessCalculator } from '../../components/DailyBusinessCalculator';
 import { NewUserTrainingModal } from '../../components/NewUserTrainingModal';
 import { VoiceNoteModal } from '../../components/VoiceNoteModal';
+import { FeedbackModal } from '../../components/FeedbackModal';
+import { TestimonialsMarquee } from '../../components/TestimonialsMarquee';
 import {
   StockConfidenceIndicator,
   StockQuantityIndicator,
@@ -130,6 +131,7 @@ export function DashboardPage() {
   const [hoveredBucketIdx, setHoveredBucketIdx] = useState<number | null>(null);
   const [trainingOpen, setTrainingOpen] = useState(false);
   const [voiceOpen, setVoiceOpen] = useState(false);
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
 
   const trainingStorageKey = user?.id && activeMerchant?.id
     ? `sticksmart_training_done_${user.id}_${activeMerchant.id}`
@@ -1294,7 +1296,7 @@ export function DashboardPage() {
               <div className="relative flex h-full flex-col justify-between overflow-hidden rounded-[14px] bg-gradient-to-br from-[#17212F] via-[#123A3B] to-[#147D73] p-5 text-white">
                 <div className="relative z-10">
                   <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold tracking-[0.06em] uppercase text-[#6EE2D6]">
-                    <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                    <TrendingUp className="h-3.5 w-3.5" aria-hidden="true" />
                     {entitlement.isTrialing
                       ? trialCountdown
                         ? `Trial · Day ${trialCountdown.currentDay}/${trialCountdown.totalDays} · ${trialCountdown.label}`
@@ -1544,6 +1546,17 @@ export function DashboardPage() {
         </>
       )}
 
+      {/* Community Testimonials & Feedback */}
+      <Card>
+        <TestimonialsMarquee
+          compact
+          title="Shop owner testimonials"
+          subtitle="Live ratings and stories from Sticksmartix users. Share yours anytime."
+          onLeaveFeedback={() => setFeedbackOpen(true)}
+          ctaLabel="Rate & share feedback"
+        />
+      </Card>
+
       {/* Interactive New User Step-by-Step Training Modal */}
       <NewUserTrainingModal
         open={trainingOpen}
@@ -1556,6 +1569,16 @@ export function DashboardPage() {
       <VoiceNoteModal
         open={voiceOpen}
         onClose={() => setVoiceOpen(false)}
+      />
+
+      <FeedbackModal
+        open={feedbackOpen}
+        onClose={() => setFeedbackOpen(false)}
+        uid={user?.id}
+        defaultAuthorName={user?.name || ''}
+        defaultAuthorAvatarUrl={user?.avatarUrl || ''}
+        defaultBusinessName={activeMerchant.name}
+        defaultRoleLabel={user?.role || 'Shop owner'}
       />
     </div>
   );

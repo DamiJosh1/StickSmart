@@ -324,7 +324,7 @@ export function CatchUpSalesPage() {
                 required
               />
               <Input
-                label="Shift note (optional)"
+                label="Shift note"
                 placeholder="e.g. Busy evening counter rush before power outage"
                 value={unallocatedNote}
                 onChange={(e) => setUnallocatedNote(e.target.value)}

@@ -4,6 +4,7 @@ export interface SticksmartixMarkProps {
   size?: 'sm' | 'md' | 'lg';
   variant?: 'light' | 'dark';
   tile?: boolean;
+  fixedInk?: boolean;
   className?: string;
 }
 
@@ -32,6 +33,7 @@ export function SticksmartixMark({
   size = 'md',
   variant = 'light',
   tile = false,
+  fixedInk = false,
   className = '',
 }: SticksmartixMarkProps) {
   if (tile) {
@@ -49,7 +51,12 @@ export function SticksmartixMark({
     );
   }
 
-  const inkColor = variant === 'dark' ? 'text-white' : 'text-[var(--text-primary)]';
+  const inkColor =
+    variant === 'dark'
+      ? 'text-white'
+      : fixedInk
+      ? 'text-[#0F172A]'
+      : 'text-[var(--text-primary)]';
 
   return (
     <span
@@ -69,6 +76,7 @@ export const StickSmartMark = SticksmartixMark;
 export interface BrandWordmarkProps {
   size?: 'sm' | 'md' | 'lg';
   variant?: 'light' | 'dark';
+  fixedInk?: boolean;
   markOnly?: boolean;
   compact?: boolean;
 }
@@ -76,11 +84,23 @@ export interface BrandWordmarkProps {
 export function BrandWordmark({
   size = 'md',
   variant = 'light',
+  fixedInk = false,
   markOnly = false,
   compact = false,
 }: BrandWordmarkProps) {
   const showMarkOnly = markOnly || compact;
-  const textColor = variant === 'dark' ? 'text-white' : 'text-[var(--text-primary)]';
+  const textColor =
+    variant === 'dark'
+      ? 'text-white'
+      : fixedInk
+      ? 'text-[#0F172A]'
+      : 'text-[var(--text-primary)]';
+  const accentColor =
+    variant === 'dark'
+      ? 'text-[#2DD4BF]'
+      : fixedInk
+      ? 'text-[#147D73]'
+      : 'text-[var(--accent)]';
   const textSize =
     size === 'lg'
       ? 'text-[22px] leading-[26px]'
@@ -90,13 +110,13 @@ export function BrandWordmark({
 
   return (
     <div className="inline-flex items-center gap-2.5 select-none">
-      <SticksmartixMark size={size} variant={variant} />
+      <SticksmartixMark size={size} variant={variant} fixedInk={fixedInk} />
       {!showMarkOnly && (
         <span
           style={{ fontFamily: "'Outfit', 'Inter', sans-serif" }}
-          className={`font-medium tracking-[-0.018em] ${textColor} ${textSize}`}
+          className={`font-semibold tracking-[-0.02em] ${textColor} ${textSize}`}
         >
-          sticksmarti<span className="text-[var(--accent)]">x</span>
+          sticksmarti<span className={accentColor}>x</span>
         </span>
       )}
     </div>

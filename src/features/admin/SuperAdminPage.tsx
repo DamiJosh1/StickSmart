@@ -875,6 +875,13 @@ export function SuperAdminPage() {
             >
               Refresh
             </Button>
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => navigate(ROUTES.HOME_PAGE)}
+            >
+              View Home Page
+            </Button>
             {hasWorkspace && (
               <Button
                 variant="secondary"
@@ -2700,7 +2707,7 @@ export function SuperAdminPage() {
             <span>Mark as complimentary (excluded from paid Paystack MRR)</span>
           </label>
           <Input
-            label="Discount / agreement note (optional)"
+            label="Discount / agreement note"
             value={overrideDiscountNote}
             onChange={(e) => setOverrideDiscountNote(e.target.value)}
           />
@@ -2941,7 +2948,7 @@ export function SuperAdminPage() {
         <form onSubmit={handleSaveAdmin} className="space-y-4">
           {knownUserCandidates.length > 0 && (
             <Select
-              label="Quick-fill from registered account (optional)"
+              label="Quick-fill from registered account"
               value=""
               onChange={(e) => {
                 const pick = knownUserCandidates.find((c) => c.uid === e.target.value);

@@ -369,7 +369,7 @@ export function ReceiveStockPage() {
             </h2>
             <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
               <Select
-                label="Supplier (optional)"
+                label="Supplier"
                 value={supplierId}
                 onChange={(e) => setSupplierId(e.target.value)}
                 options={[
@@ -385,7 +385,7 @@ export function ReceiveStockPage() {
                 required
               />
               <Input
-                label="Invoice reference (optional)"
+                label="Invoice reference"
                 value={invoiceReference}
                 onChange={(e) => setInvoiceReference(e.target.value)}
               />
@@ -706,7 +706,7 @@ export function ReceiveStockPage() {
 
                       <div className="md:col-span-3">
                         <Input
-                          label="Notes (optional)"
+                          label="Notes"
                           value={line.notes}
                           onChange={(e) =>
                             setLines((prev) =>

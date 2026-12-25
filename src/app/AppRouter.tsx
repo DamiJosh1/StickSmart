@@ -9,6 +9,9 @@ import { Preloader } from '../components/Preloader';
 import type { PermissionKey } from '../shared';
 import type { UserRole } from '../types';
 
+import { LandingPage } from '../features/landing/LandingPage';
+import { TermsPage } from '../features/legal/TermsPage';
+import { PrivacyPage } from '../features/legal/PrivacyPage';
 import { LoginPage } from '../features/auth/LoginPage';
 import { RegisterPage } from '../features/auth/RegisterPage';
 import { ForgotPasswordPage } from '../features/auth/ForgotPasswordPage';
@@ -44,6 +47,7 @@ import { CloseoutPage } from '../features/closeout/CloseoutPage';
 
 import { ShelfReviewPage } from '../features/ai/ShelfReviewPage';
 import { InvoiceScanPage } from '../features/ai/InvoiceScanPage';
+import { VoiceNotesPage } from '../features/voice/VoiceNotesPage';
 import { AssistantPage } from '../features/assistant/AssistantPage';
 import { ReportsPage } from '../features/reports/ReportsPage';
 
@@ -76,7 +80,10 @@ function HomeRedirect() {
   if (!authReady) {
     return <Preloader />;
   }
-  if (user && user.emailVerified && isPlatformAdmin) {
+  if (!user) {
+    return <LandingPage />;
+  }
+  if (user.emailVerified && isPlatformAdmin) {
     return <Navigate to={ROUTES.ADMIN} replace />;
   }
   return <Navigate to={ROUTES.DASHBOARD} replace />;
@@ -189,6 +196,9 @@ export function AppRouter() {
         <Route path={ROUTES.FORGOT_PASSWORD} element={<ForgotPasswordPage />} />
         <Route path={ROUTES.RESET_PASSWORD} element={<ResetPasswordPage />} />
         <Route path={ROUTES.ACCEPT_INVITE} element={<AcceptInvitePage />} />
+        <Route path={ROUTES.HOME_PAGE} element={<LandingPage />} />
+        <Route path={ROUTES.TERMS} element={<TermsPage />} />
+        <Route path={ROUTES.PRIVACY} element={<PrivacyPage />} />
         <Route path="/guides" element={<Navigate to={ROUTES.DASHBOARD} replace />} />
 
         {/* Setup */}
@@ -405,6 +415,14 @@ export function AppRouter() {
           element={
             <AuthenticatedShellRoute>
               <InvoiceScanPage />
+            </AuthenticatedShellRoute>
+          }
+        />
+        <Route
+          path={ROUTES.VOICE_NOTES}
+          element={
+            <AuthenticatedShellRoute>
+              <VoiceNotesPage />
             </AuthenticatedShellRoute>
           }
         />

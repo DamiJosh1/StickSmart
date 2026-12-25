@@ -1011,7 +1011,7 @@ export function RecordSalePage() {
               )}
 
               <Textarea
-                label="Notes (optional)"
+                label="Notes"
                 rows={2}
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}

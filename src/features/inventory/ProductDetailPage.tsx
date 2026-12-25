@@ -452,7 +452,7 @@ export function ProductDetailPage() {
           />
 
           <Textarea
-            label="Notes (optional)"
+            label="Notes"
             value={adjustNotes}
             onChange={(e) => setAdjustNotes(e.target.value)}
             helperText="Explain why this adjustment is being recorded."

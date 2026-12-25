@@ -267,12 +267,12 @@ export function SuppliersListPage() {
           />
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <Input
-              label="Contact person (optional)"
+              label="Contact person"
               value={contactPerson}
               onChange={(e) => setContactPerson(e.target.value)}
             />
             <Input
-              label="Business type (optional)"
+              label="Business type"
               value={businessType}
               onChange={(e) => setBusinessType(e.target.value)}
               placeholder="e.g. Beverage distributor"
@@ -280,24 +280,24 @@ export function SuppliersListPage() {
           </div>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <Input
-              label="Phone / WhatsApp (optional)"
+              label="Phone / WhatsApp"
               value={phone}
               onChange={(e) => setPhone(e.target.value)}
             />
             <Input
-              label="Email address (optional)"
+              label="Email address"
               type="email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
             />
           </div>
           <Input
-            label="Address (optional)"
+            label="Address"
             value={address}
             onChange={(e) => setAddress(e.target.value)}
           />
           <Textarea
-            label="Notes (optional)"
+            label="Notes"
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
           />

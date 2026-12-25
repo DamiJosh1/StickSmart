@@ -687,6 +687,7 @@ export interface AuthUser {
   emailVerified?: boolean;
   accountStatus?: 'active' | 'deactivated' | 'pending_deletion';
   avatarInitials: string;
+  avatarUrl?: string;
 }
 
 export interface AssistantMessage {

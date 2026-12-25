@@ -53,9 +53,9 @@ export function createApp(billingService: PaystackBillingService = defaultPaysta
       (req as AuthenticatedRequest).rawBody = buf;
     },
   });
-  const voiceJsonParser = express.json({ limit: '10mb' });
+  const voiceJsonParser = express.json({ limit: '15mb' });
   app.use((req, res, next) => {
-    if (req.path === '/api/v1/voice/analyze') {
+    if (req.path === '/api/v1/voice/analyze' || req.path === '/api/v1/voice/analyze-text') {
       next();
       return;
     }
@@ -462,6 +462,41 @@ export function createApp(billingService: PaystackBillingService = defaultPaysta
         }
 
         const result = await defaultVoiceNoteService.analyzeVoiceNote(
+          req.authUser!.uid,
+          req.body
+        );
+        res.json(okResponse(result));
+      } catch (err) {
+        sendApiError(err, req, res);
+      }
+    }
+  );
+
+  app.post(
+    '/api/v1/voice/analyze-text',
+    requireFirebaseAuthMiddleware,
+    voiceJsonParser,
+    async (req: AuthenticatedRequest, res) => {
+      try {
+        const merchantId =
+          typeof req.body?.merchantId === 'string' ? req.body.merchantId.trim() : '';
+        if (merchantId) {
+          const ent = billingService.evaluateMerchantBackendEntitlement(merchantId);
+          if (ent && !ent.canWrite) {
+            throw new AppDomainError(
+              ent.reasonCode ?? 'SUBSCRIPTION_EXPIRED_READ_ONLY',
+              ent.reasonMessage ?? 'Subscription is in read-only mode.'
+            );
+          }
+          if (ent && !ent.canUseAi) {
+            throw new AppDomainError(
+              'AI_QUOTA_REACHED',
+              `Monthly Sticksmartix scan allowance reached on ${ent.planName}.`
+            );
+          }
+        }
+
+        const result = await defaultVoiceNoteService.analyzeTextNote(
           req.authUser!.uid,
           req.body
         );

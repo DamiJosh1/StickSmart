@@ -475,7 +475,7 @@ export function ReturnsPage() {
                 />
 
                 <Input
-                  label="Notes (optional)"
+                  label="Notes"
                   value={supNotes}
                   onChange={(e) => setSupNotes(e.target.value)}
                 />

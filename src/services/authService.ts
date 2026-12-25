@@ -378,12 +378,21 @@ function subscribeMerchantWorkspaceResources(
 
 const pendingProfileEnsures = new Map<string, Promise<void>>();
 const pendingDisplayNamesByUid = new Map<string, string>();
+const pendingAvatarUrlsByUid = new Map<string, string>();
 
-async function runEnsureUserProfileDoc(fbUser: User, explicitDisplayName?: string): Promise<void> {
+async function runEnsureUserProfileDoc(
+  fbUser: User,
+  explicitDisplayName?: string,
+  explicitAvatarDataUrl?: string
+): Promise<void> {
   const userPath = `users/${fbUser.uid}`;
   const ref = doc(db, 'users', fbUser.uid);
   const resolvedExplicitName =
     explicitDisplayName?.trim() || pendingDisplayNamesByUid.get(fbUser.uid) || '';
+  const resolvedAvatarUrl =
+    explicitAvatarDataUrl ||
+    pendingAvatarUrlsByUid.get(fbUser.uid) ||
+    (fbUser.photoURL && fbUser.photoURL.startsWith('https://') ? fbUser.photoURL : '');
   try {
     const snap = await getDoc(ref);
     if (!snap.exists()) {
@@ -396,6 +405,7 @@ async function runEnsureUserProfileDoc(fbUser: User, explicitDisplayName?: strin
         uid: fbUser.uid,
         email: normalizeEmail(fbUser.email || ''),
         displayName,
+        ...(resolvedAvatarUrl ? { avatarDataUrl: resolvedAvatarUrl } : {}),
         status: 'active',
         emailVerified: Boolean(fbUser.emailVerified),
         activeMerchantId: null,
@@ -429,19 +439,29 @@ async function runEnsureUserProfileDoc(fbUser: User, explicitDisplayName?: strin
   }
 }
 
-async function ensureUserProfileDoc(fbUser: User, explicitDisplayName?: string): Promise<void> {
+async function ensureUserProfileDoc(
+  fbUser: User,
+  explicitDisplayName?: string,
+  explicitAvatarDataUrl?: string
+): Promise<void> {
   if (explicitDisplayName?.trim()) {
     pendingDisplayNamesByUid.set(fbUser.uid, explicitDisplayName.trim());
+  }
+  if (explicitAvatarDataUrl) {
+    pendingAvatarUrlsByUid.set(fbUser.uid, explicitAvatarDataUrl);
   }
   const existing = pendingProfileEnsures.get(fbUser.uid);
   if (existing) {
     await existing;
     return;
   }
-  const promise = runEnsureUserProfileDoc(fbUser, explicitDisplayName).finally(() => {
-    pendingProfileEnsures.delete(fbUser.uid);
-    pendingDisplayNamesByUid.delete(fbUser.uid);
-  });
+  const promise = runEnsureUserProfileDoc(fbUser, explicitDisplayName, explicitAvatarDataUrl).finally(
+    () => {
+      pendingProfileEnsures.delete(fbUser.uid);
+      pendingDisplayNamesByUid.delete(fbUser.uid);
+      pendingAvatarUrlsByUid.delete(fbUser.uid);
+    }
+  );
   pendingProfileEnsures.set(fbUser.uid, promise);
   await promise;
 }
@@ -494,6 +514,9 @@ export function initAuthListener(): () => void {
         emailVerified: Boolean(fbUser.emailVerified),
         accountStatus: 'active',
         avatarInitials: initialsFor(displayName, email),
+        ...(fbUser.photoURL && fbUser.photoURL.startsWith('https://')
+          ? { avatarUrl: fbUser.photoURL }
+          : {}),
       },
     }));
 
@@ -566,6 +589,12 @@ export function initAuthListener(): () => void {
                   emailVerified: Boolean(fbUser.emailVerified),
                   accountStatus: profile.status,
                   avatarInitials: initialsFor(profile.displayName || prev.user.name, profile.email),
+                  avatarUrl:
+                    typeof profile.avatarDataUrl === 'string' && profile.avatarDataUrl
+                      ? profile.avatarDataUrl
+                      : fbUser.photoURL && fbUser.photoURL.startsWith('https://')
+                      ? fbUser.photoURL
+                      : undefined,
                 }
               : null,
           };
@@ -817,7 +846,12 @@ export const authService = {
     }
   },
 
-  async register(name: string, email: string, password: string): Promise<AuthUser> {
+  async register(
+    name: string,
+    email: string,
+    password: string,
+    avatarDataUrl?: string
+  ): Promise<AuthUser> {
     if (!name.trim() || !email.trim() || password.length < 8) {
       throw new Error(
         'Enter your full name, a valid email address, and a password of at least 8 characters.'
@@ -827,6 +861,9 @@ export const authService = {
       setStoreState((prev) => ({ ...prev, authError: null }));
       const cred = await createUserWithEmailAndPassword(auth, email.trim(), password);
       pendingDisplayNamesByUid.set(cred.user.uid, name.trim());
+      if (avatarDataUrl) {
+        pendingAvatarUrlsByUid.set(cred.user.uid, avatarDataUrl);
+      }
       try {
         await updateProfile(cred.user, { displayName: name.trim() });
       } catch {
@@ -843,7 +880,7 @@ export const authService = {
         console.warn('[authService] Verification email failed on signup:', verifyErr);
       }
       try {
-        await ensureUserProfileDoc(cred.user, name.trim());
+        await ensureUserProfileDoc(cred.user, name.trim(), avatarDataUrl);
       } catch (err) {
         if (err instanceof Error && err.message.includes('deactivated')) {
           throw err;
@@ -858,6 +895,7 @@ export const authService = {
         emailVerified: Boolean(cred.user.emailVerified),
         accountStatus: 'active',
         avatarInitials: initialsFor(name.trim(), email),
+        ...(avatarDataUrl ? { avatarUrl: avatarDataUrl } : {}),
       };
       setStoreState((prev) => ({
         ...prev,

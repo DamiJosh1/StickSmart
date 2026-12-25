@@ -1,6 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Archive, CreditCard, Pencil, Plus, Store, Trash2 } from 'lucide-react';
+import { Archive, Camera, CreditCard, Pencil, Plus, Store, Trash2 } from 'lucide-react';
 import { PageHeader } from '../../components/PageHeader';
 import { Badge } from '../../components/Badge';
 import { Card } from '../../components/Card';
@@ -10,9 +10,11 @@ import { Modal } from '../../components/Modal';
 import { Select } from '../../components/Select';
 import { Button } from '../../components/Button';
 import { PermissionDenied } from '../../components/PermissionDenied';
+import { UserAvatar } from '../../components/UserAvatar';
 import { useAppStore } from '../../hooks/useAppStore';
 import { settingsService } from '../../services/settingsService';
 import { authService } from '../../services/authService';
+import { compressAvatarFile } from '../../utils/avatarImage';
 import { ROUTES } from '../../routes/routes';
 import { useToast } from '../../app/ToastContext';
 import type { PaymentMethod } from '../../types';
@@ -96,6 +98,9 @@ export function SettingsPage() {
 
   // Section 5: Account, Password & Lifecycle
   const [accName, setAccName] = useState(user?.name ?? '');
+  const [accAvatarUrl, setAccAvatarUrl] = useState<string>(user?.avatarUrl ?? '');
+  const [avatarBusy, setAvatarBusy] = useState(false);
+  const avatarFileRef = useRef<HTMLInputElement | null>(null);
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [accSaving, setAccSaving] = useState(false);
@@ -130,6 +135,55 @@ export function SettingsPage() {
     setVerificationReminders(activeMerchant.preferences.notifications.verificationDueReminders);
     setSyncAlerts(activeMerchant.preferences.notifications.syncIssueAlerts);
   }, [activeMerchant]);
+
+  useEffect(() => {
+    setAccName(user?.name ?? '');
+    setAccAvatarUrl(user?.avatarUrl ?? '');
+  }, [user?.name, user?.avatarUrl]);
+
+  const handleAccountAvatarSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setAvatarBusy(true);
+    try {
+      const compressed = await compressAvatarFile(file);
+      setAccAvatarUrl(compressed);
+      await settingsService.updateAccountProfile({
+        name: accName.trim() || user?.name || 'User',
+        avatarDataUrl: compressed,
+      });
+      showToast({ variant: 'success', title: 'Profile picture updated' });
+    } catch (err) {
+      showToast({
+        variant: 'error',
+        title: 'Could not update photo',
+        description: err instanceof Error ? err.message : undefined,
+      });
+    } finally {
+      setAvatarBusy(false);
+    }
+  };
+
+  const handleRemoveAvatar = async () => {
+    setAvatarBusy(true);
+    try {
+      setAccAvatarUrl('');
+      await settingsService.updateAccountProfile({
+        name: accName.trim() || user?.name || 'User',
+        avatarDataUrl: '',
+      });
+      showToast({ variant: 'success', title: 'Profile picture removed' });
+    } catch (err) {
+      showToast({
+        variant: 'error',
+        title: 'Could not remove photo',
+        description: err instanceof Error ? err.message : undefined,
+      });
+    } finally {
+      setAvatarBusy(false);
+    }
+  };
 
   if (!activeMerchant) return null;
 
@@ -315,7 +369,10 @@ export function SettingsPage() {
     e.preventDefault();
     setAccSaving(true);
     try {
-      await settingsService.updateAccountName(accName, user?.email ?? '');
+      await settingsService.updateAccountProfile({
+        name: accName,
+        avatarDataUrl: accAvatarUrl,
+      });
       if (newPassword.trim()) {
         await authService.resetPassword(newPassword, currentPassword || undefined);
         setNewPassword('');
@@ -733,8 +790,65 @@ export function SettingsPage() {
               Account &amp; Security
             </h2>
             <p className="mt-0.5 mb-4 text-[12px] text-[var(--text-secondary)]">
-              Personal profile, password updates, and account lifecycle controls.
+              Profile picture, personal details, password updates, and account controls.
             </p>
+            <div className="mb-5 flex flex-wrap items-center gap-4 rounded-[12px] border border-[var(--border)] bg-[var(--surface-muted)]/50 p-4">
+              <button
+                type="button"
+                onClick={() => avatarFileRef.current?.click()}
+                disabled={avatarBusy}
+                className="relative shrink-0 rounded-full cursor-pointer"
+                aria-label="Change profile picture"
+              >
+                <UserAvatar
+                  src={accAvatarUrl}
+                  initials={user?.avatarInitials ?? 'US'}
+                  alt={user?.name ?? 'User'}
+                  size="xl"
+                  className="ring-2 ring-[var(--surface)]"
+                />
+                <span className="absolute right-0 bottom-0 flex h-6 w-6 items-center justify-center rounded-full bg-[#147D73] text-white ring-2 ring-[var(--surface)]">
+                  <Camera className="h-3.5 w-3.5" aria-hidden="true" />
+                </span>
+              </button>
+              <div className="min-w-0 flex-1">
+                <p className="text-[14px] font-semibold text-[var(--text-primary)]">
+                  Profile picture
+                </p>
+                <p className="mt-0.5 text-[12px] text-[var(--text-secondary)]">
+                  Appears in your top bar, sidebar, and any testimonial you publish.
+                </p>
+                <div className="mt-2.5 flex flex-wrap items-center gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="secondary"
+                    loading={avatarBusy}
+                    onClick={() => avatarFileRef.current?.click()}
+                  >
+                    {accAvatarUrl ? 'Change photo' : 'Upload photo'}
+                  </Button>
+                  {accAvatarUrl && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="tertiary"
+                      disabled={avatarBusy}
+                      onClick={handleRemoveAvatar}
+                    >
+                      Remove
+                    </Button>
+                  )}
+                </div>
+              </div>
+              <input
+                ref={avatarFileRef}
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                onChange={handleAccountAvatarSelected}
+                className="hidden"
+              />
+            </div>
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
               <Input
                 label="Full name"
@@ -816,14 +930,16 @@ export function SettingsPage() {
             required
           />
           <Input
-            label="Store address (optional)"
+            label="Store address"
             value={storeAddress}
             onChange={(e) => setStoreAddress(e.target.value)}
+            placeholder="Street, area, or market"
           />
           <Input
-            label="Store phone (optional)"
+            label="Store phone"
             value={storePhone}
             onChange={(e) => setStorePhone(e.target.value)}
+            placeholder="e.g. 0803 000 0000"
           />
           <div className="flex justify-end gap-2 pt-2">
             <Button type="button" variant="secondary" onClick={() => setStoreModalOpen(false)}>

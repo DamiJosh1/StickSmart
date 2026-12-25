@@ -22,6 +22,7 @@ export interface UserProfileDoc {
   email: string;
   displayName: string;
   phone?: string;
+  avatarDataUrl?: string;
   status: UserAccountStatus;
   emailVerified: boolean;
   activeMerchantId?: string | null;

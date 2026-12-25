@@ -339,7 +339,7 @@ export function ReconciliationPage() {
       {/* Closing notes & optional shelf verification */}
       <Card>
         <h2 className="mb-4 text-[16px] font-semibold text-[var(--text-primary)]">
-          3. Closing notes &amp; spot shelf check (optional)
+          3. Closing notes &amp; spot shelf check
         </h2>
         <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
           <Textarea

@@ -7,9 +7,9 @@ import {
   CheckCircle2,
   ClipboardCheck,
   CreditCard,
+  MessageSquareText,
   PackageCheck,
   ShoppingBag,
-  Sparkles,
   X,
 } from 'lucide-react';
 import { ROUTES } from '../routes/routes';
@@ -86,7 +86,7 @@ const TRAINING_STEPS: TrainingStep[] = [
     tip: 'You stay in control: every Sticksmartix draft waits for your review before any stock or price changes.',
     actionLabel: 'Open Sticksmartix assistant',
     actionRoute: ROUTES.ASSISTANT,
-    icon: Sparkles,
+    icon: MessageSquareText,
   },
   {
     id: 'trial-and-packages',

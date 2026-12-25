@@ -481,9 +481,17 @@ export const superAdminService = {
       }).catch(() => {});
     }
     if (hasPlatformPermission(actor.role, 'admins.manage') && admins.length > 0) {
-      void fetchAdminApi('/api/v1/admin/admins/sync', { method: 'POST', body: { admins } }).catch(
-        () => {}
-      );
+      const syncAdmins = admins.map((a) => ({
+        uid: a.uid,
+        email: a.email,
+        displayName: a.displayName,
+        role: a.role,
+        status: a.status,
+      }));
+      void fetchAdminApi('/api/v1/admin/admins/sync', {
+        method: 'POST',
+        body: { admins: syncAdmins },
+      }).catch(() => {});
     }
 
     // Merge Firestore subscriptions + Paystack backend ledger (mirroring settled backend updates if newer)
@@ -1313,18 +1321,20 @@ export const superAdminService = {
     }
 
     const allAdminsSnap = await getDocs(collection(db, 'platform_admins'));
-    const adminsList: PlatformAdminDoc[] = allAdminsSnap.docs.map((d) => {
+    const syncAdmins = allAdminsSnap.docs.map((d) => {
       const raw = d.data() as Record<string, unknown>;
       return {
-        ...(raw as unknown as PlatformAdminDoc),
-        createdAt: tsToIso(raw.createdAt),
-        updatedAt: tsToIso(raw.updatedAt),
+        uid: String(raw.uid ?? d.id),
+        email: String(raw.email ?? ''),
+        displayName: String(raw.displayName ?? ''),
+        role: String(raw.role ?? ''),
+        status: String(raw.status ?? ''),
       };
     });
 
     await fetchAdminApi('/api/v1/admin/admins/sync', {
       method: 'POST',
-      body: { admins: adminsList },
+      body: { admins: syncAdmins },
     });
 
     await appendPlatformAuditLog({

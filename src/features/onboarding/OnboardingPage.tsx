@@ -427,7 +427,7 @@ export function OnboardingPage() {
               />
 
               <Input
-                label="Store address or market location (optional)"
+                label="Store address or market location"
                 value={primaryStoreAddress}
                 onChange={(e) => setPrimaryStoreAddress(e.target.value)}
                 placeholder="e.g. Plot 14 Admiralty Way, Lekki"

@@ -149,7 +149,7 @@ export function VoiceNoteModal({
     };
   }, []);
 
-  const processBlob = async (blob: Blob, mimeType: string) => {
+  const processBlob = async (blob: Blob, mimeType: string, fileName?: string) => {
     if (connectionStatus === 'Offline') {
       setError('You are offline right now. Connect to the internet so I can transcribe your voice note.');
       setStage('idle');
@@ -162,6 +162,7 @@ export function VoiceNoteModal({
         merchantId: activeMerchant.id,
         audioBlob: blob,
         mimeType,
+        fileName,
         language,
         products: merchantProducts,
       });
@@ -220,9 +221,14 @@ export function VoiceNoteModal({
       streamRef.current = stream;
 
       const preferredMime = pickSupportedAudioMimeType();
-      const recorder = preferredMime
-        ? new MediaRecorder(stream, { mimeType: preferredMime })
-        : new MediaRecorder(stream);
+      let recorder: MediaRecorder;
+      try {
+        recorder = preferredMime
+          ? new MediaRecorder(stream, { mimeType: preferredMime })
+          : new MediaRecorder(stream);
+      } catch {
+        recorder = new MediaRecorder(stream);
+      }
 
       chunksRef.current = [];
       mediaRecorderRef.current = recorder;
@@ -242,7 +248,7 @@ export function VoiceNoteModal({
           setSeconds(0);
           return;
         }
-        if (finalBlob.size < 256) {
+        if (finalBlob.size < 180) {
           setError('That recording was too short. Please tap Record and speak clearly for at least 1 second.');
           setStage('idle');
           return;
@@ -255,6 +261,9 @@ export function VoiceNoteModal({
         const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
         if (AudioCtx) {
           const ctx = new AudioCtx();
+          if (ctx.state === 'suspended') {
+            void ctx.resume().catch(() => undefined);
+          }
           audioCtxRef.current = ctx;
           const src = ctx.createMediaStreamSource(stream);
           const analyser = ctx.createAnalyser();
@@ -345,11 +354,11 @@ export function VoiceNoteModal({
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
-    if (file.size > 6 * 1024 * 1024) {
-      setError('Audio file is too large (max 6 MB). Please choose a shorter recording.');
+    if (file.size > 8 * 1024 * 1024) {
+      setError('Audio file is too large (max 8 MB). Please choose a shorter recording.');
       return;
     }
-    void processBlob(file, file.type || 'audio/mp4');
+    void processBlob(file, file.type || '', file.name);
   };
 
   const updateDraft = (id: string, updater: (prev: VoiceParsedEntry) => VoiceParsedEntry) => {
@@ -498,7 +507,7 @@ export function VoiceNoteModal({
       <input
         ref={fileInputRef}
         type="file"
-        accept="audio/*"
+        accept="audio/*,.m4a,.mp3,.wav,.ogg,.webm,.aac,.3gp,.amr"
         onChange={handleFileUpload}
         className="hidden"
         aria-label="Upload audio voice note"

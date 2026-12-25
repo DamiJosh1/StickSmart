@@ -1,6 +1,10 @@
 import type { UserRole } from '../types';
 
 export const ROUTES = {
+  HOME: '/',
+  HOME_PAGE: '/home',
+  TERMS: '/terms',
+  PRIVACY: '/privacy',
   LOGIN: '/login',
   REGISTER: '/register',
   FORGOT_PASSWORD: '/forgot-password',
@@ -32,6 +36,7 @@ export const ROUTES = {
   CLOSEOUT: '/closeout',
   AI_SHELF_REVIEW: '/ai/shelf-review',
   AI_INVOICE_SCAN: '/ai/invoice-scan',
+  VOICE_NOTES: '/voice-notes',
   ASSISTANT: '/assistant',
   REPORTS: '/reports',
   SUPPLIERS: '/suppliers',
@@ -80,6 +85,7 @@ export interface NavItemConfig {
     | 'ArrowLeftRight'
     | 'ClipboardCheck'
     | 'CalendarCheck2'
+    | 'Mic'
     | 'MessageSquareText'
     | 'BarChart3'
     | 'Building2'
@@ -112,6 +118,14 @@ export const SIDEBAR_NAV_ITEMS: NavItemConfig[] = [
     path: ROUTES.SALES,
     group: 'main',
     iconName: 'ShoppingBag',
+    allowedRoles: ['Owner', 'Manager', 'Staff'],
+  },
+  {
+    id: 'voice-notes',
+    label: 'Voice notes',
+    path: ROUTES.VOICE_NOTES,
+    group: 'main',
+    iconName: 'Mic',
     allowedRoles: ['Owner', 'Manager', 'Staff'],
   },
   {
@@ -226,6 +240,7 @@ export const ROUTE_TITLES: Record<string, string> = {
   [ROUTES.CLOSEOUT]: 'End-of-day closeout',
   [ROUTES.AI_SHELF_REVIEW]: 'Sticksmartix shelf photo review',
   [ROUTES.AI_INVOICE_SCAN]: 'Sticksmartix invoice scanning',
+  [ROUTES.VOICE_NOTES]: 'Voice notes',
   [ROUTES.ASSISTANT]: 'Sticksmartix assistant',
   [ROUTES.REPORTS]: 'Reports',
   [ROUTES.SUPPLIERS]: 'Suppliers',
@@ -236,4 +251,7 @@ export const ROUTE_TITLES: Record<string, string> = {
   [ROUTES.BILLING]: 'Billing & Subscription',
   [ROUTES.ADMIN]: 'Platform Super Admin',
   [ROUTES.ACCEPT_INVITE]: 'Accept invitation',
+  [ROUTES.HOME_PAGE]: 'Home',
+  [ROUTES.TERMS]: 'Terms & Conditions',
+  [ROUTES.PRIVACY]: 'Privacy Policy',
 };

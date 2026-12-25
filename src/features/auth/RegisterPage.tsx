@@ -1,13 +1,15 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { Check, Eye, EyeOff } from 'lucide-react';
+import { Camera, Check, Eye, EyeOff, Trash2 } from 'lucide-react';
 import { AuthLayout } from '../../layouts/AuthLayout';
 import { Input } from '../../components/Input';
 import { Button } from '../../components/Button';
 import { IconButton } from '../../components/IconButton';
+import { UserAvatar } from '../../components/UserAvatar';
 import { useAppStore } from '../../hooks/useAppStore';
 import { authService } from '../../services/authService';
 import { getStoreState } from '../../services/dataStore';
+import { compressAvatarFile } from '../../utils/avatarImage';
 import { ROUTES } from '../../routes/routes';
 
 function GoogleLogoSvg() {
@@ -48,11 +50,40 @@ export function RegisterPage() {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [avatarDataUrl, setAvatarDataUrl] = useState('');
+  const [avatarLoading, setAvatarLoading] = useState(false);
+  const avatarInputRef = useRef<HTMLInputElement | null>(null);
   const [showPassword, setShowPassword] = useState(false);
   const [errors, setErrors] = useState<{ name?: string; email?: string; password?: string }>({});
   const [formError, setFormError] = useState('');
   const [loading, setLoading] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
+
+  const previewInitials = name.trim()
+    ? name
+        .trim()
+        .split(/\s+/)
+        .map((p) => p[0])
+        .join('')
+        .slice(0, 2)
+        .toUpperCase()
+    : 'S';
+
+  const handleAvatarSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setFormError('');
+    setAvatarLoading(true);
+    try {
+      const compressed = await compressAvatarFile(file);
+      setAvatarDataUrl(compressed);
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : 'Could not use that image.');
+    } finally {
+      setAvatarLoading(false);
+    }
+  };
 
   const hasMinLength = password.length >= 8;
   const hasLetterAndNumber = /[A-Za-z]/.test(password) && /\d/.test(password);
@@ -99,7 +130,7 @@ export function RegisterPage() {
 
     setLoading(true);
     try {
-      await authService.register(name, email, password);
+      await authService.register(name, email, password, avatarDataUrl || undefined);
       const latest = getStoreState();
       if (latest.isPlatformAdmin && latest.user?.emailVerified) {
         navigate(ROUTES.ADMIN, { replace: true });
@@ -170,6 +201,60 @@ export function RegisterPage() {
         )}
 
         <form onSubmit={handleSubmit} noValidate className="flex flex-col gap-3.5">
+          {/* Profile picture picker */}
+          <div className="flex items-center gap-3.5 rounded-[12px] border border-[var(--border)] bg-[var(--surface-muted)]/50 p-3">
+            <button
+              type="button"
+              onClick={() => avatarInputRef.current?.click()}
+              className="relative shrink-0 rounded-full cursor-pointer"
+              aria-label="Upload profile picture"
+            >
+              <UserAvatar
+                src={avatarDataUrl}
+                initials={previewInitials}
+                alt="Your profile picture preview"
+                size="lg"
+                className="ring-2 ring-[var(--surface)]"
+              />
+              <span className="absolute -right-0.5 -bottom-0.5 flex h-5 w-5 items-center justify-center rounded-full bg-[#147D73] text-white ring-2 ring-[var(--surface)]">
+                <Camera className="h-3 w-3" aria-hidden="true" />
+              </span>
+            </button>
+            <div className="min-w-0 flex-1">
+              <p className="text-[13px] font-medium text-[var(--text-primary)]">Profile picture</p>
+              <p className="text-[11px] text-[var(--text-secondary)]">
+                Shown on your dashboard and reviews.
+              </p>
+              <div className="mt-1.5 flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => avatarInputRef.current?.click()}
+                  disabled={avatarLoading}
+                  className="text-[12px] font-semibold text-[#147D73] hover:underline cursor-pointer"
+                >
+                  {avatarLoading ? 'Preparing...' : avatarDataUrl ? 'Change photo' : 'Upload photo'}
+                </button>
+                {avatarDataUrl && (
+                  <button
+                    type="button"
+                    onClick={() => setAvatarDataUrl('')}
+                    className="inline-flex items-center gap-1 text-[12px] font-medium text-[var(--text-tertiary)] hover:text-[var(--danger)] cursor-pointer"
+                  >
+                    <Trash2 className="h-3 w-3" aria-hidden="true" />
+                    Remove
+                  </button>
+                )}
+              </div>
+            </div>
+            <input
+              ref={avatarInputRef}
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+              onChange={handleAvatarSelected}
+              className="hidden"
+            />
+          </div>
+
           <Input
             label="Full name"
             value={name}

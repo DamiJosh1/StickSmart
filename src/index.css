@@ -137,6 +137,54 @@
   animation: stickerFloat 4.8s ease-in-out infinite;
 }
 
+@keyframes marqueeLeft {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+@keyframes marqueeRight {
+  0% {
+    transform: translate3d(-50%, 0, 0);
+  }
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes kineticGradient {
+  0% {
+    background-position: 0% 50%;
+  }
+  50% {
+    background-position: 100% 50%;
+  }
+  100% {
+    background-position: 0% 50%;
+  }
+}
+
+.animate-marquee-left {
+  animation: marqueeLeft 32s linear infinite;
+}
+
+.animate-marquee-right {
+  animation: marqueeRight 36s linear infinite;
+}
+
+.marquee-viewport:hover .marquee-track,
+.marquee-viewport:focus-within .marquee-track {
+  animation-play-state: paused;
+}
+
+.animate-kinetic-band {
+  background-size: 200% 200%;
+  animation: kineticGradient 14s ease infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-route-enter,
   .animate-overlay-in,
@@ -144,7 +192,10 @@
   .animate-preloader-bar,
   .animate-ken-burns,
   .animate-launch-rise,
-  .animate-sticker-float {
+  .animate-sticker-float,
+  .animate-marquee-left,
+  .animate-marquee-right,
+  .animate-kinetic-band {
     animation: none !important;
   }
 

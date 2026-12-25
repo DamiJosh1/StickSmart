@@ -452,23 +452,30 @@ export const settingsService = {
     return updatedMerchant;
   },
 
-  async updateAccountName(name: string, _email: string): Promise<void> {
-    if (!name.trim()) {
+  async updateAccountProfile(input: {
+    name: string;
+    avatarDataUrl?: string | null;
+  }): Promise<void> {
+    const cleanName = input.name.trim();
+    if (!cleanName) {
       throw new Error('Full name is required.');
     }
-    const initials = name
-      .trim()
+    const initials = cleanName
       .split(/\s+/)
       .map((p) => p[0])
       .join('')
       .slice(0, 2)
       .toUpperCase();
 
+    const avatarProvided = input.avatarDataUrl !== undefined;
+    const nextAvatar = avatarProvided ? input.avatarDataUrl ?? '' : undefined;
+
     if (!getStoreState().isDemoMode && auth.currentUser) {
       const uid = auth.currentUser.uid;
       try {
         await updateDoc(doc(db, 'users', uid), {
-          displayName: name.trim(),
+          displayName: cleanName,
+          ...(avatarProvided ? { avatarDataUrl: nextAvatar } : {}),
           updatedAt: serverTimestamp(),
         });
       } catch (error) {
@@ -479,9 +486,18 @@ export const settingsService = {
     setStoreState((prev) => ({
       ...prev,
       user: prev.user
-        ? { ...prev.user, name: name.trim(), avatarInitials: initials || 'US' }
+        ? {
+            ...prev.user,
+            name: cleanName,
+            avatarInitials: initials || 'US',
+            ...(avatarProvided ? { avatarUrl: nextAvatar || undefined } : {}),
+          }
         : null,
     }));
+  },
+
+  async updateAccountName(name: string, _email: string): Promise<void> {
+    await this.updateAccountProfile({ name });
   },
 
   async deactivateAccount(): Promise<void> {

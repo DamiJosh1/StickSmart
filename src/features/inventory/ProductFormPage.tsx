@@ -362,7 +362,7 @@ export function ProductFormPage() {
 
             {!isEditing && (
               <Input
-                label={`${t(language, 'prodForm.openingQty')} ${effectiveUnit || 'units'} (optional)`}
+                label={`${t(language, 'prodForm.openingQty')} ${effectiveUnit || 'units'}`}
                 type="number"
                 min="0"
                 step="any"
@@ -383,10 +383,10 @@ export function ProductFormPage() {
               onChange={(e) => setLowStockThreshold(e.target.value)}
             />
 
-            <Input label="SKU (optional)" value={sku} onChange={(e) => setSku(e.target.value)} />
+            <Input label="SKU" value={sku} onChange={(e) => setSku(e.target.value)} />
 
             <Input
-              label="Barcode (optional)"
+              label="Barcode"
               value={barcode}
               onChange={(e) => setBarcode(e.target.value)}
             />
@@ -399,7 +399,7 @@ export function ProductFormPage() {
             />
 
             <Input
-              label="Photo URL (optional)"
+              label="Photo URL"
               value={photoUrl}
               onChange={(e) => setPhotoUrl(e.target.value)}
             />
@@ -479,7 +479,7 @@ export function ProductFormPage() {
             <div>
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-[13px] font-medium text-[var(--text-primary)]">
-                  Additional selling / purchase units (optional)
+                  Additional selling / purchase units
                 </span>
                 <div className="flex flex-wrap gap-2">
                   {effectiveUnit === 'g' && (

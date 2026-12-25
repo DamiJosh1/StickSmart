@@ -292,7 +292,7 @@ export function CustomerCreditPage() {
             ]}
           />
           <Input
-            label="Note (optional)"
+            label="Note"
             placeholder="e.g. Paid at counter by brother"
             value={repayNote}
             onChange={(e) => setRepayNote(e.target.value)}

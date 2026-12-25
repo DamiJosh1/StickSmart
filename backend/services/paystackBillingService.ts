@@ -1301,7 +1301,20 @@ export class PaystackBillingService {
     const nextMap: Record<string, PlatformAdminDoc> = {};
 
     for (const row of rows) {
-      const parsed = parseStrictInput(PlatformAdminUpsertSchema, row);
+      const sanitizedRow =
+        row && typeof row === 'object' && !Array.isArray(row)
+          ? (() => {
+              const {
+                createdAt: _c,
+                updatedAt: _u,
+                updatedByUid: _b,
+                isBootstrapOwner: _o,
+                ...rest
+              } = row as Record<string, unknown>;
+              return rest;
+            })()
+          : row;
+      const parsed = parseStrictInput(PlatformAdminUpsertSchema, sanitizedRow);
       const emailNorm = normalizeEmail(parsed.email);
       nextMap[parsed.uid] = {
         uid: parsed.uid,

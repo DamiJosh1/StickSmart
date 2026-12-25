@@ -516,7 +516,7 @@ export function StocktakeFormPage() {
                         </div>
                         <div className="sm:col-span-6">
                           <Input
-                            label="Count note (optional)"
+                            label="Count note"
                             value={notesMap[entry.productId] ?? ''}
                             onChange={(e) =>
                               setNotesMap((prev) => ({

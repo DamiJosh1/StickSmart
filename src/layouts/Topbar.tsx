@@ -21,6 +21,7 @@ import {
 import { BrandWordmark } from '../components/BrandWordmark';
 import { IconButton } from '../components/IconButton';
 import { QuickStockLookupModal } from '../components/QuickStockLookupModal';
+import { UserAvatar } from '../components/UserAvatar';
 import { ConnectionStatusIndicator } from '../components/StatusIndicator';
 import { useAppStore } from '../hooks/useAppStore';
 import { LANGUAGE_OPTIONS, t, type AppLanguage } from '../i18n/language';
@@ -709,8 +710,13 @@ export function Topbar({ onOpenDrawer }: TopbarProps) {
             aria-expanded={accountOpen}
             className="inline-flex min-h-[40px] md:min-h-[36px] items-center gap-1.5 sm:gap-2 rounded-[8px] border border-[var(--border)] bg-[var(--surface)] px-2 sm:px-2.5 py-1 text-[13px] font-medium text-[var(--text-primary)] hover:bg-[var(--surface-muted)] cursor-pointer"
           >
-            <span className="relative flex h-6 w-6 items-center justify-center rounded-full bg-[var(--surface-muted)] text-[11px] font-semibold text-[var(--text-primary)]">
-              {user?.avatarInitials ?? 'AO'}
+            <span className="relative inline-flex shrink-0">
+              <UserAvatar
+                src={user?.avatarUrl}
+                initials={user?.avatarInitials ?? 'AO'}
+                alt={user?.name ?? 'Account'}
+                size="xs"
+              />
               <span
                 aria-hidden="true"
                 className={`absolute -right-0.5 -bottom-0.5 h-2 w-2 rounded-full border border-[var(--surface)] sm:hidden ${
@@ -833,6 +839,17 @@ export function Topbar({ onOpenDrawer }: TopbarProps) {
                   <span>{t(language, 'topbar.businessSettings')}</span>
                 </button>
               )}
+              <button
+                type="button"
+                onClick={() => {
+                  setAccountOpen(false);
+                  navigate(ROUTES.HOME_PAGE);
+                }}
+                className="flex min-h-[38px] w-full items-center gap-2.5 px-4 py-2 text-[13px] text-[var(--text-primary)] hover:bg-[var(--surface-muted)] cursor-pointer"
+              >
+                <Globe className="h-4 w-4 text-[var(--text-secondary)]" aria-hidden="true" />
+                <span>View Home Page</span>
+              </button>
               {isPlatformAdmin && (
                 <button
                   type="button"
