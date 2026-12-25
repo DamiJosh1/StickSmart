@@ -276,10 +276,10 @@ const VOICE_RESPONSE_SCHEMA = {
           productName: { type: 'string' },
           quantity: { type: 'number', nullable: true },
           unit: { type: 'string' },
-          unitPrice: { type: 'number', nullable: true },
-          totalAmount: { type: 'number', nullable: true },
-          amount: { type: 'number', nullable: true },
-          totalCost: { type: 'number', nullable: true },
+          unitPrice: { type: 'number', nullable: true, description: 'Unit selling price for sale entries.' },
+          totalAmount: { type: 'number', nullable: true, description: 'Total money value for sale entries.' },
+          amount: { type: 'number', nullable: true, description: 'REQUIRED numeric amount spent for expense entries whenever a number is mentioned.' },
+          totalCost: { type: 'number', nullable: true, description: 'REQUIRED numeric total cost for purchase entries whenever a number is mentioned.' },
           paymentMethod: {
             type: 'string',
             enum: ['Cash', 'Transfer', 'POS', 'Credit / unpaid', 'Other'],
@@ -390,20 +390,26 @@ function coerceParsedEntries(rawEntries: unknown[]): VoiceAnalyzeResult['entries
         item.paymentMethod === 'Other'
           ? item.paymentMethod
           : 'Cash';
+      const rawNoteText = `${desc} ${typeof item.note === 'string' ? item.note : ''}`;
+      const numMatch = rawNoteText.replace(/,/g, '').match(/\b(\d+(?:\.\d{1,2})?)\b/);
+      const fallbackAmount = numMatch ? Number(numMatch[1]) : null;
+      const parsedAmount =
+        typeof item.amount === 'number' && Number.isFinite(item.amount) && item.amount > 0
+          ? item.amount
+          : typeof item.totalAmount === 'number' &&
+            Number.isFinite(item.totalAmount) &&
+            item.totalAmount > 0
+          ? item.totalAmount
+          : fallbackAmount && Number.isFinite(fallbackAmount) && fallbackAmount > 0
+          ? fallbackAmount
+          : null;
       const parsed = VoiceExpenseEntrySchema.safeParse({
         type: 'expense',
         category: EXPENSE_CATEGORIES.includes(item.category as (typeof EXPENSE_CATEGORIES)[number])
           ? item.category
           : 'Other',
         description: desc,
-        amount:
-          typeof item.amount === 'number' && Number.isFinite(item.amount) && item.amount > 0
-            ? item.amount
-            : typeof item.totalAmount === 'number' &&
-              Number.isFinite(item.totalAmount) &&
-              item.totalAmount > 0
-            ? item.totalAmount
-            : null,
+        amount: parsedAmount,
         paymentMethod: method,
         note: typeof item.note === 'string' ? item.note.trim() : '',
       });

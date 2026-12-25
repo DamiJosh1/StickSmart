@@ -21,37 +21,44 @@ export function SiteFooter({ onSectionNavigate }: SiteFooterProps) {
   };
 
   return (
-    <footer className="relative overflow-hidden bg-[#0B1120] text-slate-300">
-      {/* Clean ambient motion banner with zero overlay controls */}
-      <div className="relative border-b border-white/10">
-        <video
-          src="/videos/sticksmartix-ad-15s.mp4"
-          autoPlay
-          muted
-          loop
-          playsInline
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-20"
-        />
-        <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#0B1120] via-[#0B1120]/88 to-[#115E59]/75" />
-
-        <div className="relative mx-auto flex max-w-6xl flex-col items-start justify-between gap-8 px-5 py-16 sm:px-6 lg:flex-row lg:items-center lg:py-20">
+    <footer className="border-t border-slate-200 bg-white text-slate-600">
+      {/* Bright uncovered video showcase band inside pure-white footer — zero black shadow overlay, zero controls */}
+      <div className="border-b border-slate-200 bg-white">
+        <div className="mx-auto grid max-w-6xl grid-cols-1 items-center gap-8 px-5 py-14 sm:px-6 lg:grid-cols-12 lg:py-16">
           <motion.div
             initial={{ opacity: 0, y: 16 }}
             whileInView={{ opacity: 1, y: 0 }}
             viewport={{ once: true, amount: 0.2 }}
             transition={{ duration: 0.45, ease: [0.16, 1, 0.3, 1] }}
-            className="max-w-xl"
+            className="lg:col-span-6"
           >
+            <p className="text-[13px] font-semibold text-[#147D73]">
+              Ready in under 2 minutes
+            </p>
             <h2
-              className="text-[28px] font-semibold leading-[34px] tracking-[-0.02em] text-white sm:text-[38px] sm:leading-[44px]"
+              className="mt-2 text-[28px] font-semibold leading-[34px] tracking-[-0.02em] text-[#0F172A] sm:text-[36px] sm:leading-[42px]"
               style={{ fontFamily: "'Outfit', sans-serif", textWrap: 'balance' }}
             >
               Close every day knowing your exact profit.
             </h2>
-            <p className="mt-3 text-[15px] leading-[24px] text-slate-300">
+            <p className="mt-3 max-w-lg text-[15px] leading-[24px] text-slate-600">
               Start your 7-day free trial with no card required. Record sales by tap or voice note, keep expenses separate, and protect your stock.
             </p>
+            <div className="mt-6 flex flex-wrap items-center gap-3">
+              <Link
+                to={ROUTES.REGISTER}
+                className="inline-flex items-center gap-2 rounded-[10px] bg-[#147D73] px-6 py-3.5 text-[14px] font-semibold text-white transition-colors hover:bg-[#10665E]"
+              >
+                Get started free
+                <ArrowRight className="h-4 w-4" />
+              </Link>
+              <Link
+                to={ROUTES.LOGIN}
+                className="inline-flex items-center rounded-[10px] border border-slate-300 bg-white px-6 py-3.5 text-[14px] font-medium text-[#0F172A] transition-colors hover:bg-slate-50"
+              >
+                Open dashboard
+              </Link>
+            </div>
           </motion.div>
 
           <motion.div
@@ -59,58 +66,58 @@ export function SiteFooter({ onSectionNavigate }: SiteFooterProps) {
             whileInView={{ opacity: 1, y: 0 }}
             viewport={{ once: true, amount: 0.2 }}
             transition={{ duration: 0.45, delay: 0.08, ease: [0.16, 1, 0.3, 1] }}
-            className="flex flex-wrap items-center gap-3"
+            className="lg:col-span-6"
           >
-            <Link
-              to={ROUTES.REGISTER}
-              className="inline-flex items-center gap-2 rounded-[10px] bg-[#147D73] px-6 py-3.5 text-[14px] font-semibold text-white transition-colors hover:bg-[#0D9488]"
-            >
-              Get started free
-              <ArrowRight className="h-4 w-4" />
-            </Link>
-            <Link
-              to={ROUTES.LOGIN}
-              className="inline-flex items-center rounded-[10px] border border-white/20 bg-white/[0.04] px-6 py-3.5 text-[14px] font-medium text-white transition-colors hover:bg-white/10"
-            >
-              Open dashboard
-            </Link>
+            <div className="overflow-hidden rounded-[18px] border border-slate-200 bg-white shadow-md shadow-slate-900/6">
+              <div className="aspect-[16/9] w-full overflow-hidden bg-slate-100">
+                <video
+                  src="/videos/sticksmartix-ad-15s.mp4"
+                  autoPlay
+                  muted
+                  loop
+                  playsInline
+                  aria-label="Sticksmartix overview animation"
+                  className="pointer-events-none block h-full w-full object-cover"
+                />
+              </div>
+            </div>
           </motion.div>
         </div>
       </div>
 
-      {/* Main footer grid */}
+      {/* Crisp light footer grid */}
       <div className="mx-auto max-w-6xl px-5 py-14 sm:px-6">
         <div className="grid grid-cols-1 gap-10 sm:grid-cols-2 lg:grid-cols-12">
           <div className="lg:col-span-5">
             <Link to={ROUTES.HOME} className="inline-flex items-center">
-              <BrandWordmark size="md" variant="dark" fixedInk />
+              <BrandWordmark size="md" variant="light" fixedInk />
             </Link>
-            <p className="mt-4 max-w-sm text-[14px] leading-[22px] text-slate-400">
+            <p className="mt-4 max-w-sm text-[14px] leading-[22px] text-slate-600">
               Built for everyday shops, wholesalers, pharmacies, and growing businesses across Nigeria. Track stock, sales, expenses, voice notes, and real profit from one calm workspace.
             </p>
-            <div className="mt-5 flex flex-col gap-2.5 text-[13px] text-slate-300">
+            <div className="mt-5 flex flex-col gap-2.5 text-[13px] text-slate-700">
               <a
                 href="mailto:sticksmartix@gmail.com"
-                className="inline-flex w-fit items-center gap-2 transition-colors hover:text-[#2DD4BF]"
+                className="inline-flex w-fit items-center gap-2 transition-colors hover:text-[#147D73]"
               >
-                <Mail className="h-4 w-4 text-[#2DD4BF]" />
+                <Mail className="h-4 w-4 text-[#147D73]" />
                 sticksmartix@gmail.com
               </a>
-              <span className="inline-flex items-center gap-2 text-slate-400">
-                <ShieldCheck className="h-4 w-4 text-[#2DD4BF]" />
+              <span className="inline-flex items-center gap-2 text-slate-500">
+                <ShieldCheck className="h-4 w-4 text-[#147D73]" />
                 Business records remain private to each shop account.
               </span>
             </div>
           </div>
 
           <div className="lg:col-span-2">
-            <h3 className="text-[13px] font-semibold text-white">Explore</h3>
+            <h3 className="text-[13px] font-semibold text-[#0F172A]">Explore</h3>
             <ul className="mt-4 space-y-2.5 text-[14px]">
               <li>
                 <button
                   type="button"
                   onClick={() => handleAnchor('features')}
-                  className="text-slate-400 transition-colors hover:text-white cursor-pointer"
+                  className="text-slate-600 transition-colors hover:text-[#147D73] cursor-pointer"
                 >
                   Features
                 </button>
@@ -119,7 +126,7 @@ export function SiteFooter({ onSectionNavigate }: SiteFooterProps) {
                 <button
                   type="button"
                   onClick={() => handleAnchor('how-it-works')}
-                  className="text-slate-400 transition-colors hover:text-white cursor-pointer"
+                  className="text-slate-600 transition-colors hover:text-[#147D73] cursor-pointer"
                 >
                   How it works
                 </button>
@@ -128,7 +135,7 @@ export function SiteFooter({ onSectionNavigate }: SiteFooterProps) {
                 <button
                   type="button"
                   onClick={() => handleAnchor('testimonials')}
-                  className="text-slate-400 transition-colors hover:text-white cursor-pointer"
+                  className="text-slate-600 transition-colors hover:text-[#147D73] cursor-pointer"
                 >
                   Reviews
                 </button>
@@ -137,7 +144,7 @@ export function SiteFooter({ onSectionNavigate }: SiteFooterProps) {
                 <button
                   type="button"
                   onClick={() => handleAnchor('pricing')}
-                  className="text-slate-400 transition-colors hover:text-white cursor-pointer"
+                  className="text-slate-600 transition-colors hover:text-[#147D73] cursor-pointer"
                 >
                   Pricing
                 </button>
@@ -146,22 +153,22 @@ export function SiteFooter({ onSectionNavigate }: SiteFooterProps) {
           </div>
 
           <div className="lg:col-span-2">
-            <h3 className="text-[13px] font-semibold text-white">Account</h3>
+            <h3 className="text-[13px] font-semibold text-[#0F172A]">Account</h3>
             <ul className="mt-4 space-y-2.5 text-[14px]">
               <li>
-                <Link to={ROUTES.REGISTER} className="text-slate-400 transition-colors hover:text-white">
+                <Link to={ROUTES.REGISTER} className="text-slate-600 transition-colors hover:text-[#147D73]">
                   Create account
                 </Link>
               </li>
               <li>
-                <Link to={ROUTES.LOGIN} className="text-slate-400 transition-colors hover:text-white">
+                <Link to={ROUTES.LOGIN} className="text-slate-600 transition-colors hover:text-[#147D73]">
                   Sign in
                 </Link>
               </li>
               <li>
                 <Link
                   to={ROUTES.FORGOT_PASSWORD}
-                  className="text-slate-400 transition-colors hover:text-white"
+                  className="text-slate-600 transition-colors hover:text-[#147D73]"
                 >
                   Reset password
                 </Link>
@@ -170,22 +177,22 @@ export function SiteFooter({ onSectionNavigate }: SiteFooterProps) {
           </div>
 
           <div className="lg:col-span-3">
-            <h3 className="text-[13px] font-semibold text-white">Legal & Support</h3>
+            <h3 className="text-[13px] font-semibold text-[#0F172A]">Legal & Support</h3>
             <ul className="mt-4 space-y-2.5 text-[14px]">
               <li>
-                <Link to={ROUTES.TERMS} className="text-slate-400 transition-colors hover:text-white">
+                <Link to={ROUTES.TERMS} className="text-slate-600 transition-colors hover:text-[#147D73]">
                   Terms & Conditions
                 </Link>
               </li>
               <li>
-                <Link to={ROUTES.PRIVACY} className="text-slate-400 transition-colors hover:text-white">
+                <Link to={ROUTES.PRIVACY} className="text-slate-600 transition-colors hover:text-[#147D73]">
                   Privacy Policy
                 </Link>
               </li>
               <li>
                 <a
                   href="mailto:sticksmartix@gmail.com"
-                  className="text-slate-400 transition-colors hover:text-white"
+                  className="text-slate-600 transition-colors hover:text-[#147D73]"
                 >
                   Contact support
                 </a>
@@ -194,18 +201,18 @@ export function SiteFooter({ onSectionNavigate }: SiteFooterProps) {
           </div>
         </div>
 
-        <div className="mt-12 h-px w-full bg-white/10" />
+        <div className="mt-12 h-px w-full bg-slate-200" />
 
-        <div className="mt-6 flex flex-col items-start justify-between gap-3 text-[13px] text-slate-400 sm:flex-row sm:items-center">
+        <div className="mt-6 flex flex-col items-start justify-between gap-3 text-[13px] text-slate-500 sm:flex-row sm:items-center">
           <p>© {year} Sticksmartix. All rights reserved.</p>
           <div className="flex flex-wrap items-center gap-5">
-            <Link to={ROUTES.TERMS} className="transition-colors hover:text-white">
+            <Link to={ROUTES.TERMS} className="transition-colors hover:text-[#147D73]">
               Terms
             </Link>
-            <Link to={ROUTES.PRIVACY} className="transition-colors hover:text-white">
+            <Link to={ROUTES.PRIVACY} className="transition-colors hover:text-[#147D73]">
               Privacy
             </Link>
-            <Link to={ROUTES.LOGIN} className="transition-colors hover:text-white">
+            <Link to={ROUTES.LOGIN} className="transition-colors hover:text-[#147D73]">
               Dashboard Login
             </Link>
           </div>

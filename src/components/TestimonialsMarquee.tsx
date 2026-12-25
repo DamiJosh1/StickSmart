@@ -16,6 +16,9 @@ interface TestimonialsMarqueeProps {
   title?: string;
   subtitle?: string;
   canPreviewDesign?: boolean;
+  hideWhenEmpty?: boolean;
+  sectionId?: string;
+  sectionClassName?: string;
 }
 
 const ADMIN_LAYOUT_PREVIEW_CARDS: PublicFeedbackEntry[] = [
@@ -208,17 +211,29 @@ export function TestimonialsMarquee({
   title = 'What business owners are saying',
   subtitle = 'Real ratings and stories shared by Sticksmartix users.',
   canPreviewDesign = false,
+  hideWhenEmpty = false,
+  sectionId,
+  sectionClassName,
 }: TestimonialsMarqueeProps) {
   const [entries, setEntries] = useState<PublicFeedbackEntry[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [previewDesign, setPreviewDesign] = useState(false);
+  const [previewDesign, setPreviewDesign] = useState(canPreviewDesign);
+
+  useEffect(() => {
+    if (canPreviewDesign && entries.length === 0) {
+      setPreviewDesign(true);
+    }
+  }, [canPreviewDesign, entries.length]);
 
   useEffect(() => {
     setLoading(true);
     const unsub = subscribePublishedFeedback(
       (items) => {
         setEntries(items);
+        if (items.length > 0) {
+          setPreviewDesign(false);
+        }
         setLoadError(null);
         setLoading(false);
       },
@@ -253,7 +268,11 @@ export function TestimonialsMarquee({
       ? 'border-white/15 bg-white/[0.06] text-white hover:bg-white/12'
       : 'border-[var(--border)] bg-[var(--surface)] text-[var(--text-primary)] hover:bg-[var(--surface-muted)]';
 
-  return (
+  if (hideWhenEmpty && !loading && !loadError && activeEntries.length === 0) {
+    return null;
+  }
+
+  const content = (
     <div className="w-full overflow-hidden">
       <div
         className={`flex flex-wrap items-end justify-between gap-4 ${compact ? 'mb-4' : 'mb-10'}`}
@@ -309,7 +328,13 @@ export function TestimonialsMarquee({
       </div>
 
       {canPreviewDesign && previewDesign && (
-        <div className="mb-6 rounded-[10px] border border-amber-400/40 bg-amber-500/10 px-4 py-3 text-[12px] font-medium text-amber-200">
+        <div
+          className={`mb-6 rounded-[10px] border px-4 py-3 text-[12px] font-medium ${
+            tone === 'dark'
+              ? 'border-amber-400/40 bg-amber-500/10 text-amber-200'
+              : 'border-amber-300 bg-amber-50 text-amber-900'
+          }`}
+        >
           Admin-only layout preview (not saved to Firestore and not visible to visitors). Real customer reviews appear here automatically once submitted.
         </div>
       )}
@@ -436,4 +461,14 @@ export function TestimonialsMarquee({
       )}
     </div>
   );
+
+  if (sectionClassName) {
+    return (
+      <section id={sectionId} className={sectionClassName}>
+        <div className="mx-auto max-w-6xl px-5 sm:px-6">{content}</div>
+      </section>
+    );
+  }
+
+  return content;
 }

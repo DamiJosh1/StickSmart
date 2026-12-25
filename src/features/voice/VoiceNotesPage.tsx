@@ -863,13 +863,18 @@ export function VoiceNotesPage() {
                             />
                           </label>
                           <label className="block text-[12px] text-[var(--text-secondary)]">
-                            Total or unit price
+                            Total sale amount
                             <input
                               type="number"
                               min="0"
                               step="any"
                               disabled={item.saved}
-                              value={entry.totalAmount ?? entry.unitPrice ?? ''}
+                              value={
+                                entry.totalAmount ??
+                                (entry.unitPrice != null && entry.quantity != null
+                                  ? Math.round(entry.unitPrice * entry.quantity * 100) / 100
+                                  : '')
+                              }
                               onChange={(e) => {
                                 const val = e.target.value ? Number(e.target.value) : null;
                                 updateDraft(item.id, (prev) =>

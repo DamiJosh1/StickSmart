@@ -792,9 +792,9 @@ export function DashboardPage() {
           variant="secondary"
           size="sm"
           leftIcon={<Mic className="h-4 w-4 text-[var(--accent)]" />}
-          onClick={() => setVoiceOpen(true)}
+          onClick={() => navigate(ROUTES.VOICE_NOTES)}
         >
-          Voice note
+          Voice notes
         </Button>
         <Button
           variant="secondary"

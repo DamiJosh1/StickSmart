@@ -324,9 +324,9 @@ export function AssistantPage() {
                 type="button"
                 variant="secondary"
                 disabled={connectionStatus === 'Offline' || loading || aiBlocked}
-                onClick={() => setVoiceOpen(true)}
-                aria-label="Record voice note"
-                title="Record voice note (Yoruba, Pidgin, or English)"
+                onClick={() => navigate(ROUTES.VOICE_NOTES)}
+                aria-label="Open Voice notes tab"
+                title="Open Voice notes tab (Yoruba, Pidgin, or English)"
               >
                 <Mic className="h-4 w-4 text-[var(--accent)]" />
               </Button>
