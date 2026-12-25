@@ -129,6 +129,65 @@ function sanitizeProductsForVoice(products: Product[]) {
     }));
 }
 
+async function parseVoiceApiResponse(
+  res: Response,
+  fallbackMessage: string
+): Promise<VoiceAnalyzeResponse> {
+  const contentType = (res.headers.get('content-type') || '').toLowerCase();
+  const isJson = contentType.includes('application/json');
+  const payload = isJson
+    ? ((await res.json().catch(() => null)) as {
+        ok?: boolean;
+        data?: VoiceAnalyzeResponse;
+        error?: { code?: string; message?: string };
+      } | null)
+    : null;
+
+  if (res.ok && payload?.ok && payload.data) {
+    return payload.data;
+  }
+
+  if (payload?.error?.message) {
+    throw new AppDomainError(
+      (payload.error.code as AppDomainError['code']) || 'ASSISTANT_UNAVAILABLE',
+      payload.error.message
+    );
+  }
+
+  if (res.status === 413) {
+    throw new AppDomainError(
+      'VALIDATION_ERROR',
+      'That recording is too large for the server. Please record under 45 seconds or upload a smaller clip.'
+    );
+  }
+  if (res.status === 401) {
+    throw new AppDomainError(
+      'UNAUTHENTICATED',
+      'Your session expired. Please sign in again and retry.'
+    );
+  }
+  if (res.status === 404 || res.status === 405) {
+    throw new AppDomainError(
+      'ASSISTANT_UNAVAILABLE',
+      `Voice notes server route is not reachable right now (HTTP ${res.status}). Please redeploy the latest update with the API server enabled.`
+    );
+  }
+  if (res.status === 502 || res.status === 504) {
+    throw new AppDomainError(
+      'ASSISTANT_UNAVAILABLE',
+      `The server took too long to analyze that note (HTTP ${res.status}). Please try a shorter recording or switch to Type daily note.`
+    );
+  }
+  if (!isJson) {
+    throw new AppDomainError(
+      'ASSISTANT_UNAVAILABLE',
+      `Voice note service returned an invalid response (HTTP ${res.status}). Please try again shortly.`
+    );
+  }
+
+  throw new AppDomainError('ASSISTANT_UNAVAILABLE', fallbackMessage);
+}
+
 export async function analyzeVoiceAudio(params: {
   merchantId: string;
   audioBlob: Blob;
@@ -160,36 +219,36 @@ export async function analyzeVoiceAudio(params: {
 
   const cleanMime = (params.mimeType || params.audioBlob.type || 'audio/webm').split(';')[0].trim();
 
-  const res = await fetch('/api/v1/voice/analyze', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${token}`,
-    },
-    body: JSON.stringify({
-      merchantId: params.merchantId,
-      audioBase64,
-      mimeType: cleanMime || 'audio/webm',
-      fileName: params.fileName,
-      language: params.language,
-      products: sanitizeProductsForVoice(params.products),
-    }),
-  });
-
-  const payload = (await res.json().catch(() => null)) as {
-    ok?: boolean;
-    data?: VoiceAnalyzeResponse;
-    error?: { code?: string; message?: string };
-  } | null;
-
-  if (!res.ok || !payload?.ok || !payload.data) {
+  let res: Response;
+  try {
+    res = await fetch('/api/v1/voice/analyze', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({
+        merchantId: params.merchantId,
+        audioBase64,
+        mimeType: cleanMime || 'audio/webm',
+        fileName: params.fileName,
+        language: params.language,
+        products: sanitizeProductsForVoice(params.products),
+      }),
+    });
+  } catch {
     throw new AppDomainError(
-      (payload?.error?.code as AppDomainError['code']) || 'ASSISTANT_UNAVAILABLE',
-      payload?.error?.message || 'Could not analyze that voice note right now. Please try again.'
+      'ASSISTANT_UNAVAILABLE',
+      'Could not reach the server. Check your internet connection and try again.'
     );
   }
 
-  if (!state.isDemoMode && payload.data.hasSpeech) {
+  const data = await parseVoiceApiResponse(
+    res,
+    'Could not analyze that voice note right now. Please try again.'
+  );
+
+  if (!state.isDemoMode && data.hasSpeech) {
     try {
       await billingService.consumeAiScanQuota(params.merchantId);
     } catch {
@@ -197,7 +256,7 @@ export async function analyzeVoiceAudio(params: {
     }
   }
 
-  return payload.data;
+  return data;
 }
 
 export async function analyzeTextNote(params: {
@@ -224,34 +283,34 @@ export async function analyzeTextNote(params: {
     throw new AppDomainError('UNAUTHENTICATED', 'Please sign in to analyze notes.');
   }
 
-  const res = await fetch('/api/v1/voice/analyze-text', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${token}`,
-    },
-    body: JSON.stringify({
-      merchantId: params.merchantId,
-      text: trimmed,
-      language: params.language,
-      products: sanitizeProductsForVoice(params.products),
-    }),
-  });
-
-  const payload = (await res.json().catch(() => null)) as {
-    ok?: boolean;
-    data?: VoiceAnalyzeResponse;
-    error?: { code?: string; message?: string };
-  } | null;
-
-  if (!res.ok || !payload?.ok || !payload.data) {
+  let res: Response;
+  try {
+    res = await fetch('/api/v1/voice/analyze-text', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({
+        merchantId: params.merchantId,
+        text: trimmed,
+        language: params.language,
+        products: sanitizeProductsForVoice(params.products),
+      }),
+    });
+  } catch {
     throw new AppDomainError(
-      (payload?.error?.code as AppDomainError['code']) || 'ASSISTANT_UNAVAILABLE',
-      payload?.error?.message || 'Could not sort that note right now. Please try again.'
+      'ASSISTANT_UNAVAILABLE',
+      'Could not reach the server. Check your internet connection and try again.'
     );
   }
 
-  if (!state.isDemoMode && payload.data.hasSpeech) {
+  const data = await parseVoiceApiResponse(
+    res,
+    'Could not sort that note right now. Please try again.'
+  );
+
+  if (!state.isDemoMode && data.hasSpeech) {
     try {
       await billingService.consumeAiScanQuota(params.merchantId);
     } catch {
@@ -259,5 +318,5 @@ export async function analyzeTextNote(params: {
     }
   }
 
-  return payload.data;
+  return data;
 }

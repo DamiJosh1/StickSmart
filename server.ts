@@ -608,6 +608,45 @@ export function createApp(billingService: PaystackBillingService = defaultPaysta
     });
   });
 
+  // Ensure body-parser errors (e.g. 413 payload too large, 400 invalid JSON) always return JSON
+  app.use(
+    (
+      err: unknown,
+      req: AuthenticatedRequest,
+      res: express.Response,
+      next: express.NextFunction
+    ) => {
+      if (res.headersSent) {
+        next(err);
+        return;
+      }
+      const typed = err as { status?: number; type?: string; message?: string } | null;
+      if (typed?.type === 'entity.too.large' || typed?.status === 413) {
+        res.status(413).json({
+          ok: false,
+          error: {
+            code: 'VALIDATION_ERROR',
+            message: 'That recording is too large to send. Please keep voice notes shorter and try again.',
+            referenceId: req.referenceId,
+          },
+        });
+        return;
+      }
+      if (typed?.status === 400 && typed?.type === 'entity.parse.failed') {
+        res.status(400).json({
+          ok: false,
+          error: {
+            code: 'VALIDATION_ERROR',
+            message: 'The request payload could not be read. Please try again.',
+            referenceId: req.referenceId,
+          },
+        });
+        return;
+      }
+      sendApiError(err, req, res);
+    }
+  );
+
   return app;
 }
 
