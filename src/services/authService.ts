@@ -79,6 +79,7 @@ import {
   clearWorkspaceOperationsSubscriptions,
   subscribeWorkspaceOperations,
 } from './workspaceFirestoreService';
+import { REQUIRE_EMAIL_VERIFICATION } from '../features/auth/authFlags';
 
 let activeAuthUnsub: Unsubscribe | null = null;
 let userDocUnsub: Unsubscribe | null = null;
@@ -884,15 +885,17 @@ export const authService = {
       } catch {
         // Non-blocking profile display name update
       }
-      let verificationEmailSent = false;
+      let verificationEmailSent: boolean | null = null;
       let verificationEmailError: string | null = null;
-      try {
-        await sendVerificationEmailWithFallback(cred.user);
-        verificationEmailSent = true;
-      } catch (verifyErr) {
-        verificationEmailSent = false;
-        verificationEmailError = mapFirebaseAuthError(verifyErr, 'verify_email');
-        console.warn('[authService] Verification email failed on signup:', verifyErr);
+      if (REQUIRE_EMAIL_VERIFICATION) {
+        try {
+          await sendVerificationEmailWithFallback(cred.user);
+          verificationEmailSent = true;
+        } catch (verifyErr) {
+          verificationEmailSent = false;
+          verificationEmailError = mapFirebaseAuthError(verifyErr, 'verify_email');
+          console.warn('[authService] Verification email failed on signup:', verifyErr);
+        }
       }
       try {
         await ensureUserProfileDoc(cred.user, name.trim(), avatarDataUrl);
@@ -1162,7 +1165,7 @@ export const authService = {
       throw new Error('Sign in before setting up a business workspace.');
     }
     await fbUser.reload();
-    if (!fbUser.emailVerified) {
+    if (REQUIRE_EMAIL_VERIFICATION && !fbUser.emailVerified) {
       throw new AppDomainError(
         'EMAIL_NOT_VERIFIED',
         'Please verify your email address before creating a business workspace.'
@@ -1360,7 +1363,7 @@ export const authService = {
         tx.update(doc(db, 'users', uid), {
           activeMerchantId: merchantId,
           ...(alreadyUsedTrial ? {} : { trialUsedMerchantId: merchantId }),
-          emailVerified: true,
+          emailVerified: Boolean(fbUser.emailVerified),
           onboarding: {
             state: 'complete',
             merchantId,
@@ -1519,7 +1522,7 @@ export const authService = {
 
   async fetchPendingInvitationsForCurrentUser(): Promise<InvitationDoc[]> {
     const fbUser = auth.currentUser;
-    if (!fbUser || !fbUser.email || !fbUser.emailVerified) return [];
+    if (!fbUser || !fbUser.email || (REQUIRE_EMAIL_VERIFICATION && !fbUser.emailVerified)) return [];
     try {
       const snaps = await getDocs(
         query(

@@ -13,6 +13,7 @@ import {
   type Unsubscribe,
 } from 'firebase/firestore';
 import { auth, db, handleFirestoreError, OperationType } from '../firebase';
+import { REQUIRE_EMAIL_VERIFICATION } from '../features/auth/authFlags';
 import {
   AppDomainError,
   isBootstrapSuperAdminEmail,
@@ -524,7 +525,13 @@ export const billingService = {
 
   async ensureLegacyMerchantSubscription(merchantId: string): Promise<void> {
     const fbUser = auth.currentUser;
-    if (!fbUser || !fbUser.emailVerified || getStoreState().isDemoMode) return;
+    if (
+      !fbUser ||
+      (REQUIRE_EMAIL_VERIFICATION && !fbUser.emailVerified) ||
+      getStoreState().isDemoMode
+    ) {
+      return;
+    }
     const state = getStoreState();
     const myMembership = state.memberships.find(
       (m) => m.merchantId === merchantId && m.uid === fbUser.uid
@@ -570,7 +577,7 @@ export const billingService = {
         });
         await updateDoc(doc(db, 'users', fbUser.uid), {
           trialUsedMerchantId: merchantId,
-          emailVerified: true,
+          emailVerified: Boolean(fbUser.emailVerified),
           updatedAt: serverTimestamp(),
         });
       } else {

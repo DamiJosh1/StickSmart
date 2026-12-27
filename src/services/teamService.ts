@@ -10,6 +10,7 @@ import {
   collection,
 } from 'firebase/firestore';
 import { auth, db, handleFirestoreError, OperationType, sha256Hex } from '../firebase';
+import { REQUIRE_EMAIL_VERIFICATION } from '../features/auth/authFlags';
 import {
   AcceptInvitationInputSchema,
   AppDomainError,
@@ -99,7 +100,7 @@ export const teamService = {
     }
 
     const fbUser = auth.currentUser;
-    if (!fbUser || !fbUser.emailVerified) {
+    if (!fbUser || (REQUIRE_EMAIL_VERIFICATION && !fbUser.emailVerified)) {
       throw new AppDomainError(
         'EMAIL_NOT_VERIFIED',
         'Verify your email address before inviting team members.'
@@ -240,7 +241,7 @@ export const teamService = {
       throw new AppDomainError('UNAUTHENTICATED', 'Sign in first to accept this invitation.');
     }
     await fbUser.reload();
-    if (!fbUser.emailVerified || !fbUser.email) {
+    if (!fbUser.email || (REQUIRE_EMAIL_VERIFICATION && !fbUser.emailVerified)) {
       throw new AppDomainError(
         'EMAIL_NOT_VERIFIED',
         'Verify your email address before accepting a staff invitation.'
@@ -320,7 +321,7 @@ export const teamService = {
         });
         tx.update(doc(db, 'users', fbUser.uid), {
           activeMerchantId: merchantId,
-          emailVerified: true,
+          emailVerified: Boolean(fbUser.emailVerified),
           onboarding: {
             state: 'complete',
             merchantId,

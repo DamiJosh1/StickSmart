@@ -6,6 +6,7 @@ import {
   updateDoc,
 } from 'firebase/firestore';
 import { auth, db, handleFirestoreError, OperationType } from '../firebase';
+import { REQUIRE_EMAIL_VERIFICATION } from '../features/auth/authFlags';
 import {
   AccountDeletionInputSchema,
   AppDomainError,
@@ -166,7 +167,7 @@ export const settingsService = {
     }
 
     const fbUser = auth.currentUser;
-    if (!fbUser || !fbUser.emailVerified) {
+    if (!fbUser || (REQUIRE_EMAIL_VERIFICATION && !fbUser.emailVerified)) {
       throw new AppDomainError('EMAIL_NOT_VERIFIED', 'Verified sign-in is required.');
     }
     billingService.assertWithinQuota(payload.merchantId, 'stores');

@@ -27,6 +27,7 @@ import { defaultSticksmartixAssistantService } from './backend/services/sticksma
 import { defaultVoiceNoteService } from './backend/services/voiceNoteService';
 import { executeDemoCleanupPlan, runDemoCleanupDryRun, type CleanupCandidateRecord } from './backend/domain/cleanup';
 import firebaseConfig from './firebase-applet-config.json';
+import { REQUIRE_EMAIL_VERIFICATION } from './src/features/auth/authFlags';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -258,7 +259,7 @@ export function createApp(billingService: PaystackBillingService = defaultPaysta
     requireFirebaseAuthMiddleware,
     (req: AuthenticatedRequest, res) => {
       try {
-        if (!req.authUser!.emailVerified) {
+        if (REQUIRE_EMAIL_VERIFICATION && !req.authUser!.emailVerified) {
           throw new AppDomainError(
             'EMAIL_NOT_VERIFIED',
             'Verify your email address before creating a business workspace.'
@@ -278,7 +279,7 @@ export function createApp(billingService: PaystackBillingService = defaultPaysta
     requireFirebaseAuthMiddleware,
     (req: AuthenticatedRequest, res) => {
       try {
-        if (!req.authUser!.emailVerified) {
+        if (REQUIRE_EMAIL_VERIFICATION && !req.authUser!.emailVerified) {
           throw new AppDomainError(
             'EMAIL_NOT_VERIFIED',
             'Verify your email address before inviting staff.'
@@ -306,7 +307,7 @@ export function createApp(billingService: PaystackBillingService = defaultPaysta
     requireFirebaseAuthMiddleware,
     (req: AuthenticatedRequest, res) => {
       try {
-        if (!req.authUser!.emailVerified) {
+        if (REQUIRE_EMAIL_VERIFICATION && !req.authUser!.emailVerified) {
           throw new AppDomainError(
             'EMAIL_NOT_VERIFIED',
             'Verify your email address before accepting an invitation.'

@@ -14,8 +14,14 @@ service cloud.firestore {
       return request.auth != null;
     }
 
-    function isVerifiedEmail() {
+    function isStrictlyVerifiedEmail() {
       return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    // Temporarily allow signed-in users while sticksmartix.app finishes 48h domain verification.
+    // Restore `return isStrictlyVerifiedEmail();` once email verification is turned back on.
+    function isVerifiedEmail() {
+      return isSignedIn();
     }
 
     function isValidId(id) {
@@ -149,7 +155,7 @@ service cloud.firestore {
     // Platform Super Admin & Monetization Subscription Helpers (Option 1)
     // -----------------------------------------------------------------------
     function isBootstrapSuperAdminEmail() {
-      return isVerifiedEmail()
+      return isStrictlyVerifiedEmail()
         && request.auth.token.email is string
         && request.auth.token.email.lower() in ['officialdylalux@gmail.com', 'sticksmartix@gmail.com'];
     }
@@ -164,12 +170,12 @@ service cloud.firestore {
     }
 
     function isPlatformAdmin() {
-      return isVerifiedEmail()
+      return isStrictlyVerifiedEmail()
         && (isBootstrapSuperAdminEmail() || hasActivePlatformAdminDoc(request.auth.uid));
     }
 
     function hasPlatformRole(roles) {
-      return isVerifiedEmail()
+      return isStrictlyVerifiedEmail()
         && (
           isBootstrapSuperAdminEmail()
           || (

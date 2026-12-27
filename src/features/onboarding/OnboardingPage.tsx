@@ -12,6 +12,7 @@ import { createReferenceId, type UserOnboardingDraft } from '../../shared';
 import { ROUTES } from '../../routes/routes';
 import type { OperatingMode } from '../../types';
 import { useToast } from '../../app/ToastContext';
+import { REQUIRE_EMAIL_VERIFICATION } from '../auth/authFlags';
 
 const OPERATING_MODES: { value: OperatingMode; title: string; desc: string }[] = [
   {
@@ -221,7 +222,8 @@ export function OnboardingPage() {
 
   const stepLabels = ['Business details', 'Primary store', 'Operating mode', 'Review & launch'];
   const effectiveStoreName = primaryStoreName.trim() || `${businessName.trim() || 'Business'} (Main Store)`;
-  const emailVerified = Boolean(user?.emailVerified) || isDemoMode;
+  const emailVerified =
+    Boolean(user?.emailVerified) || !REQUIRE_EMAIL_VERIFICATION || isDemoMode;
   const autoLaunchingRef = useRef(false);
 
   // Immediately send already-verified users who have a workspace straight to dashboard.
@@ -275,7 +277,7 @@ export function OnboardingPage() {
       .then(() => {
         showToast({
           variant: 'success',
-          title: 'Email verified',
+          title: REQUIRE_EMAIL_VERIFICATION ? 'Email verified' : 'Welcome to Sticksmartix',
           description: `${fallbackBusiness} is ready. Welcome to your dashboard.`,
         });
         navigate(ROUTES.DASHBOARD, { replace: true });
@@ -334,7 +336,7 @@ export function OnboardingPage() {
             <MailCheck className="h-5 w-5" aria-hidden="true" />
           </div>
           <h1 className="text-[18px] font-semibold text-[var(--text-primary)]">
-            Email confirmed
+            {REQUIRE_EMAIL_VERIFICATION ? 'Email confirmed' : 'Setting up your workspace'}
           </h1>
           <p className="mt-1 text-[13px] text-[var(--text-secondary)]">
             Opening your dashboard now...

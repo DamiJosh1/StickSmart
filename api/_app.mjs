@@ -2199,6 +2199,9 @@ function executeDemoCleanupPlan(records, request) {
   };
 }
 
+// src/features/auth/authFlags.ts
+var REQUIRE_EMAIL_VERIFICATION = false;
+
 // server.ts
 var __filename = fileURLToPath(import.meta.url);
 var __dirname = path2.dirname(__filename);
@@ -2396,7 +2399,7 @@ function createApp(billingService = defaultPaystackBillingService) {
     requireFirebaseAuthMiddleware,
     (req, res) => {
       try {
-        if (!req.authUser.emailVerified) {
+        if (REQUIRE_EMAIL_VERIFICATION && !req.authUser.emailVerified) {
           throw new AppDomainError(
             "EMAIL_NOT_VERIFIED",
             "Verify your email address before creating a business workspace."
@@ -2414,7 +2417,7 @@ function createApp(billingService = defaultPaystackBillingService) {
     requireFirebaseAuthMiddleware,
     (req, res) => {
       try {
-        if (!req.authUser.emailVerified) {
+        if (REQUIRE_EMAIL_VERIFICATION && !req.authUser.emailVerified) {
           throw new AppDomainError(
             "EMAIL_NOT_VERIFIED",
             "Verify your email address before inviting staff."
@@ -2440,7 +2443,7 @@ function createApp(billingService = defaultPaystackBillingService) {
     requireFirebaseAuthMiddleware,
     (req, res) => {
       try {
-        if (!req.authUser.emailVerified) {
+        if (REQUIRE_EMAIL_VERIFICATION && !req.authUser.emailVerified) {
           throw new AppDomainError(
             "EMAIL_NOT_VERIFIED",
             "Verify your email address before accepting an invitation."
