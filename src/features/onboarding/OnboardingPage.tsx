@@ -81,13 +81,13 @@ export function OnboardingPage() {
   useEffect(() => {
     if (verificationEmailSent === true && !startedCooldownForSentRef.current) {
       startedCooldownForSentRef.current = true;
-      setResendCooldown((prev) => (prev > 0 ? prev : 60));
+      setResendCooldown((prev) => (prev > 0 ? prev : 20));
     }
   }, [verificationEmailSent]);
 
   const isRateLimitedVerifyError = Boolean(
     verificationEmailError &&
-      /already requested|too many|wait/i.test(verificationEmailError)
+      /already requested|too many|rate-limited|wait/i.test(verificationEmailError)
   );
 
   useEffect(() => {
@@ -155,7 +155,7 @@ export function OnboardingPage() {
     setStepError('');
     try {
       await authService.resendVerificationEmail();
-      setResendCooldown(60);
+      setResendCooldown(20);
       showToast({
         variant: 'success',
         title: 'Verification email sent',
@@ -164,8 +164,8 @@ export function OnboardingPage() {
       });
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Unable to send verification email.';
-      if (/already requested|too many|wait/i.test(msg)) {
-        setResendCooldown(120);
+      if (/already requested|too many|rate-limited|wait/i.test(msg)) {
+        setResendCooldown(20);
       }
       setStepError(msg);
     } finally {
@@ -427,7 +427,7 @@ export function OnboardingPage() {
               <div className="min-w-0 flex-1 text-[13px]">
                 <p className="font-semibold text-[var(--text-primary)]">
                   {isRateLimitedVerifyError
-                    ? `Check your email (${user?.email}) to confirm`
+                    ? `Verification email delayed for ${user?.email}`
                     : verificationEmailError
                     ? `Verification email could not be sent to ${user?.email}`
                     : `Confirm ${user?.email} to launch your workspace`}
@@ -437,7 +437,7 @@ export function OnboardingPage() {
                     ? verificationEmailError
                     : verificationEmailSent === false
                     ? 'The confirmation email did not go through automatically. Click Resend below to try again.'
-                    : 'We sent a confirmation link to your email (check Sticksmartix or firebaseapp.com while domain email finishes verifying). If you do not see it within 2 minutes, check your Spam, Junk, or Promotions folder.'}
+                    : 'We sent a confirmation link to your email. If you do not see it right away, check your Spam, Junk, or Promotions folder or tap Resend below.'}
                 </p>
                 <div className="mt-3 flex flex-wrap items-center gap-2">
                   <Button

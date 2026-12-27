@@ -100,7 +100,7 @@ export function mapFirebaseAuthError(error: unknown, context: AuthErrorContext =
 
     case 'auth/too-many-requests':
       if (context === 'verify_email') {
-        return 'A confirmation email was already requested recently. Please check your Inbox, Spam, Junk, or Promotions folder first, or wait 2 minutes before requesting another link.';
+        return 'Verification emails are temporarily rate-limited right now. Please wait 20 seconds and tap Resend email again.';
       }
       return 'Too many attempts detected. Please wait a few minutes before trying again.';
 

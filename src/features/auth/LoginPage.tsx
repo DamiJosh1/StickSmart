@@ -179,14 +179,14 @@ export function LoginPage() {
     setInfoMsg('');
     try {
       await authService.resendVerificationEmail();
-      setResendCooldown(60);
+      setResendCooldown(20);
       setInfoMsg(
         'Verification link sent. Check your Inbox, Spam, or Junk folder for your Sticksmartix confirmation link, then click "I\'ve verified my email".'
       );
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Could not send verification email.';
-      if (/already requested|too many|wait/i.test(msg)) {
-        setResendCooldown(120);
+      if (/already requested|too many|rate-limited|wait/i.test(msg)) {
+        setResendCooldown(20);
       }
       setFormError(msg);
     }
