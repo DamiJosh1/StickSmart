@@ -1,5 +1,6 @@
 import {
   collection,
+  deleteDoc,
   doc,
   getDoc,
   getDocs,
@@ -784,6 +785,210 @@ export const superAdminService = {
     } catch (error) {
       if (error instanceof AppDomainError) throw error;
       handleFirestoreError(error, OperationType.UPDATE, `merchants/${validated.merchantId}`, auth);
+    }
+  },
+
+  async deleteRegisteredUser(input: {
+    uid: string;
+    reason?: string;
+    deleteWorkspace?: boolean;
+  }): Promise<{ deletedMerchantIds: string[]; deletedMembershipCount: number }> {
+    const actor = assertClientAdminPermission('merchants.suspend');
+    if (actor.role !== 'platform_super_admin') {
+      throw new AppDomainError(
+        'FORBIDDEN',
+        'Only Platform Super Admins can permanently delete user accounts.'
+      );
+    }
+    const targetUid = String(input.uid || '').trim();
+    if (!targetUid) {
+      throw new AppDomainError('VALIDATION_ERROR', 'User ID is required.');
+    }
+    if (targetUid === actor.uid) {
+      throw new AppDomainError('VALIDATION_ERROR', 'You cannot delete your own active admin account.');
+    }
+
+    const reasonText = (input.reason || '').trim() || 'Removed test account';
+    const userRef = doc(db, 'users', targetUid);
+
+    try {
+      const userSnap = await getDoc(userRef);
+      const userData = userSnap.exists()
+        ? (userSnap.data() as Record<string, unknown>)
+        : undefined;
+      const targetEmail = normalizeEmail(String(userData?.email ?? ''));
+      if (targetEmail && isBootstrapSuperAdminEmail(targetEmail)) {
+        throw new AppDomainError(
+          'FORBIDDEN',
+          `Protected Super Admin account (${targetEmail}) cannot be deleted.`
+        );
+      }
+
+      // Remove user's memberships
+      const memSnap = await getDocs(
+        query(collection(db, 'memberships'), where('uid', '==', targetUid))
+      );
+      let deletedMembershipCount = 0;
+      for (const memDoc of memSnap.docs) {
+        await deleteDoc(memDoc.ref);
+        deletedMembershipCount += 1;
+      }
+
+      // Optionally remove any shop workspaces owned solely by this user
+      const deletedMerchantIds: string[] = [];
+      if (input.deleteWorkspace !== false) {
+        const ownedSnap = await getDocs(
+          query(collection(db, 'merchants'), where('ownerUid', '==', targetUid))
+        );
+        for (const mDoc of ownedSnap.docs) {
+          const mId = mDoc.id;
+          // Check if any OTHER active members remain on this merchant
+          const otherMemSnap = await getDocs(
+            query(collection(db, 'memberships'), where('merchantId', '==', mId))
+          );
+          const hasOtherMember = otherMemSnap.docs.some((d) => {
+            const data = d.data() as Record<string, unknown>;
+            return data.uid !== targetUid && data.status === 'active';
+          });
+          if (hasOtherMember) {
+            continue;
+          }
+
+          // Delete primary/child store docs (best effort)
+          const storesSnap = await getDocs(collection(db, 'merchants', mId, 'stores')).catch(
+            () => null
+          );
+          if (storesSnap) {
+            for (const stDoc of storesSnap.docs) {
+              await deleteDoc(stDoc.ref).catch(() => {});
+            }
+          }
+
+          // Delete subscription doc & merchant doc
+          await deleteDoc(doc(db, 'merchant_subscriptions', mId)).catch(() => {});
+          await deleteDoc(mDoc.ref);
+          deletedMerchantIds.push(mId);
+        }
+      }
+
+      // Remove any public feedback written by this test user (best effort)
+      await deleteDoc(doc(db, 'public_feedback', targetUid)).catch(() => {});
+
+      // Finally delete the user profile document
+      if (userSnap.exists()) {
+        await deleteDoc(userRef);
+      }
+
+      await appendPlatformAuditLog({
+        actorUid: actor.uid,
+        actorEmail: actor.email,
+        actorRole: actor.role,
+        action: 'user.deleted',
+        targetType: 'merchant',
+        targetId: targetUid,
+        reason: reasonText,
+        before: {
+          email: targetEmail || undefined,
+          displayName: userData?.displayName ? String(userData.displayName) : undefined,
+          deletedMerchantIds,
+          deletedMembershipCount,
+        },
+        after: { deleted: true },
+      });
+
+      return { deletedMerchantIds, deletedMembershipCount };
+    } catch (error) {
+      if (error instanceof AppDomainError) throw error;
+      handleFirestoreError(error, OperationType.DELETE, `users/${targetUid}`, auth);
+    }
+  },
+
+  async deleteMerchantWorkspace(input: {
+    merchantId: string;
+    reason?: string;
+  }): Promise<{ deletedMembershipCount: number }> {
+    const actor = assertClientAdminPermission('merchants.suspend');
+    if (actor.role !== 'platform_super_admin') {
+      throw new AppDomainError(
+        'FORBIDDEN',
+        'Only Platform Super Admins can permanently delete workspaces.'
+      );
+    }
+    const merchantId = String(input.merchantId || '').trim();
+    if (!merchantId) {
+      throw new AppDomainError('VALIDATION_ERROR', 'Merchant ID is required.');
+    }
+    const reasonText = (input.reason || '').trim() || 'Removed test workspace';
+
+    try {
+      const mRef = doc(db, 'merchants', merchantId);
+      const mSnap = await getDoc(mRef);
+      if (!mSnap.exists()) {
+        throw new AppDomainError('NOT_FOUND', 'Workspace was not found.');
+      }
+      const mData = mSnap.data() as Record<string, unknown>;
+      const ownerUid = String(mData.ownerUid || '');
+      if (ownerUid) {
+        const ownerSnap = await getDoc(doc(db, 'users', ownerUid)).catch(() => null);
+        const ownerEmail = ownerSnap?.exists()
+          ? normalizeEmail(String(ownerSnap.data()?.email ?? ''))
+          : '';
+        if (ownerEmail && isBootstrapSuperAdminEmail(ownerEmail)) {
+          throw new AppDomainError(
+            'FORBIDDEN',
+            `Workspace owned by protected Super Admin (${ownerEmail}) cannot be deleted here.`
+          );
+        }
+      }
+
+      const memSnap = await getDocs(
+        query(collection(db, 'memberships'), where('merchantId', '==', merchantId))
+      );
+      let deletedMembershipCount = 0;
+      for (const memDoc of memSnap.docs) {
+        if (memDoc.data()?.uid === actor.uid) {
+          throw new AppDomainError(
+            'FORBIDDEN',
+            'You cannot delete a workspace that you are currently a member of.'
+          );
+        }
+        await deleteDoc(memDoc.ref);
+        deletedMembershipCount += 1;
+      }
+
+      const storesSnap = await getDocs(collection(db, 'merchants', merchantId, 'stores')).catch(
+        () => null
+      );
+      if (storesSnap) {
+        for (const stDoc of storesSnap.docs) {
+          await deleteDoc(stDoc.ref).catch(() => {});
+        }
+      }
+
+      await deleteDoc(doc(db, 'merchant_subscriptions', merchantId)).catch(() => {});
+      await deleteDoc(mRef);
+
+      await appendPlatformAuditLog({
+        actorUid: actor.uid,
+        actorEmail: actor.email,
+        actorRole: actor.role,
+        action: 'merchant.deleted',
+        targetType: 'merchant',
+        targetId: merchantId,
+        merchantId,
+        reason: reasonText,
+        before: {
+          businessName: mData.businessName ? String(mData.businessName) : undefined,
+          ownerUid,
+          deletedMembershipCount,
+        },
+        after: { deleted: true },
+      });
+
+      return { deletedMembershipCount };
+    } catch (error) {
+      if (error instanceof AppDomainError) throw error;
+      handleFirestoreError(error, OperationType.DELETE, `merchants/${merchantId}`, auth);
     }
   },
 

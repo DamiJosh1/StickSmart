@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { motion } from 'motion/react';
 import {
   AlertCircle,
@@ -73,7 +73,9 @@ function formatTimer(seconds: number): string {
 export function VoiceNotesPage() {
   const navigate = useNavigate();
   const { showToast } = useToast();
-  const { activeMerchant, products, language, connectionStatus, entitlement } = useAppStore();
+  const { activeMerchant, products, language, connectionStatus, entitlement, isReadOnly, isDemoMode } =
+    useAppStore();
+  const voiceBlocked = !isDemoMode && (isReadOnly || entitlement.aiLimitReached);
 
   const merchantProducts = useMemo(
     () => products.filter((p) => p.merchantId === activeMerchant.id),
@@ -557,7 +559,7 @@ export function VoiceNotesPage() {
           </p>
         </div>
         <div className="text-[12px] font-medium tabular-nums text-[var(--text-secondary)]">
-          {entitlement.aiScansRemaining} / {entitlement.limits.aiScansPerMonth} smart uses left
+          {entitlement.aiScansRemaining} / {entitlement.limits.aiScansPerMonth} voice &amp; assistant uses left
         </div>
       </div>
 
@@ -597,6 +599,22 @@ export function VoiceNotesPage() {
         </div>
       )}
 
+      {voiceBlocked && (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-[12px] border border-[var(--warning)]/40 bg-[var(--warning-bg)] px-4 py-3.5 text-[13px] text-[var(--warning)]"
+        >
+          <span>
+            {isReadOnly
+              ? 'Read-only mode active. Voice notes are paused until your subscription is renewed.'
+              : `Voice notes & Assistant allowance (${entitlement.limits.aiScansPerMonth} uses) reached on ${entitlement.planName}.`}
+          </span>
+          <Link to={ROUTES.BILLING} className="font-semibold underline">
+            Upgrade plan
+          </Link>
+        </div>
+      )}
+
       {error && (
         <div
           role="alert"
@@ -627,9 +645,10 @@ export function VoiceNotesPage() {
           <div className="flex flex-col items-center py-6 text-center">
             <motion.button
               type="button"
-              whileTap={{ scale: 0.96 }}
+              whileTap={voiceBlocked ? undefined : { scale: 0.96 }}
+              disabled={voiceBlocked}
               onClick={() => void startRecording()}
-              className="flex h-24 w-24 items-center justify-center rounded-full bg-[var(--accent)] text-white shadow-lg shadow-[#147D73]/25 transition-colors hover:bg-[#10665E] cursor-pointer"
+              className="flex h-24 w-24 items-center justify-center rounded-full bg-[var(--accent)] text-white shadow-lg shadow-[#147D73]/25 transition-colors hover:bg-[#10665E] disabled:cursor-not-allowed disabled:opacity-45 cursor-pointer"
               aria-label="Start recording voice note"
             >
               <Mic className="h-9 w-9" />
@@ -643,6 +662,7 @@ export function VoiceNotesPage() {
             <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
               <Button
                 variant="secondary"
+                disabled={voiceBlocked}
                 leftIcon={<Upload className="h-4 w-4" />}
                 onClick={() => fileInputRef.current?.click()}
               >
@@ -684,7 +704,7 @@ export function VoiceNotesPage() {
               />
             </div>
             <div className="flex flex-wrap items-center gap-3">
-              <Button type="submit" disabled={typedNote.trim().length < 2}>
+              <Button type="submit" disabled={typedNote.trim().length < 2 || voiceBlocked}>
                 Sort into records
               </Button>
               <Button

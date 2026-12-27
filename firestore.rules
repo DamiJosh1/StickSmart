@@ -667,7 +667,14 @@ service cloud.firestore {
           )
         );
 
-      allow delete: if false;
+      allow delete: if hasPlatformRole(['platform_super_admin'])
+        && isValidId(uid)
+        && uid != request.auth.uid
+        && (
+          !('email' in resource.data)
+          || !(resource.data.email is string)
+          || !(resource.data.email.lower() in ['officialdylalux@gmail.com', 'sticksmartix@gmail.com'])
+        );
     }
 
     // -----------------------------------------------------------------------
@@ -741,7 +748,8 @@ service cloud.firestore {
           )
         );
 
-      allow delete: if false;
+      allow delete: if hasPlatformRole(['platform_super_admin'])
+        && isValidId(merchantId);
 
       // Batch 1: stores/{storeId}
       match /stores/{storeId} {
@@ -819,7 +827,9 @@ service cloud.firestore {
             )
           );
 
-        allow delete: if false;
+        allow delete: if hasPlatformRole(['platform_super_admin'])
+          && isValidId(merchantId)
+          && isValidId(storeId);
       }
 
       // Batch 1: roles/{roleId}
@@ -1556,7 +1566,9 @@ service cloud.firestore {
           )
         );
 
-      allow delete: if false;
+      allow delete: if hasPlatformRole(['platform_super_admin'])
+        && isValidId(membershipId)
+        && resource.data.uid != request.auth.uid;
     }
 
     // -----------------------------------------------------------------------
@@ -1801,14 +1813,14 @@ service cloud.firestore {
                     && incoming().lockedLimits.maxStores == 1
                     && incoming().lockedLimits.maxStaff == 2
                     && incoming().lockedLimits.maxProducts == 500
-                    && incoming().lockedLimits.aiScansPerMonth == 20
+                    && incoming().lockedLimits.aiScansPerMonth in [10, 20, 30]
                   )
                   || (
                     incoming().planId == 'business'
                     && incoming().lockedLimits.maxStores == 10
                     && incoming().lockedLimits.maxStaff == 25
                     && incoming().lockedLimits.maxProducts == 10000
-                    && incoming().lockedLimits.aiScansPerMonth == 300
+                    && incoming().lockedLimits.aiScansPerMonth in [10, 300]
                   )
                 )
                 && incoming().trialStartedAt == request.time
@@ -1827,7 +1839,7 @@ service cloud.firestore {
                 && incoming().lockedLimits.maxStores == 1
                 && incoming().lockedLimits.maxStaff == 2
                 && incoming().lockedLimits.maxProducts == 500
-                && incoming().lockedLimits.aiScansPerMonth == 20
+                && incoming().lockedLimits.aiScansPerMonth in [10, 20, 30]
               )
             )
           )
@@ -1898,7 +1910,8 @@ service cloud.firestore {
           )
         );
 
-      allow delete: if false;
+      allow delete: if hasPlatformRole(['platform_super_admin'])
+        && isValidId(merchantId);
     }
 
     // -----------------------------------------------------------------------

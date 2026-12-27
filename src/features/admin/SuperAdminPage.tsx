@@ -23,6 +23,7 @@ import {
   Search,
   Settings,
   Shield,
+  Trash2,
   UserCheck,
   Users,
 } from 'lucide-react';
@@ -56,6 +57,7 @@ import {
   type PlatformAdminRole,
   type PlatformSettingDoc,
   type SubscriptionState,
+  type UserProfileDoc,
 } from '../../shared';
 import { formatDate, formatDateTime } from '../../utils/formatters';
 
@@ -128,6 +130,20 @@ export function SuperAdminPage() {
   const [trialDaysDelta, setTrialDaysDelta] = useState('7');
   const [trialReason, setTrialReason] = useState('');
   const [trialSaving, setTrialSaving] = useState(false);
+
+  // Delete Test User Modal
+  const [deleteUserTarget, setDeleteUserTarget] = useState<{
+    profile: UserProfileDoc;
+    bizName: string | null;
+  } | null>(null);
+  const [deleteUserWorkspaceToo, setDeleteUserWorkspaceToo] = useState(true);
+  const [deleteUserReason, setDeleteUserReason] = useState('');
+  const [deleteUserSaving, setDeleteUserSaving] = useState(false);
+
+  // Delete Test Workspace Modal
+  const [deleteMerchantTarget, setDeleteMerchantTarget] = useState<MerchantDoc | null>(null);
+  const [deleteMerchantReason, setDeleteMerchantReason] = useState('');
+  const [deleteMerchantSaving, setDeleteMerchantSaving] = useState(false);
 
   // Subscription Override Modal
   const [overrideTarget, setOverrideTarget] = useState<MerchantDoc | null>(null);
@@ -591,6 +607,69 @@ export function SuperAdminPage() {
       });
     } finally {
       setStatusSaving(false);
+    }
+  };
+
+  const handleDeleteUserSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!deleteUserTarget) return;
+    setDeleteUserSaving(true);
+    try {
+      const res = await superAdminService.deleteRegisteredUser({
+        uid: deleteUserTarget.profile.uid,
+        reason: deleteUserReason.trim() || 'Removed test account',
+        deleteWorkspace: deleteUserWorkspaceToo,
+      });
+      const deletedEmail = deleteUserTarget.profile.email;
+      setDeleteUserTarget(null);
+      setDeleteUserReason('');
+      setDeleteUserWorkspaceToo(true);
+      await loadSnapshot();
+      showToast({
+        variant: 'success',
+        title: 'User removed from Sticksmartix',
+        description:
+          res.deletedMerchantIds.length > 0
+            ? `${deletedEmail} and ${res.deletedMerchantIds.length} workspace(s) deleted.`
+            : `${deletedEmail} removed.`,
+      });
+    } catch (err) {
+      showToast({
+        variant: 'error',
+        title: 'Delete failed',
+        description: err instanceof Error ? err.message : undefined,
+      });
+    } finally {
+      setDeleteUserSaving(false);
+    }
+  };
+
+  const handleDeleteMerchantSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!deleteMerchantTarget) return;
+    setDeleteMerchantSaving(true);
+    try {
+      await superAdminService.deleteMerchantWorkspace({
+        merchantId: deleteMerchantTarget.merchantId,
+        reason: deleteMerchantReason.trim() || 'Removed test workspace',
+      });
+      const deletedName = deleteMerchantTarget.businessName;
+      setDeleteMerchantTarget(null);
+      setDeleteMerchantReason('');
+      await loadSnapshot();
+      showToast({
+        variant: 'success',
+        title: 'Workspace deleted',
+        description: `${deletedName} removed from Sticksmartix.`,
+      });
+    } catch (err) {
+      showToast({
+        variant: 'error',
+        title: 'Delete failed',
+        description: err instanceof Error ? err.message : undefined,
+      });
+    } finally {
+      setDeleteMerchantSaving(false);
     }
   };
 
@@ -1363,6 +1442,9 @@ export function SuperAdminPage() {
                           <th className="px-3 py-2.5 font-medium">Onboarding</th>
                           <th className="px-3 py-2.5 font-medium">Workspace</th>
                           <th className="px-3 py-2.5 font-medium">Registered / Last sign-in</th>
+                          {actorRole === 'platform_super_admin' && (
+                            <th className="px-3 py-2.5 text-right font-medium">Actions</th>
+                          )}
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-[var(--border-subtle)]">
@@ -1415,6 +1497,28 @@ export function SuperAdminPage() {
                                   </p>
                                 )}
                               </td>
+                              {actorRole === 'platform_super_admin' && (
+                                <td className="px-3 py-3 text-right">
+                                  {isBootstrapSuperAdminEmail(u.email) || u.uid === user?.id ? (
+                                    <span className="text-[11px] font-medium text-[var(--text-tertiary)]">
+                                      Protected
+                                    </span>
+                                  ) : (
+                                    <Button
+                                      variant="destructive"
+                                      size="sm"
+                                      leftIcon={<Trash2 className="h-3.5 w-3.5" />}
+                                      onClick={() => {
+                                        setDeleteUserTarget({ profile: u, bizName });
+                                        setDeleteUserWorkspaceToo(true);
+                                        setDeleteUserReason('');
+                                      }}
+                                    >
+                                      Delete
+                                    </Button>
+                                  )}
+                                </td>
+                              )}
                             </tr>
                           );
                         })}
@@ -1583,6 +1687,20 @@ export function SuperAdminPage() {
                                     {row.merchant.status === 'suspended' ? 'Reactivate' : 'Suspend'}
                                   </Button>
                                 )}
+                                {actorRole === 'platform_super_admin' &&
+                                  !isBootstrapSuperAdminEmail(row.owner?.email) && (
+                                    <Button
+                                      variant="destructive"
+                                      size="sm"
+                                      leftIcon={<Trash2 className="h-3.5 w-3.5" />}
+                                      onClick={() => {
+                                        setDeleteMerchantTarget(row.merchant);
+                                        setDeleteMerchantReason('');
+                                      }}
+                                    >
+                                      Delete
+                                    </Button>
+                                  )}
                               </div>
                             </td>
                           </tr>
@@ -2605,6 +2723,96 @@ export function SuperAdminPage() {
               loading={statusSaving}
             >
               Confirm {statusTarget?.action}
+            </Button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Delete Registered Test User Modal */}
+      <Modal
+        open={Boolean(deleteUserTarget)}
+        onClose={() => setDeleteUserTarget(null)}
+        title={`Delete ${deleteUserTarget?.profile.displayName || 'user'}?`}
+        maxWidthClass="max-w-md"
+      >
+        <form onSubmit={handleDeleteUserSubmit} className="space-y-4">
+          <div className="rounded-[8px] border border-[var(--danger)]/30 bg-[var(--danger-bg)] p-3 text-[13px] text-[var(--danger)]">
+            <p className="font-semibold">{deleteUserTarget?.profile.email}</p>
+            <p className="mt-1 font-mono text-[11px]">{deleteUserTarget?.profile.uid}</p>
+            {deleteUserTarget?.bizName && (
+              <p className="mt-1.5 text-[12px]">
+                Linked workspace: <strong>{deleteUserTarget.bizName}</strong>
+              </p>
+            )}
+          </div>
+          <label className="flex cursor-pointer items-start gap-2.5 text-[13px] text-[var(--text-primary)]">
+            <input
+              type="checkbox"
+              checked={deleteUserWorkspaceToo}
+              onChange={(e) => setDeleteUserWorkspaceToo(e.target.checked)}
+              className="mt-0.5 h-4 w-4 rounded border-[var(--border)] accent-[var(--danger)]"
+            />
+            <span>
+              Also delete any shop workspace &amp; trial subscription owned solely by this user.
+            </span>
+          </label>
+          <Textarea
+            label="Reason (optional)"
+            value={deleteUserReason}
+            onChange={(e) => setDeleteUserReason(e.target.value)}
+            placeholder="e.g. Removed test account created before launch"
+          />
+          <p className="text-[12px] text-[var(--text-secondary)]">
+            This removes the user from Sticksmartix immediately. If you also want to reuse that
+            email for a fresh sign-up, remove it once from Firebase Console &gt; Authentication &gt;
+            Users.
+          </p>
+          <div className="flex justify-end gap-2">
+            <Button variant="secondary" onClick={() => setDeleteUserTarget(null)}>
+              Cancel
+            </Button>
+            <Button
+              type="submit"
+              variant="destructive"
+              leftIcon={<Trash2 className="h-4 w-4" />}
+              loading={deleteUserSaving}
+            >
+              Delete user
+            </Button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Delete Test Workspace Modal */}
+      <Modal
+        open={Boolean(deleteMerchantTarget)}
+        onClose={() => setDeleteMerchantTarget(null)}
+        title={`Delete workspace ${deleteMerchantTarget?.businessName ?? ''}?`}
+        maxWidthClass="max-w-md"
+      >
+        <form onSubmit={handleDeleteMerchantSubmit} className="space-y-4">
+          <p className="text-[13px] text-[var(--text-secondary)]">
+            Removes <strong>{deleteMerchantTarget?.businessName}</strong>, its store profile,
+            memberships, and subscription record from your Sticksmartix admin directory. This
+            cannot be undone.
+          </p>
+          <Textarea
+            label="Reason (optional)"
+            value={deleteMerchantReason}
+            onChange={(e) => setDeleteMerchantReason(e.target.value)}
+            placeholder="e.g. Removed test workspace"
+          />
+          <div className="flex justify-end gap-2">
+            <Button variant="secondary" onClick={() => setDeleteMerchantTarget(null)}>
+              Cancel
+            </Button>
+            <Button
+              type="submit"
+              variant="destructive"
+              leftIcon={<Trash2 className="h-4 w-4" />}
+              loading={deleteMerchantSaving}
+            >
+              Delete workspace
             </Button>
           </div>
         </form>

@@ -1,11 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { AlertCircle, ArrowRight, Mic, RefreshCw, Send, WifiOff } from 'lucide-react';
+import { AlertCircle, ArrowRight, RefreshCw, Send, WifiOff } from 'lucide-react';
 import { PageHeader } from '../../components/PageHeader';
 import { Card } from '../../components/Card';
 import { Button } from '../../components/Button';
 import { Badge } from '../../components/Badge';
-import { VoiceNoteModal } from '../../components/VoiceNoteModal';
 import { useAppStore } from '../../hooks/useAppStore';
 import { getLanguageDisplayName, t } from '../../i18n/language';
 import { assistantService } from '../../services/assistantService';
@@ -88,7 +87,6 @@ export function AssistantPage() {
   }, [welcomeText]);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
-  const [voiceOpen, setVoiceOpen] = useState(false);
   const [error, setError] = useState('');
   const [lastFailedPrompt, setLastFailedPrompt] = useState('');
   const chatScrollRef = useRef<HTMLDivElement | null>(null);
@@ -170,7 +168,7 @@ export function AssistantPage() {
           <span>
             {isReadOnly
               ? 'Read-only mode active. Sticksmartix assistant requests are paused until subscription is restored.'
-              : `Monthly Sticksmartix question allowance (${entitlement.limits.aiScansPerMonth}) reached on ${entitlement.planName}.`}
+              : `Monthly Voice notes & Assistant allowance (${entitlement.limits.aiScansPerMonth}) reached on ${entitlement.planName}.`}
           </span>
           <Link to={ROUTES.BILLING} className="font-semibold underline">
             Upgrade plan
@@ -321,16 +319,6 @@ export function AssistantPage() {
                 />
               </div>
               <Button
-                type="button"
-                variant="secondary"
-                disabled={connectionStatus === 'Offline' || loading || aiBlocked}
-                onClick={() => navigate(ROUTES.VOICE_NOTES)}
-                aria-label="Open Voice notes tab"
-                title="Open Voice notes tab (Yoruba, Pidgin, or English)"
-              >
-                <Mic className="h-4 w-4 text-[var(--accent)]" />
-              </Button>
-              <Button
                 type="submit"
                 variant="primary"
                 disabled={!input.trim() || connectionStatus === 'Offline' || loading || aiBlocked}
@@ -410,15 +398,6 @@ export function AssistantPage() {
           </Card>
         </div>
       </div>
-
-      <VoiceNoteModal
-        open={voiceOpen}
-        onClose={() => setVoiceOpen(false)}
-        mode="assistant"
-        onSendQuestionToAssistant={(prompt) => {
-          void sendPrompt(prompt);
-        }}
-      />
     </div>
   );
 }

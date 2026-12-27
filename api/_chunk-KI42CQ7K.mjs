@@ -63,7 +63,7 @@ import {
   normalizeSearchText,
   parseStrictInput,
   roundHalfUp
-} from "./_chunk-DEZ6Q2DC.mjs";
+} from "./_chunk-VG6AR2OL.mjs";
 
 // backend/services/catalogueService.ts
 import { z } from "zod";

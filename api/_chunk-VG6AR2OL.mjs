@@ -1495,7 +1495,7 @@ var DEFAULT_PLANS = [
       maxStores: 1,
       maxStaff: 2,
       maxProducts: 500,
-      aiScansPerMonth: 20
+      aiScansPerMonth: 30
     },
     features: {
       reportsExport: true,
@@ -1604,6 +1604,12 @@ function getPlanPriceMinor(plan, currency, interval) {
 function getCurrentUsageMonth(nowMs = Date.now()) {
   return new Date(nowMs).toISOString().slice(0, 7);
 }
+var FULL_TRIAL_LIMITS = {
+  maxStores: 10,
+  maxStaff: 25,
+  maxProducts: 1e4,
+  aiScansPerMonth: 10
+};
 function computeDaysRemaining(targetIso, nowMs) {
   if (!targetIso) return null;
   const targetMs = Date.parse(targetIso);
@@ -1615,7 +1621,12 @@ function computeDaysRemaining(targetIso, nowMs) {
 function evaluateSubscriptionEntitlement(subscription, plans, platformSettings, usage, merchantStatus = "active", nowMs = Date.now()) {
   const starterPlan = plans.find((p) => p.planId === "starter") ?? DEFAULT_PLANS[0];
   const matchedPlan = plans.find((p) => p.planId === subscription?.planId) ?? starterPlan;
-  const limits = subscription?.lockedLimits ?? matchedPlan.limits;
+  const rawLimits = subscription?.lockedLimits ?? matchedPlan.limits;
+  const isUncappedTrial = subscription?.state === "trialing" && !subscription.manualOverride && !subscription.comped;
+  const limits = isUncappedTrial ? {
+    ...rawLimits,
+    aiScansPerMonth: Math.min(rawLimits.aiScansPerMonth, FULL_TRIAL_LIMITS.aiScansPerMonth)
+  } : rawLimits;
   const usageMonth = getCurrentUsageMonth(nowMs);
   const aiUsed = subscription && subscription.aiUsageMonth === usageMonth ? subscription.aiScansUsedThisMonth : 0;
   const aiScansRemaining = Math.max(0, limits.aiScansPerMonth - aiUsed);
@@ -1647,11 +1658,19 @@ function evaluateSubscriptionEntitlement(subscription, plans, platformSettings, 
     };
   }
   if (!subscription) {
+    const trialAiCap = Math.min(
+      starterPlan.limits.aiScansPerMonth,
+      FULL_TRIAL_LIMITS.aiScansPerMonth
+    );
+    const trialLimits = {
+      ...starterPlan.limits,
+      aiScansPerMonth: trialAiCap
+    };
     return {
       state: "trialing",
       planId: starterPlan.planId,
       planName: starterPlan.name,
-      limits: starterPlan.limits,
+      limits: trialLimits,
       isTrialing: true,
       isPaidActive: false,
       isInGracePeriod: false,
@@ -1660,15 +1679,15 @@ function evaluateSubscriptionEntitlement(subscription, plans, platformSettings, 
       isReadOnly: false,
       canWrite: true,
       canExport: true,
-      canUseAi: aiUsed < starterPlan.limits.aiScansPerMonth,
+      canUseAi: aiUsed < trialAiCap,
       trialDaysRemaining: platformSettings.trialDays,
       graceDaysRemaining: null,
       periodDaysRemaining: null,
       storeLimitReached: usage.storeCount >= starterPlan.limits.maxStores,
       staffLimitReached: usage.staffCount >= starterPlan.limits.maxStaff,
       productLimitReached: usage.productCount >= starterPlan.limits.maxProducts,
-      aiLimitReached: aiUsed >= starterPlan.limits.aiScansPerMonth,
-      aiScansRemaining: Math.max(0, starterPlan.limits.aiScansPerMonth - aiUsed)
+      aiLimitReached: aiUsed >= trialAiCap,
+      aiScansRemaining: Math.max(0, trialAiCap - aiUsed)
     };
   }
   let effectiveState = subscription.state;

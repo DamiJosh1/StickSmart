@@ -647,7 +647,7 @@ export const billingService = {
     if (quotaType === 'ai' && usage.aiScansUsedThisMonth >= entitlement.limits.aiScansPerMonth) {
       throw new AppDomainError(
         'AI_QUOTA_REACHED',
-        `Monthly Sticksmartix scan allowance (${entitlement.limits.aiScansPerMonth} scans) reached on ${entitlement.planName}. Upgrade your package or record entries manually.`
+        `Voice notes & Assistant allowance (${entitlement.limits.aiScansPerMonth} uses) reached on ${entitlement.planName}. Upgrade your package or record entries manually.`
       );
     }
   },

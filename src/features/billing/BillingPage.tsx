@@ -324,7 +324,7 @@ export function BillingPage() {
       reached: entitlement.productLimitReached,
     },
     {
-      label: 'Sticksmartix scans this month',
+      label: 'Voice notes & Assistant uses',
       used: usageSnapshot.aiScansUsedThisMonth,
       limit: entitlement.limits.aiScansPerMonth,
       reached: entitlement.aiLimitReached,
@@ -694,7 +694,7 @@ export function BillingPage() {
                       </span>
                     </li>
                     <li className="flex justify-between">
-                      <span className="text-[var(--text-secondary)]">Sticksmartix scans / month</span>
+                      <span className="text-[var(--text-secondary)]">Voice notes &amp; Assistant / month</span>
                       <span className="font-medium tabular-nums">
                         {plan.limits.aiScansPerMonth.toLocaleString()}
                       </span>

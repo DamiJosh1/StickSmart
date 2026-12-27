@@ -24,7 +24,7 @@ import {
   normalizeEmail,
   okResponse,
   parseStrictInput
-} from "./_chunk-DEZ6Q2DC.mjs";
+} from "./_chunk-VG6AR2OL.mjs";
 
 // server.ts
 import express from "express";
@@ -1553,8 +1553,9 @@ var defaultSticksmartixAssistantService = new SticksmartixAssistantService();
 // backend/services/voiceNoteService.ts
 import { GoogleGenAI as GoogleGenAI2 } from "@google/genai";
 import { z } from "zod";
-var VOICE_MODELS = ["gemini-3.5-flash-lite", "gemini-helium"];
-var VOICE_TIMEOUT_MS = 45e3;
+var VOICE_MODELS = ["gemini-3.5-flash-lite", "gemini-3.5-flash"];
+var VOICE_PER_MODEL_TIMEOUT_MS = 22e3;
+var VOICE_TOTAL_BUDGET_MS = 45e3;
 var MAX_AUDIO_BYTES = 8 * 1024 * 1024;
 var RATE_LIMIT_WINDOW_MS2 = 6e4;
 var RATE_LIMIT_MAX_REQUESTS2 = 25;
@@ -2026,13 +2027,22 @@ var VoiceNoteService = class {
   }
   async runStructuredInteraction(ai, inputBlocks) {
     let lastError = null;
+    const deadlineMs = Date.now() + VOICE_TOTAL_BUDGET_MS;
     for (const model of VOICE_MODELS) {
+      const remainingMs = deadlineMs - Date.now();
+      if (remainingMs < 3e3) {
+        break;
+      }
+      const attemptTimeoutMs = Math.min(VOICE_PER_MODEL_TIMEOUT_MS, remainingMs);
       try {
         const interaction = await withTimeout2(
           ai.interactions.create({
             model,
             system_instruction: VOICE_SYSTEM_INSTRUCTION,
             input: inputBlocks,
+            generation_config: {
+              thinking_level: "minimal"
+            },
             response_format: {
               type: "text",
               mime_type: "application/json",
@@ -2040,7 +2050,7 @@ var VoiceNoteService = class {
             },
             store: false
           }),
-          VOICE_TIMEOUT_MS,
+          attemptTimeoutMs,
           `Voice note analyze (${model})`
         );
         const rawJsonText = (interaction.output_text ?? "").trim();
@@ -2229,7 +2239,7 @@ function createApp(billingService = defaultPaystackBillingService) {
     if (!operationsServicePromise) {
       operationsServicePromise = Promise.all([
         import("./_chunk-NFM6XCBG.mjs"),
-        import("./_chunk-IBPJQQXC.mjs")
+        import("./_chunk-KI42CQ7K.mjs")
       ]).then(
         ([{ createFirestoreAdminOperationsRepository }, { StickSmartOperationsService }]) => new StickSmartOperationsService(createFirestoreAdminOperationsRepository())
       );

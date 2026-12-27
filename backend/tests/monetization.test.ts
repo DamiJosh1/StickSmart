@@ -49,7 +49,7 @@ async function runTests(): Promise<void> {
       maxStores: 1,
       maxStaff: 2,
       maxProducts: 500,
-      aiScansPerMonth: 20,
+      aiScansPerMonth: 30,
     });
 
     assert.equal(getPlanPriceMinor(growth, 'NGN', 'monthly'), 990000);
@@ -117,7 +117,7 @@ async function runTests(): Promise<void> {
     assert.equal(activeTrial.storeLimitReached, true);
     assert.equal(activeTrial.staffLimitReached, true);
     assert.equal(activeTrial.productLimitReached, false);
-    assert.equal(activeTrial.aiScansRemaining, 16);
+    assert.equal(activeTrial.aiScansRemaining, 6);
 
     // Expired trial -> read-only lock, exports remain open, writes/AI blocked
     const expiredTrial = evaluateSubscriptionEntitlement(
@@ -234,18 +234,18 @@ async function runTests(): Promise<void> {
     assert.equal(expiredCd.isExpired, true);
     assert.equal(expiredCd.label, 'Expired');
 
-    // Full-access 7-day trial allows multi-store, team & Sticksmartix testing without Starter caps
+    // Full-access 7-day trial allows multi-store & team testing while capping AI/voice notes at 10
     const fullTrial = evaluateSubscriptionEntitlement(
       {
         ...sub,
         planId: 'business',
         planNameSnapshot: '7-Day Free Trial',
-        lockedLimits: { ...FULL_TRIAL_LIMITS },
-        aiScansUsedThisMonth: 25,
+        lockedLimits: { ...FULL_TRIAL_LIMITS, aiScansPerMonth: 300 },
+        aiScansUsedThisMonth: 4,
       },
       DEFAULT_PLANS,
       DEFAULT_PLATFORM_SETTINGS,
-      { storeCount: 3, staffCount: 5, productCount: 600, aiScansUsedThisMonth: 25 },
+      { storeCount: 3, staffCount: 5, productCount: 600, aiScansUsedThisMonth: 4 },
       'active',
       baseMs + 3600_000
     );
@@ -254,7 +254,8 @@ async function runTests(): Promise<void> {
     assert.equal(fullTrial.staffLimitReached, false);
     assert.equal(fullTrial.productLimitReached, false);
     assert.equal(fullTrial.aiLimitReached, false);
-    assert.equal(fullTrial.aiScansRemaining, 275);
+    assert.equal(fullTrial.limits.aiScansPerMonth, 10);
+    assert.equal(fullTrial.aiScansRemaining, 6);
 
     // Incomplete workspace (already used trial on another shop) does NOT say "trial has ended"
     const incompleteSub = evaluateSubscriptionEntitlement(

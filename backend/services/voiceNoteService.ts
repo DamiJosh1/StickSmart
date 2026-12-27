@@ -2,8 +2,9 @@ import { GoogleGenAI } from '@google/genai';
 import { z } from 'zod';
 import { AppDomainError } from '../../src/shared';
 
-const VOICE_MODELS = ['gemini-3.5-flash-lite', 'gemini-helium'] as const;
-const VOICE_TIMEOUT_MS = 45_000;
+const VOICE_MODELS = ['gemini-3.5-flash-lite', 'gemini-3.5-flash'] as const;
+const VOICE_PER_MODEL_TIMEOUT_MS = 22_000;
+const VOICE_TOTAL_BUDGET_MS = 45_000;
 const MAX_AUDIO_BYTES = 8 * 1024 * 1024; // 8 MB decoded audio max (~5-8 min compressed)
 const RATE_LIMIT_WINDOW_MS = 60_000;
 const RATE_LIMIT_MAX_REQUESTS = 25;
@@ -615,13 +616,22 @@ export class VoiceNoteService {
     >
   ): Promise<VoiceAnalyzeResult> {
     let lastError: unknown = null;
+    const deadlineMs = Date.now() + VOICE_TOTAL_BUDGET_MS;
     for (const model of VOICE_MODELS) {
+      const remainingMs = deadlineMs - Date.now();
+      if (remainingMs < 3_000) {
+        break;
+      }
+      const attemptTimeoutMs = Math.min(VOICE_PER_MODEL_TIMEOUT_MS, remainingMs);
       try {
         const interaction = await withTimeout(
           ai.interactions.create({
             model,
             system_instruction: VOICE_SYSTEM_INSTRUCTION,
             input: inputBlocks,
+            generation_config: {
+              thinking_level: 'minimal',
+            },
             response_format: {
               type: 'text',
               mime_type: 'application/json',
@@ -629,7 +639,7 @@ export class VoiceNoteService {
             },
             store: false,
           }),
-          VOICE_TIMEOUT_MS,
+          attemptTimeoutMs,
           `Voice note analyze (${model})`
         );
 
