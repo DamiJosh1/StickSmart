@@ -3,18 +3,35 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <title>Sticksmartix, Inventory, Sales &amp; Daily Business Records</title>
+    <title>Sticksmartix | Sales, Stock &amp; Profit Tracker for Shops</title>
     <meta
       name="description"
-      content="Sticksmartix merchant platform for inventory tracking, counter sales, purchases, and daily business records."
+      content="Track daily sales, stock, expenses, and real profit with voice notes in English, Pidgin, or Yoruba. Start your free 7-day trial with Sticksmartix today."
     />
-    <meta property="og:title" content="Sticksmartix, Inventory, Sales &amp; Daily Business Records" />
+    <meta
+      name="keywords"
+      content="Sticksmartix, inventory management app Nigeria, shop sales tracker, daily profit calculator, bookkeeping app for small business, voice note sales recorder, stock control app Lagos, provision store app, POS expense tracker, Pidgin Yoruba business app"
+    />
+    <meta name="robots" content="index, follow" />
+    <meta name="author" content="Sticksmartix" />
+    <meta name="theme-color" content="#147D73" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Sticksmartix" />
+    <meta property="og:locale" content="en_NG" />
+    <meta property="og:title" content="Sticksmartix | Sales, Stock &amp; Profit Tracker for Shops" />
     <meta
       property="og:description"
-      content="Sticksmartix merchant platform for inventory tracking, counter sales, purchases, and daily business records."
+      content="Track daily sales, stock, expenses, and real profit with voice notes in English, Pidgin, or Yoruba. Start your free 7-day trial with Sticksmartix today."
     />
-    <meta property="og:type" content="website" />
+    <meta property="og:image" content="/brand/sticksmartix-og-share.jpg" />
+    <meta property="og:image:alt" content="Sticksmartix: Track sales, know your real profit." />
     <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Sticksmartix | Sales, Stock &amp; Profit Tracker for Shops" />
+    <meta
+      name="twitter:description"
+      content="Track daily sales, stock, expenses, and real profit with voice notes in English, Pidgin, or Yoruba. Start your free 7-day trial with Sticksmartix today."
+    />
+    <meta name="twitter:image" content="/brand/sticksmartix-og-share.jpg" />
     <link rel="icon" type="image/svg+xml" href="/brand/favicon.svg" />
     <link rel="icon" type="image/png" sizes="32x32" href="/brand/favicon-32x32.png" />
     <link rel="icon" type="image/png" sizes="16x16" href="/brand/favicon-16x16.png" />
@@ -26,6 +43,76 @@
       href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Outfit:wght@500;600&display=swap"
       rel="stylesheet"
     />
+    <script>
+      (function () {
+        var canonicalUrl = window.location.origin + window.location.pathname;
+        var link = document.createElement('link');
+        link.rel = 'canonical';
+        link.href = canonicalUrl;
+        document.head.appendChild(link);
+        var ogUrl = document.createElement('meta');
+        ogUrl.setAttribute('property', 'og:url');
+        ogUrl.content = canonicalUrl;
+        document.head.appendChild(ogUrl);
+        var ogImg = document.querySelector('meta[property="og:image"]');
+        if (ogImg && ogImg.content && ogImg.content.charAt(0) === '/') {
+          ogImg.content = window.location.origin + ogImg.content;
+        }
+        var twImg = document.querySelector('meta[name="twitter:image"]');
+        if (twImg && twImg.content && twImg.content.charAt(0) === '/') {
+          twImg.content = window.location.origin + twImg.content;
+        }
+      })();
+    </script>
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "WebApplication",
+        "name": "Sticksmartix",
+        "applicationCategory": "BusinessApplication",
+        "operatingSystem": "All",
+        "inLanguage": ["en", "yo", "pcm"],
+        "description": "Track daily sales, stock, expenses, credit, and real profit with voice notes in English, Nigerian Pidgin, or Yoruba.",
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "NGN",
+          "description": "7-day free trial with no card required"
+        }
+      }
+    </script>
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "FAQPage",
+        "mainEntity": [
+          {
+            "@type": "Question",
+            "name": "What languages do Sticksmartix voice notes understand?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "You can speak or type your daily shop sales, expenses, and damaged goods in English, Nigerian Pidgin, or Yoruba, and Sticksmartix sorts them into clean records for you to confirm."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "How does Sticksmartix calculate real profit?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Sticksmartix subtracts product cost, operating expenses like fuel and transport, and stock losses from your confirmed sales so you always know what is truly left."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Can I try Sticksmartix for free?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Yes. Every new shop starts with a clean 7-day free trial with no card required."
+            }
+          }
+        ]
+      }
+    </script>
   </head>
   <body>
     <div id="root"></div>

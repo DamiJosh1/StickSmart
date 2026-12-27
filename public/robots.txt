@@ -1,0 +1,12 @@
+User-agent: *
+Allow: /
+Allow: /home
+Allow: /terms
+Allow: /privacy
+Disallow: /dashboard
+Disallow: /onboarding
+Disallow: /admin
+Disallow: /settings
+Disallow: /billing
+Disallow: /team
+Disallow: /api/

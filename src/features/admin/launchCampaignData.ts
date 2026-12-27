@@ -3,6 +3,86 @@ import igRocketArt from '../../assets/images/poster_ig_rocket_laptop_17981109234
 import xBillboardPhoto from '../../assets/images/poster_x_highway_billboard_1798110924924.jpg';
 import tiktokRocketArt from '../../assets/images/poster_tiktok_3d_rocket_1798110925465.jpg';
 import ytOwnerPortrait from '../../assets/images/poster_yt_owner_cutout_1798110926905.jpg';
+import launchTodayEditorial from '../../assets/images/launch_today_editorial_1798329330417.jpg';
+import launchTodayEmerald from '../../assets/images/launch_today_emerald_1798329330861.jpg';
+import launchTodayStory from '../../assets/images/launch_today_story_v2_1798329346275.jpg';
+import countdown24hrs from '../../assets/images/countdown_24hrs_1798329475838.jpg';
+import countdown6hrs from '../../assets/images/countdown_6hrs_1798329476510.jpg';
+import countdown1hr from '../../assets/images/countdown_1hr_1798329476909.jpg';
+
+export interface ReadyLaunchFlyer {
+  id: string;
+  group: 'countdown' | 'launch_day';
+  title: string;
+  format: string;
+  filename: string;
+  imageSrc: string;
+  aspectClass: string;
+  recommendedFor: string;
+}
+
+export const READY_LAUNCH_FLYERS: ReadyLaunchFlyer[] = [
+  {
+    id: 'cd-24h',
+    group: 'countdown',
+    title: '24 Hours To Go',
+    format: '1:1 Square',
+    filename: 'sticksmartix-countdown-24hrs.jpg',
+    imageSrc: countdown24hrs,
+    aspectClass: 'aspect-square',
+    recommendedFor: 'Instagram feed, WhatsApp groups, X',
+  },
+  {
+    id: 'cd-6h',
+    group: 'countdown',
+    title: '06 Hours To Go',
+    format: '3:4 Portrait',
+    filename: 'sticksmartix-countdown-6hrs.jpg',
+    imageSrc: countdown6hrs,
+    aspectClass: 'aspect-[3/4]',
+    recommendedFor: 'Instagram, Facebook, WhatsApp broadcast',
+  },
+  {
+    id: 'cd-1h',
+    group: 'countdown',
+    title: '1 Hour To Go',
+    format: '9:16 Vertical',
+    filename: 'sticksmartix-countdown-1hr.jpg',
+    imageSrc: countdown1hr,
+    aspectClass: 'aspect-[9/16]',
+    recommendedFor: 'WhatsApp Status, IG Stories, TikTok',
+  },
+  {
+    id: 'ld-editorial',
+    group: 'launch_day',
+    title: 'Launch Day Editorial (12:30 PM)',
+    format: '3:4 Portrait',
+    filename: 'sticksmartix-launch-1230pm-editorial.jpg',
+    imageSrc: launchTodayEditorial,
+    aspectClass: 'aspect-[3/4]',
+    recommendedFor: 'Instagram, Facebook, WhatsApp broadcast',
+  },
+  {
+    id: 'ld-emerald',
+    group: 'launch_day',
+    title: 'Launch Day Countdown (12:30 PM)',
+    format: '1:1 Square',
+    filename: 'sticksmartix-launch-1230pm-square.jpg',
+    imageSrc: launchTodayEmerald,
+    aspectClass: 'aspect-square',
+    recommendedFor: 'WhatsApp groups, X, Instagram feed',
+  },
+  {
+    id: 'ld-story',
+    group: 'launch_day',
+    title: 'Launch Day Story (12:30 PM)',
+    format: '9:16 Vertical',
+    filename: 'sticksmartix-launch-1230pm-story.jpg',
+    imageSrc: launchTodayStory,
+    aspectClass: 'aspect-[9/16]',
+    recommendedFor: 'WhatsApp Status, IG Stories, TikTok',
+  },
+];
 
 export type SocialPlatformId = 'tiktok' | 'instagram' | 'twitter' | 'facebook' | 'youtube';
 

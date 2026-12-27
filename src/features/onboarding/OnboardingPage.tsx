@@ -205,6 +205,88 @@ export function OnboardingPage() {
   const stepLabels = ['Business details', 'Primary store', 'Operating mode', 'Review & launch'];
   const effectiveStoreName = primaryStoreName.trim() || `${businessName.trim() || 'Business'} (Main Store)`;
   const emailVerified = Boolean(user?.emailVerified) || isDemoMode;
+  const autoLaunchingRef = useRef(false);
+
+  // Immediately send already-verified users who have a workspace straight to dashboard.
+  useEffect(() => {
+    if (!authReady || !user || !hasWorkspace || !emailVerified) return;
+    navigate(ROUTES.DASHBOARD, { replace: true });
+  }, [authReady, user, hasWorkspace, emailVerified, navigate]);
+
+  // As soon as a new user confirms their email, launch their clean workspace and open the dashboard immediately.
+  useEffect(() => {
+    if (
+      !authReady ||
+      !user ||
+      isPlatformAdmin ||
+      hasWorkspace ||
+      !emailVerified ||
+      isDemoMode ||
+      autoLaunchingRef.current
+    ) {
+      return;
+    }
+    autoLaunchingRef.current = true;
+    setSubmitting(true);
+    setStepError('');
+
+    const fallbackBusiness =
+      businessName.trim() ||
+      userProfile?.onboarding?.draft?.businessName?.trim() ||
+      (user.name?.trim() ? `${user.name.trim()}'s Shop` : 'My Shop');
+    const resolvedStore =
+      primaryStoreName.trim() ||
+      userProfile?.onboarding?.draft?.primaryStoreName?.trim() ||
+      `${fallbackBusiness} (Main Store)`;
+    const resolvedAddress =
+      primaryStoreAddress.trim() ||
+      userProfile?.onboarding?.draft?.primaryStoreAddress?.trim() ||
+      undefined;
+
+    void authService
+      .completeOnboarding({
+        clientRequestId: clientRequestIdRef.current,
+        businessName: fallbackBusiness,
+        businessType,
+        country: country.trim() || 'Nigeria',
+        currency: currency.trim() || 'NGN',
+        timezone: timezone.trim() || 'Africa/Lagos',
+        operatingMode,
+        primaryStoreName: resolvedStore,
+        primaryStoreAddress: resolvedAddress,
+      })
+      .then(() => {
+        showToast({
+          variant: 'success',
+          title: 'Email verified',
+          description: `${fallbackBusiness} is ready. Welcome to your dashboard.`,
+        });
+        navigate(ROUTES.DASHBOARD, { replace: true });
+      })
+      .catch((err) => {
+        autoLaunchingRef.current = false;
+        setSubmitting(false);
+        setStepError(err instanceof Error ? err.message : 'Unable to launch your dashboard.');
+      });
+  }, [
+    authReady,
+    user,
+    userProfile,
+    isPlatformAdmin,
+    hasWorkspace,
+    emailVerified,
+    isDemoMode,
+    businessName,
+    businessType,
+    country,
+    currency,
+    timezone,
+    operatingMode,
+    primaryStoreName,
+    primaryStoreAddress,
+    navigate,
+    showToast,
+  ]);
 
   useEffect(() => {
     if (emailVerified || isDemoMode) return;
@@ -215,11 +297,35 @@ export function OnboardingPage() {
     };
     window.addEventListener('focus', onFocusOrVisible);
     document.addEventListener('visibilitychange', onFocusOrVisible);
+    const pollId = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void authService.refreshEmailVerification().catch(() => {});
+      }
+    }, 4000);
     return () => {
       window.removeEventListener('focus', onFocusOrVisible);
       document.removeEventListener('visibilitychange', onFocusOrVisible);
+      window.clearInterval(pollId);
     };
   }, [emailVerified, isDemoMode]);
+
+  if (emailVerified && !isDemoMode && !hasWorkspace && submitting && !stepError) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[var(--app-bg)] px-4">
+        <Card className="w-full max-w-md text-center">
+          <div className="mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-full bg-[var(--accent-pale)] text-[var(--accent)]">
+            <MailCheck className="h-5 w-5" aria-hidden="true" />
+          </div>
+          <h1 className="text-[18px] font-semibold text-[var(--text-primary)]">
+            Email confirmed
+          </h1>
+          <p className="mt-1 text-[13px] text-[var(--text-secondary)]">
+            Opening your dashboard now...
+          </p>
+        </Card>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-[var(--app-bg)] px-4 py-8 md:px-6">

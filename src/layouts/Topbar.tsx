@@ -839,17 +839,6 @@ export function Topbar({ onOpenDrawer }: TopbarProps) {
                   <span>{t(language, 'topbar.businessSettings')}</span>
                 </button>
               )}
-              <button
-                type="button"
-                onClick={() => {
-                  setAccountOpen(false);
-                  navigate(ROUTES.HOME_PAGE);
-                }}
-                className="flex min-h-[38px] w-full items-center gap-2.5 px-4 py-2 text-[13px] text-[var(--text-primary)] hover:bg-[var(--surface-muted)] cursor-pointer"
-              >
-                <Globe className="h-4 w-4 text-[var(--text-secondary)]" aria-hidden="true" />
-                <span>View Home Page</span>
-              </button>
               {isPlatformAdmin && (
                 <button
                   type="button"

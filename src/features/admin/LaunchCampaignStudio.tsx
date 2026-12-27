@@ -13,9 +13,12 @@ import { Button } from '../../components/Button';
 import { Card } from '../../components/Card';
 import {
   LAUNCH_CAMPAIGN_SPECS,
+  READY_LAUNCH_FLYERS,
   type PlatformCampaignSpec,
+  type ReadyLaunchFlyer,
   type SocialPlatformId,
 } from './launchCampaignData';
+import { buildZipBlob, triggerBlobDownload } from '../../utils/downloadAsset';
 
 const LOGO_URL = '/brand/sticksmartix-symbol-dark.png';
 
@@ -1311,13 +1314,73 @@ export function LaunchCampaignStudio() {
     `TAGS: ${spec.postTags.join(' ')}`,
   ].join('\n');
 
+  const [downloadingFlyerId, setDownloadingFlyerId] = useState<string | null>(null);
+  const [downloadingZip, setDownloadingZip] = useState(false);
+
+  const handleDownloadReadyFlyer = async (flyer: ReadyLaunchFlyer) => {
+    setDownloadingFlyerId(flyer.id);
+    try {
+      const res = await fetch(flyer.imageSrc);
+      if (!res.ok) throw new Error('Could not fetch flyer image.');
+      const blob = await res.blob();
+      triggerBlobDownload(blob, flyer.filename);
+      showToast({
+        variant: 'success',
+        title: `Downloaded ${flyer.title}`,
+        description: flyer.filename,
+      });
+    } catch {
+      showToast({
+        variant: 'error',
+        title: 'Download failed',
+        description: 'Please try again in a moment.',
+      });
+    } finally {
+      setDownloadingFlyerId(null);
+    }
+  };
+
+  const handleDownloadAllReadyFlyers = async () => {
+    setDownloadingZip(true);
+    try {
+      const entries = await Promise.all(
+        READY_LAUNCH_FLYERS.map(async (flyer) => {
+          const res = await fetch(flyer.imageSrc);
+          if (!res.ok) throw new Error(`Could not fetch ${flyer.title}`);
+          return {
+            name: flyer.filename,
+            data: new Uint8Array(await res.arrayBuffer()),
+          };
+        })
+      );
+      const zipBlob = buildZipBlob(entries);
+      triggerBlobDownload(zipBlob, 'sticksmartix-launch-flyers.zip');
+      showToast({
+        variant: 'success',
+        title: 'All 6 flyers downloaded',
+        description: 'Saved as sticksmartix-launch-flyers.zip',
+      });
+    } catch {
+      showToast({
+        variant: 'error',
+        title: 'ZIP export failed',
+        description: 'Try downloading the flyers individually.',
+      });
+    } finally {
+      setDownloadingZip(false);
+    }
+  };
+
+  const countdownFlyers = READY_LAUNCH_FLYERS.filter((f) => f.group === 'countdown');
+  const launchDayFlyers = READY_LAUNCH_FLYERS.filter((f) => f.group === 'launch_day');
+
   return (
     <div className="space-y-6">
       {/* Studio Header */}
       <div className="flex flex-col gap-4 border-b border-[var(--border)] pb-5 lg:flex-row lg:items-end lg:justify-between">
         <div>
           <p className="text-[12px] font-semibold text-[var(--accent)]">
-            Admin only · 5 bespoke agency launch designs
+            Admin only · Launch day pack
           </p>
           <h1
             style={{ fontFamily: "'Outfit', 'Inter', sans-serif" }}
@@ -1326,9 +1389,119 @@ export function LaunchCampaignStudio() {
             Sticksmartix Launch Studio
           </h1>
           <p className="mt-1 max-w-2xl text-[13px] leading-[19px] text-[var(--text-secondary)]">
-            Redesigned to match your exact poster, 3D rocket launch, highway billboard, and layered story card references. Each platform carries its own custom artwork, Sticksmartix logo sticker, motion clip export, PNG download, and ready-to-post copy pack.
+            Download your 6 new launch day and hour-countdown flyers below, or customize the older campaign posters underneath.
           </p>
         </div>
+
+        <Button
+          variant="primary"
+          loading={downloadingZip}
+          leftIcon={<Download className="h-4 w-4" />}
+          onClick={() => void handleDownloadAllReadyFlyers()}
+        >
+          Download all 6 flyers (.zip)
+        </Button>
+      </div>
+
+      {/* Ready-to-Post Countdown & Launch Day Flyers */}
+      <section className="space-y-6 rounded-[14px] border border-[var(--border)] bg-[var(--surface)] p-5 sm:p-6">
+        <div className="space-y-3">
+          <div>
+            <h2 className="text-[16px] font-semibold text-[var(--text-primary)]">
+              Hour-countdown flyers (no clock time)
+            </h2>
+            <p className="text-[12px] text-[var(--text-secondary)]">
+              Post in order leading up to launch: 24 hours, 06 hours, and 1 hour left.
+            </p>
+          </div>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+            {countdownFlyers.map((flyer) => (
+              <div
+                key={flyer.id}
+                className="flex flex-col overflow-hidden rounded-[12px] border border-[var(--border)] bg-[var(--app-bg)]"
+              >
+                <div className="flex h-64 items-center justify-center bg-[var(--surface-muted)] p-3">
+                  <img
+                    src={flyer.imageSrc}
+                    alt={flyer.title}
+                    className="max-h-full w-auto rounded-[6px] object-contain shadow-sm"
+                  />
+                </div>
+                <div className="flex flex-1 flex-col justify-between gap-3 p-3.5">
+                  <div>
+                    <p className="text-[14px] font-semibold text-[var(--text-primary)]">
+                      {flyer.title}
+                    </p>
+                    <p className="text-[12px] text-[var(--text-secondary)]">
+                      {flyer.format} · {flyer.recommendedFor}
+                    </p>
+                  </div>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    loading={downloadingFlyerId === flyer.id}
+                    leftIcon={<Download className="h-3.5 w-3.5" />}
+                    onClick={() => void handleDownloadReadyFlyer(flyer)}
+                  >
+                    Download flyer
+                  </Button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        <div className="space-y-3 border-t border-[var(--border)] pt-5">
+          <div>
+            <h2 className="text-[16px] font-semibold text-[var(--text-primary)]">
+              Launch day flyers (12:30 PM)
+            </h2>
+            <p className="text-[12px] text-[var(--text-secondary)]">
+              High-resolution posters ready for Instagram, Facebook, X, TikTok, and WhatsApp.
+            </p>
+          </div>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+            {launchDayFlyers.map((flyer) => (
+              <div
+                key={flyer.id}
+                className="flex flex-col overflow-hidden rounded-[12px] border border-[var(--border)] bg-[var(--app-bg)]"
+              >
+                <div className="flex h-64 items-center justify-center bg-[var(--surface-muted)] p-3">
+                  <img
+                    src={flyer.imageSrc}
+                    alt={flyer.title}
+                    className="max-h-full w-auto rounded-[6px] object-contain shadow-sm"
+                  />
+                </div>
+                <div className="flex flex-1 flex-col justify-between gap-3 p-3.5">
+                  <div>
+                    <p className="text-[14px] font-semibold text-[var(--text-primary)]">
+                      {flyer.title}
+                    </p>
+                    <p className="text-[12px] text-[var(--text-secondary)]">
+                      {flyer.format} · {flyer.recommendedFor}
+                    </p>
+                  </div>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    loading={downloadingFlyerId === flyer.id}
+                    leftIcon={<Download className="h-3.5 w-3.5" />}
+                    onClick={() => void handleDownloadReadyFlyer(flyer)}
+                  >
+                    Download flyer
+                  </Button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border)] pt-5">
+        <p className="text-[13px] font-semibold text-[var(--text-primary)]">
+          Customizable poster studio (earlier designs)
+        </p>
 
         <div className="flex flex-wrap items-center gap-2.5">
           <label className="flex items-center gap-2 text-[12px] text-[var(--text-secondary)]">

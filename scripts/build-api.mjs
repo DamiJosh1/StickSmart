@@ -10,16 +10,26 @@ const apiDir = path.join(rootDir, 'api');
 
 fs.mkdirSync(apiDir, { recursive: true });
 
+// Remove previous generated helper chunks while keeping api/index.mjs intact
+for (const entry of fs.readdirSync(apiDir)) {
+  if (entry.startsWith('_') && entry.endsWith('.mjs')) {
+    fs.rmSync(path.join(apiDir, entry), { force: true });
+  }
+}
+
 await build({
-  entryPoints: [path.join(rootDir, 'backend', 'vercelHandler.ts')],
+  entryPoints: { _app: path.join(rootDir, 'server.ts') },
   bundle: true,
+  splitting: true,
   platform: 'node',
   format: 'esm',
-  target: 'node20',
+  target: 'node22',
   packages: 'external',
-  outfile: path.join(apiDir, 'index.mjs'),
+  outdir: apiDir,
+  outExtension: { '.js': '.mjs' },
+  chunkNames: '_chunk-[hash]',
   logLevel: 'info',
   sourcemap: false,
 });
 
-console.log('Built Vercel serverless function: api/index.mjs');
+console.log('Built Vercel serverless app bundle: api/_app.mjs');

@@ -1,4 +1,3 @@
-import 'dotenv/config';
 import express from 'express';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -24,8 +23,6 @@ import {
   defaultPaystackBillingService,
   type PaystackBillingService,
 } from './backend/services/paystackBillingService';
-import { createFirestoreAdminOperationsRepository } from './backend/firestoreAdminOperationsRepository';
-import { StickSmartOperationsService } from './backend/services/batch2Service';
 import { defaultSticksmartixAssistantService } from './backend/services/sticksmartixAssistantService';
 import { defaultVoiceNoteService } from './backend/services/voiceNoteService';
 import { executeDemoCleanupPlan, runDemoCleanupDryRun, type CleanupCandidateRecord } from './backend/domain/cleanup';
@@ -69,18 +66,32 @@ export function createApp(billingService: PaystackBillingService = defaultPaysta
 
   const requireAdmin = createPlatformAdminMiddleware(billingService);
 
-  const operationsService = new StickSmartOperationsService(
-    createFirestoreAdminOperationsRepository()
-  );
+  let operationsServicePromise: Promise<
+    InstanceType<(typeof import('./backend/services/batch2Service'))['StickSmartOperationsService']>
+  > | null = null;
+  const getOperationsService = () => {
+    if (!operationsServicePromise) {
+      operationsServicePromise = Promise.all([
+        import('./backend/firestoreAdminOperationsRepository'),
+        import('./backend/services/batch2Service'),
+      ]).then(
+        ([{ createFirestoreAdminOperationsRepository }, { StickSmartOperationsService }]) =>
+          new StickSmartOperationsService(createFirestoreAdminOperationsRepository())
+      );
+    }
+    return operationsServicePromise;
+  };
 
   // Public health check (never exposes secrets or keys)
   app.get('/api/v1/health', (_req, res) => {
+    const geminiKey = (process.env.GEMINI_API_KEY ?? '').trim();
     res.json(
       okResponse({
         service: 'StickSmart Backend Operations',
         batch: 2,
         projectId: firebaseConfig.projectId,
         databaseConfigured: Boolean(firebaseConfig.firestoreDatabaseId),
+        geminiConfigured: Boolean(geminiKey && geminiKey !== 'MY_GEMINI_API_KEY'),
         paystackConfigured: billingService.getPaystackStatus().configured,
         timestamp: new Date().toISOString(),
       })
@@ -379,6 +390,7 @@ export function createApp(billingService: PaystackBillingService = defaultPaysta
             );
           }
         }
+        const operationsService = await getOperationsService();
         const result = await operationsService.parseSaleText(
           {
             uid: req.authUser!.uid,
@@ -524,6 +536,7 @@ export function createApp(billingService: PaystackBillingService = defaultPaysta
             );
           }
         }
+        const operationsService = await getOperationsService();
         const result = await operationsService.executeOperation(
           opName,
           {
@@ -651,6 +664,9 @@ export function createApp(billingService: PaystackBillingService = defaultPaysta
 }
 
 async function startServer() {
+  if (!process.env.VERCEL) {
+    await import('dotenv/config');
+  }
   const app = createApp();
   const isProd = process.env.NODE_ENV === 'production';
 

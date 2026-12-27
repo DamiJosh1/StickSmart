@@ -74,6 +74,16 @@ export function LoginPage() {
   }, [authError]);
 
   useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    if (params.get('verified') !== '1') return;
+    if (user) {
+      void authService.refreshEmailVerification().catch(() => {});
+    } else {
+      setInfoMsg('Your email is confirmed. Sign in below to go straight to your dashboard.');
+    }
+  }, [location.search, user]);
+
+  useEffect(() => {
     if (!authReady || !user) return;
     if (isPlatformAdmin) {
       if (user.emailVerified) {
