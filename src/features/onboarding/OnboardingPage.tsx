@@ -167,7 +167,7 @@ export function OnboardingPage() {
       if (/already requested|too many|rate-limited|wait/i.test(msg)) {
         setResendCooldown(20);
       }
-      setStepError(msg);
+      // Shown in the verification banner via store verificationEmailError
     } finally {
       setResendingVerify(false);
     }
