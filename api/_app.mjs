@@ -30,8 +30,11 @@ import {
 import express from "express";
 import fs2 from "node:fs";
 import path2 from "node:path";
-import crypto3 from "node:crypto";
+import crypto4 from "node:crypto";
 import { fileURLToPath } from "node:url";
+
+// backend/middleware.ts
+import crypto2 from "node:crypto";
 
 // backend/services/paystackBillingService.ts
 import crypto from "node:crypto";
@@ -1064,15 +1067,115 @@ var PaystackBillingService = class {
 var defaultPaystackBillingService = new PaystackBillingService();
 
 // backend/middleware.ts
-import { getApp, getApps, initializeApp } from "firebase-admin/app";
-import { getAuth } from "firebase-admin/auth";
-function getAdminAuth() {
+var GOOGLE_SECURETOKEN_CERTS_URL = "https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com";
+var certCache = null;
+function decodeBase64UrlJson(segment) {
+  const padded = segment.replace(/-/g, "+").replace(/_/g, "/");
+  const mod = padded.length % 4;
+  const b64 = mod === 0 ? padded : padded + "=".repeat(4 - mod);
+  const parsed = JSON.parse(Buffer.from(b64, "base64").toString("utf8"));
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new Error("JWT segment is not a JSON object.");
+  }
+  return parsed;
+}
+function decodeBase64UrlBuffer(segment) {
+  const padded = segment.replace(/-/g, "+").replace(/_/g, "/");
+  const mod = padded.length % 4;
+  const b64 = mod === 0 ? padded : padded + "=".repeat(4 - mod);
+  return Buffer.from(b64, "base64");
+}
+function parseMaxAgeSeconds(cacheControl) {
+  if (!cacheControl) return 3600;
+  const match = /max-age=(\d+)/i.exec(cacheControl);
+  if (!match) return 3600;
+  const seconds = Number(match[1]);
+  return Number.isFinite(seconds) && seconds > 60 ? seconds : 3600;
+}
+async function getGoogleCerts(forceRefresh = false) {
+  const nowMs = Date.now();
+  if (!forceRefresh && certCache && certCache.expiresAtMs > nowMs) {
+    return certCache.certs;
+  }
+  if (forceRefresh && certCache && nowMs - certCache.fetchedAtMs < 6e4) {
+    return certCache.certs;
+  }
+  const res = await fetch(GOOGLE_SECURETOKEN_CERTS_URL);
+  if (!res.ok) {
+    throw new Error(`Unable to fetch Firebase public keys (HTTP ${res.status}).`);
+  }
+  const certs = await res.json();
+  const maxAgeSec = parseMaxAgeSeconds(res.headers.get("cache-control"));
+  certCache = {
+    certs,
+    fetchedAtMs: nowMs,
+    expiresAtMs: nowMs + maxAgeSec * 1e3
+  };
+  return certs;
+}
+async function verifyFirebaseIdToken(idToken) {
   const projectId = firebase_applet_config_default.projectId;
   if (!projectId || projectId.includes("remixed-project-id")) {
     throw new AppDomainError("INTERNAL_ERROR", "Firebase project configuration is missing.");
   }
-  const app = getApps().length > 0 ? getApp() : initializeApp({ projectId });
-  return getAuth(app);
+  const parts = idToken.split(".");
+  if (parts.length !== 3 || !parts[0] || !parts[1] || !parts[2]) {
+    throw new Error("Malformed JWT structure.");
+  }
+  const [headerB64, payloadB64, sigB64] = parts;
+  const header = decodeBase64UrlJson(headerB64);
+  if (header.alg !== "RS256") {
+    throw new Error("Unexpected JWT signing algorithm.");
+  }
+  const kid = typeof header.kid === "string" ? header.kid.trim() : "";
+  if (!kid) {
+    throw new Error("JWT missing key ID.");
+  }
+  let certs = await getGoogleCerts(false);
+  let certPem = certs[kid];
+  if (!certPem) {
+    certs = await getGoogleCerts(true);
+    certPem = certs[kid];
+  }
+  if (!certPem) {
+    throw new Error("Unknown Firebase signing key.");
+  }
+  const verifier = crypto2.createVerify("RSA-SHA256");
+  verifier.update(`${headerB64}.${payloadB64}`);
+  verifier.end();
+  const signatureValid = verifier.verify(certPem, decodeBase64UrlBuffer(sigB64));
+  if (!signatureValid) {
+    throw new Error("Invalid JWT signature.");
+  }
+  const payload = decodeBase64UrlJson(payloadB64);
+  const nowSec = Math.floor(Date.now() / 1e3);
+  const expectedIss = `https://securetoken.google.com/${projectId}`;
+  if (payload.aud !== projectId) {
+    throw new Error("Invalid token audience.");
+  }
+  if (payload.iss !== expectedIss) {
+    throw new Error("Invalid token issuer.");
+  }
+  if (typeof payload.exp !== "number" || payload.exp <= nowSec) {
+    throw new Error("Token expired.");
+  }
+  if (typeof payload.iat !== "number" || payload.iat > nowSec + 300) {
+    throw new Error("Token issued-at time is invalid.");
+  }
+  if (typeof payload.auth_time !== "number" || payload.auth_time > nowSec + 300) {
+    throw new Error("Token auth_time is invalid.");
+  }
+  const uid = typeof payload.sub === "string" ? payload.sub.trim() : "";
+  if (!uid || uid.length > 128) {
+    throw new Error("Token subject is invalid.");
+  }
+  return {
+    uid,
+    email: typeof payload.email === "string" ? payload.email.toLowerCase() : "",
+    emailVerified: Boolean(payload.email_verified),
+    displayName: typeof payload.name === "string" ? payload.name : void 0,
+    recentAuthTimestampMs: payload.auth_time * 1e3
+  };
 }
 function attachReferenceId(req, res, next) {
   const refId = createReferenceId("req");
@@ -1093,14 +1196,7 @@ async function requireFirebaseAuthMiddleware(req, res, next) {
     return;
   }
   try {
-    const decoded = await getAdminAuth().verifyIdToken(idToken);
-    req.authUser = {
-      uid: decoded.uid,
-      email: (decoded.email ?? "").toLowerCase(),
-      emailVerified: Boolean(decoded.email_verified),
-      displayName: typeof decoded.name === "string" ? decoded.name : void 0,
-      recentAuthTimestampMs: typeof decoded.auth_time === "number" ? decoded.auth_time * 1e3 : void 0
-    };
+    req.authUser = await verifyFirebaseIdToken(idToken);
     next();
   } catch {
     res.status(401).json(
@@ -1163,13 +1259,13 @@ function sendApiError(err, req, res) {
 }
 
 // backend/services/foundationHandlers.ts
-import crypto2 from "node:crypto";
+import crypto3 from "node:crypto";
 var RECENT_AUTH_WINDOW_MS = 5 * 60 * 1e3;
 function hashInvitationToken(rawToken) {
-  return crypto2.createHash("sha256").update(rawToken, "utf8").digest("hex");
+  return crypto3.createHash("sha256").update(rawToken, "utf8").digest("hex");
 }
 function generateSecureInvitationToken() {
-  const rawToken = crypto2.randomBytes(32).toString("base64url");
+  const rawToken = crypto3.randomBytes(32).toString("base64url");
   return {
     rawToken,
     tokenHash: hashInvitationToken(rawToken)
@@ -2350,7 +2446,7 @@ function createApp(billingService = defaultPaystackBillingService) {
           throw new AppDomainError("INVALID_TOKEN", "Invitation verification hash is invalid.");
         }
         const presentedHash = hashInvitationToken(parsed.token);
-        const match = crypto3.timingSafeEqual(
+        const match = crypto4.timingSafeEqual(
           Buffer.from(presentedHash, "hex"),
           Buffer.from(expectedHash, "hex")
         );
