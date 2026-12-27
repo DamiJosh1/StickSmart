@@ -9,10 +9,13 @@ import launchTodayStory from '../../assets/images/launch_today_story_v2_17983293
 import countdown24hrs from '../../assets/images/countdown_24hrs_1798329475838.jpg';
 import countdown6hrs from '../../assets/images/countdown_6hrs_1798329476510.jpg';
 import countdown1hr from '../../assets/images/countdown_1hr_1798329476909.jpg';
+import nowLiveFlagshipPoster from '../../assets/images/now_live_flagship_poster_1798375813485.jpg';
+import nowLiveSquarePoster from '../../assets/images/now_live_square_fullbleed_1798375863243.jpg';
+import nowLiveStoryPoster from '../../assets/images/now_live_story_clean_1798375848498.jpg';
 
 export interface ReadyLaunchFlyer {
   id: string;
-  group: 'countdown' | 'launch_day';
+  group: 'now_live' | 'countdown' | 'launch_day';
   title: string;
   format: string;
   filename: string;
@@ -22,6 +25,36 @@ export interface ReadyLaunchFlyer {
 }
 
 export const READY_LAUNCH_FLYERS: ReadyLaunchFlyer[] = [
+  {
+    id: 'nl-flagship',
+    group: 'now_live',
+    title: 'We Are Live: Here To Stay (Portrait)',
+    format: '3:4 Portrait',
+    filename: 'sticksmartix-we-are-live-portrait.jpg',
+    imageSrc: nowLiveFlagshipPoster,
+    aspectClass: 'aspect-[3/4]',
+    recommendedFor: 'Instagram, Facebook, LinkedIn, WhatsApp broadcast',
+  },
+  {
+    id: 'nl-square',
+    group: 'now_live',
+    title: 'Now Live: Here To Stay (Square)',
+    format: '1:1 Square',
+    filename: 'sticksmartix-now-live-square.jpg',
+    imageSrc: nowLiveSquarePoster,
+    aspectClass: 'aspect-square',
+    recommendedFor: 'Instagram feed, WhatsApp groups, X',
+  },
+  {
+    id: 'nl-story',
+    group: 'now_live',
+    title: 'Officially Live: Built To Grow (Story)',
+    format: '9:16 Vertical',
+    filename: 'sticksmartix-officially-live-story.jpg',
+    imageSrc: nowLiveStoryPoster,
+    aspectClass: 'aspect-[9/16]',
+    recommendedFor: 'WhatsApp Status, IG Stories, TikTok',
+  },
   {
     id: 'cd-24h',
     group: 'countdown',

@@ -8,6 +8,10 @@ import { IconButton } from '../../components/IconButton';
 import { UserAvatar } from '../../components/UserAvatar';
 import { useAppStore } from '../../hooks/useAppStore';
 import { authService } from '../../services/authService';
+import {
+  GOOGLE_AUTH_LOCKED_SIGN_UP_MESSAGE,
+  GOOGLE_AUTH_TEMP_LOCKED,
+} from './authFlags';
 import { getStoreState } from '../../services/dataStore';
 import { compressAvatarFile } from '../../utils/avatarImage';
 import { ROUTES } from '../../routes/routes';
@@ -144,8 +148,15 @@ export function RegisterPage() {
     }
   };
 
+  const [googleNotice, setGoogleNotice] = useState('');
+
   const handleGoogleSignUp = async () => {
     setFormError('');
+    setGoogleNotice('');
+    if (GOOGLE_AUTH_TEMP_LOCKED) {
+      setGoogleNotice(GOOGLE_AUTH_LOCKED_SIGN_UP_MESSAGE);
+      return;
+    }
     setGoogleLoading(true);
     try {
       await authService.loginWithGoogle(true);
@@ -350,12 +361,20 @@ export function RegisterPage() {
           type="button"
           variant="secondary"
           loading={googleLoading}
+          aria-disabled={GOOGLE_AUTH_TEMP_LOCKED || undefined}
           leftIcon={<GoogleLogoSvg />}
           onClick={handleGoogleSignUp}
-          className="min-h-[44px] w-full rounded-[10px]"
+          className={`min-h-[44px] w-full rounded-[10px] ${
+            GOOGLE_AUTH_TEMP_LOCKED ? 'opacity-50' : ''
+          }`}
         >
-          Google
+          {GOOGLE_AUTH_TEMP_LOCKED ? 'Google (Not available yet)' : 'Google'}
         </Button>
+        {GOOGLE_AUTH_TEMP_LOCKED && (
+          <p className="text-center text-[11px] text-[var(--text-secondary)]">
+            {googleNotice || 'Please register manually with your email and password above.'}
+          </p>
+        )}
 
         <p className="text-center text-[12px] text-[var(--text-secondary)]">
           Already have an account?{' '}

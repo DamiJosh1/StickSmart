@@ -7,6 +7,10 @@ import { Button } from '../../components/Button';
 import { IconButton } from '../../components/IconButton';
 import { useAppStore } from '../../hooks/useAppStore';
 import { authService } from '../../services/authService';
+import {
+  GOOGLE_AUTH_LOCKED_SIGN_IN_MESSAGE,
+  GOOGLE_AUTH_TEMP_LOCKED,
+} from './authFlags';
 import { getStoreState } from '../../services/dataStore';
 import { ROUTES } from '../../routes/routes';
 
@@ -154,6 +158,10 @@ export function LoginPage() {
   const handleGoogleSignIn = async () => {
     setFormError('');
     setInfoMsg('');
+    if (GOOGLE_AUTH_TEMP_LOCKED) {
+      setInfoMsg(GOOGLE_AUTH_LOCKED_SIGN_IN_MESSAGE);
+      return;
+    }
     setGoogleLoading(true);
     try {
       await authService.loginWithGoogle(rememberMe);
@@ -173,10 +181,14 @@ export function LoginPage() {
       await authService.resendVerificationEmail();
       setResendCooldown(60);
       setInfoMsg(
-        'Verification link sent from noreply@cobalt-math-95gvv.firebaseapp.com. Check your Inbox, Spam, or Junk folder, then click "I\'ve verified my email".'
+        'Verification link sent. Check your Inbox, Spam, or Junk folder for your Sticksmartix confirmation link, then click "I\'ve verified my email".'
       );
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : 'Could not send verification email.');
+      const msg = err instanceof Error ? err.message : 'Could not send verification email.';
+      if (/already requested|too many|wait/i.test(msg)) {
+        setResendCooldown(120);
+      }
+      setFormError(msg);
     }
   };
 
@@ -375,12 +387,20 @@ export function LoginPage() {
               type="button"
               variant="secondary"
               loading={googleLoading}
+              aria-disabled={GOOGLE_AUTH_TEMP_LOCKED || undefined}
               leftIcon={<GoogleLogoSvg />}
               onClick={handleGoogleSignIn}
-              className="min-h-[44px] w-full rounded-[10px]"
+              className={`min-h-[44px] w-full rounded-[10px] ${
+                GOOGLE_AUTH_TEMP_LOCKED ? 'opacity-50' : ''
+              }`}
             >
-              Google
+              {GOOGLE_AUTH_TEMP_LOCKED ? 'Google (Not available yet)' : 'Google'}
             </Button>
+            {GOOGLE_AUTH_TEMP_LOCKED && (
+              <p className="text-center text-[11px] text-[var(--text-tertiary)]">
+                Please sign in manually with your email and password above.
+              </p>
+            )}
 
             <p className="pt-1 text-center text-[12px] text-[var(--text-secondary)]">
               New to Sticksmartix?{' '}

@@ -99,6 +99,9 @@ export function mapFirebaseAuthError(error: unknown, context: AuthErrorContext =
       return 'Choose a stronger password with at least 8 characters, including letters and numbers.';
 
     case 'auth/too-many-requests':
+      if (context === 'verify_email') {
+        return 'A confirmation email was already requested recently. Please check your Inbox, Spam, Junk, or Promotions folder first, or wait 2 minutes before requesting another link.';
+      }
       return 'Too many attempts detected. Please wait a few minutes before trying again.';
 
     case 'auth/user-disabled':

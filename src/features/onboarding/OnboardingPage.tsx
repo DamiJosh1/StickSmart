@@ -77,6 +77,19 @@ export function OnboardingPage() {
     return () => window.clearInterval(id);
   }, [resendCooldown]);
 
+  const startedCooldownForSentRef = useRef(false);
+  useEffect(() => {
+    if (verificationEmailSent === true && !startedCooldownForSentRef.current) {
+      startedCooldownForSentRef.current = true;
+      setResendCooldown((prev) => (prev > 0 ? prev : 60));
+    }
+  }, [verificationEmailSent]);
+
+  const isRateLimitedVerifyError = Boolean(
+    verificationEmailError &&
+      /already requested|too many|wait/i.test(verificationEmailError)
+  );
+
   useEffect(() => {
     if (hydratedDraftRef.current) return;
     const draft = userProfile?.onboarding?.draft;
@@ -147,10 +160,14 @@ export function OnboardingPage() {
         variant: 'success',
         title: 'Verification email sent',
         description:
-          'Check your Inbox as well as Spam / Junk / Promotions for an email from cobalt-math-95gvv.firebaseapp.com.',
+          'Check your Inbox as well as Spam, Junk, or Promotions for your Sticksmartix confirmation link.',
       });
     } catch (err) {
-      setStepError(err instanceof Error ? err.message : 'Unable to send verification email.');
+      const msg = err instanceof Error ? err.message : 'Unable to send verification email.';
+      if (/already requested|too many|wait/i.test(msg)) {
+        setResendCooldown(120);
+      }
+      setStepError(msg);
     } finally {
       setResendingVerify(false);
     }
@@ -391,9 +408,9 @@ export function OnboardingPage() {
 
         {!emailVerified && (
           <div
-            role={verificationEmailError ? 'alert' : 'status'}
+            role={verificationEmailError && !isRateLimitedVerifyError ? 'alert' : 'status'}
             className={`mb-5 rounded-[10px] border p-4 ${
-              verificationEmailError
+              verificationEmailError && !isRateLimitedVerifyError
                 ? 'border-[var(--danger)]/35 bg-[var(--danger-bg)]'
                 : 'border-[#E7D8B6] bg-[#FFFDF7]'
             }`}
@@ -401,13 +418,17 @@ export function OnboardingPage() {
             <div className="flex items-start gap-2.5">
               <MailCheck
                 className={`mt-0.5 h-4 w-4 shrink-0 ${
-                  verificationEmailError ? 'text-[var(--danger)]' : 'text-[var(--warning)]'
+                  verificationEmailError && !isRateLimitedVerifyError
+                    ? 'text-[var(--danger)]'
+                    : 'text-[var(--warning)]'
                 }`}
                 aria-hidden="true"
               />
               <div className="min-w-0 flex-1 text-[13px]">
                 <p className="font-semibold text-[var(--text-primary)]">
-                  {verificationEmailError
+                  {isRateLimitedVerifyError
+                    ? `Check your email (${user?.email}) to confirm`
+                    : verificationEmailError
                     ? `Verification email could not be sent to ${user?.email}`
                     : `Confirm ${user?.email} to launch your workspace`}
                 </p>
@@ -416,7 +437,7 @@ export function OnboardingPage() {
                     ? verificationEmailError
                     : verificationEmailSent === false
                     ? 'The confirmation email did not go through automatically. Click Resend below to try again.'
-                    : 'We sent a confirmation link from noreply@cobalt-math-95gvv.firebaseapp.com. If you do not see it within 2 minutes, check your Spam, Junk, or Promotions folder.'}
+                    : 'We sent a confirmation link to your email (check Sticksmartix or firebaseapp.com while domain email finishes verifying). If you do not see it within 2 minutes, check your Spam, Junk, or Promotions folder.'}
                 </p>
                 <div className="mt-3 flex flex-wrap items-center gap-2">
                   <Button

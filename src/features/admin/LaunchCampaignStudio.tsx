@@ -1371,6 +1371,7 @@ export function LaunchCampaignStudio() {
     }
   };
 
+  const nowLiveFlyers = READY_LAUNCH_FLYERS.filter((f) => f.group === 'now_live');
   const countdownFlyers = READY_LAUNCH_FLYERS.filter((f) => f.group === 'countdown');
   const launchDayFlyers = READY_LAUNCH_FLYERS.filter((f) => f.group === 'launch_day');
 
@@ -1389,7 +1390,7 @@ export function LaunchCampaignStudio() {
             Sticksmartix Launch Studio
           </h1>
           <p className="mt-1 max-w-2xl text-[13px] leading-[19px] text-[var(--text-secondary)]">
-            Download your 6 new launch day and hour-countdown flyers below, or customize the older campaign posters underneath.
+            Download your {READY_LAUNCH_FLYERS.length} ready-to-post launch flyers below (including the new We Are Live set with sticksmartix.app), or customize the campaign posters underneath.
           </p>
         </div>
 
@@ -1399,13 +1400,59 @@ export function LaunchCampaignStudio() {
           leftIcon={<Download className="h-4 w-4" />}
           onClick={() => void handleDownloadAllReadyFlyers()}
         >
-          Download all 6 flyers (.zip)
+          Download all {READY_LAUNCH_FLYERS.length} flyers (.zip)
         </Button>
       </div>
 
       {/* Ready-to-Post Countdown & Launch Day Flyers */}
       <section className="space-y-6 rounded-[14px] border border-[var(--border)] bg-[var(--surface)] p-5 sm:p-6">
         <div className="space-y-3">
+          <div>
+            <h2 className="text-[16px] font-semibold text-[var(--text-primary)]">
+              We Are Live: Here To Stay (sticksmartix.app)
+            </h2>
+            <p className="text-[12px] text-[var(--text-secondary)]">
+              Your flagship official launch flyers in 3:4 Portrait, 1:1 Square, and 9:16 Story formats.
+            </p>
+          </div>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+            {nowLiveFlyers.map((flyer) => (
+              <div
+                key={flyer.id}
+                className="flex flex-col overflow-hidden rounded-[12px] border border-[var(--border)] bg-[var(--app-bg)]"
+              >
+                <div className="flex h-64 items-center justify-center bg-[var(--surface-muted)] p-3">
+                  <img
+                    src={flyer.imageSrc}
+                    alt={flyer.title}
+                    className="max-h-full w-auto rounded-[6px] object-contain shadow-sm"
+                  />
+                </div>
+                <div className="flex flex-1 flex-col justify-between gap-3 p-3.5">
+                  <div>
+                    <p className="text-[14px] font-semibold text-[var(--text-primary)]">
+                      {flyer.title}
+                    </p>
+                    <p className="text-[12px] text-[var(--text-secondary)]">
+                      {flyer.format} · {flyer.recommendedFor}
+                    </p>
+                  </div>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    loading={downloadingFlyerId === flyer.id}
+                    leftIcon={<Download className="h-3.5 w-3.5" />}
+                    onClick={() => void handleDownloadReadyFlyer(flyer)}
+                  >
+                    Download flyer
+                  </Button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        <div className="space-y-3 border-t border-[var(--border)] pt-5">
           <div>
             <h2 className="text-[16px] font-semibold text-[var(--text-primary)]">
               Hour-countdown flyers (no clock time)
