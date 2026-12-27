@@ -642,34 +642,45 @@ service cloud.firestore {
         && incoming().emailVerified == (request.auth.token.email_verified == true)
         && isValidCreatedTimestamps(incoming());
 
-      allow update: if isSignedIn()
-        && isValidId(uid)
-        && isOwner(uid)
-        && isValidUserPayload(incoming(), uid)
-        && isValidUpdatedTimestamp(incoming(), existing())
-        && existing().status != 'pending_deletion'
+      allow update: if isValidId(uid)
         && (
-          incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'phone', 'avatarDataUrl', 'locale', 'timezone', 'updatedAt'])
-          ||
           (
-            incoming().diff(existing()).affectedKeys().hasOnly(['onboarding', 'activeMerchantId', 'trialUsedMerchantId', 'lastLoginAt', 'emailVerified', 'updatedAt'])
-            && incoming().emailVerified == (request.auth.token.email_verified == true)
+            isSignedIn()
+            && isOwner(uid)
+            && isValidUserPayload(incoming(), uid)
+            && isValidUpdatedTimestamp(incoming(), existing())
+            && existing().status != 'pending_deletion'
             && (
-              !('activeMerchantId' in incoming())
-              || incoming().activeMerchantId == null
-              || existsAfter(membershipAfterPath(incoming().activeMerchantId, uid))
-            )
-            && (
-              !('trialUsedMerchantId' in incoming())
-              || !('trialUsedMerchantId' in existing())
-              || existing().trialUsedMerchantId == null
-              || incoming().trialUsedMerchantId == existing().trialUsedMerchantId
+              incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'phone', 'avatarDataUrl', 'locale', 'timezone', 'updatedAt'])
+              ||
+              (
+                incoming().diff(existing()).affectedKeys().hasOnly(['onboarding', 'activeMerchantId', 'trialUsedMerchantId', 'lastLoginAt', 'emailVerified', 'updatedAt'])
+                && incoming().emailVerified == (request.auth.token.email_verified == true)
+                && (
+                  !('activeMerchantId' in incoming())
+                  || incoming().activeMerchantId == null
+                  || existsAfter(membershipAfterPath(incoming().activeMerchantId, uid))
+                )
+                && (
+                  !('trialUsedMerchantId' in incoming())
+                  || !('trialUsedMerchantId' in existing())
+                  || existing().trialUsedMerchantId == null
+                  || incoming().trialUsedMerchantId == existing().trialUsedMerchantId
+                )
+              )
+              ||
+              (
+                incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+                && incoming().status in ['active', 'deactivated', 'pending_deletion']
+              )
             )
           )
           ||
           (
-            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
-            && incoming().status in ['active', 'deactivated', 'pending_deletion']
+            hasPlatformRole(['platform_super_admin'])
+            && isValidUserPayload(incoming(), uid)
+            && isValidUpdatedTimestamp(incoming(), existing())
+            && incoming().diff(existing()).affectedKeys().hasOnly(['activeMerchantId', 'trialUsedMerchantId', 'updatedAt'])
           )
         );
 

@@ -1354,7 +1354,7 @@ export const authService = {
           title: alreadyUsedTrial ? 'Subscription required' : '7-day free trial started',
           message: alreadyUsedTrial
             ? 'Your account previously used its 7-day free trial on another workspace. Choose a package on Billing to unlock paid operations.'
-            : 'Your 7-day free trial of StickSmart is active with full testing access (up to 10 stores, 25 staff seats, 10,000 products, and 300 Sticksmartix scans). No card required.',
+            : 'Your 7-day free trial of StickSmart is active with full testing access (up to 10 stores, 25 staff seats, 10,000 products, and 10 voice & assistant uses). No card required.',
           deliveryStatus: 'sent',
           dedupeKey: `trial_start_${merchantId}`,
           createdAt: serverTimestamp(),

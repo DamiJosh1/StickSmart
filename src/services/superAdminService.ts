@@ -968,6 +968,25 @@ export const superAdminService = {
       await deleteDoc(doc(db, 'merchant_subscriptions', merchantId)).catch(() => {});
       await deleteDoc(mRef);
 
+      if (ownerUid) {
+        const ownerRef = doc(db, 'users', ownerUid);
+        const ownerSnapAfter = await getDoc(ownerRef).catch(() => null);
+        if (ownerSnapAfter?.exists()) {
+          const ownerData = ownerSnapAfter.data() as Record<string, unknown>;
+          const resetFields: Record<string, unknown> = {};
+          if (ownerData.activeMerchantId === merchantId) {
+            resetFields.activeMerchantId = null;
+          }
+          if (ownerData.trialUsedMerchantId === merchantId) {
+            resetFields.trialUsedMerchantId = null;
+          }
+          if (Object.keys(resetFields).length > 0) {
+            resetFields.updatedAt = serverTimestamp();
+            await updateDoc(ownerRef, resetFields).catch(() => {});
+          }
+        }
+      }
+
       await appendPlatformAuditLog({
         actorUid: actor.uid,
         actorEmail: actor.email,
