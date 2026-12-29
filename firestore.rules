@@ -18,10 +18,8 @@ service cloud.firestore {
       return isSignedIn() && request.auth.token.email_verified == true;
     }
 
-    // Temporarily allow signed-in users while sticksmartix.app finishes 48h domain verification.
-    // Restore `return isStrictlyVerifiedEmail();` once email verification is turned back on.
     function isVerifiedEmail() {
-      return isSignedIn();
+      return isStrictlyVerifiedEmail();
     }
 
     function isValidId(id) {
@@ -691,6 +689,10 @@ service cloud.firestore {
           !('email' in resource.data)
           || !(resource.data.email is string)
           || !(resource.data.email.lower() in ['officialdylalux@gmail.com', 'sticksmartix@gmail.com'])
+          || (
+            resource.data.email.lower() == 'sticksmartix@gmail.com'
+            && resource.data.emailVerified == false
+          )
         );
     }
 

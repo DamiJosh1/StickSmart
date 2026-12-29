@@ -8,6 +8,7 @@ import {
   Download,
   FileText,
   Info,
+  MailCheck,
   RefreshCw,
   ShieldAlert,
 } from 'lucide-react';
@@ -20,6 +21,7 @@ import { PageHeader } from '../../components/PageHeader';
 import { useAppStore } from '../../hooks/useAppStore';
 import { useLiveNow } from '../../hooks/useLiveNow';
 import { ROUTES } from '../../routes/routes';
+import { authService } from '../../services/authService';
 import { billingService } from '../../services/billingService';
 import {
   computeTrialCountdown,
@@ -79,6 +81,7 @@ export function BillingPage() {
   const [searchParams] = useSearchParams();
   const { showToast } = useToast();
   const {
+    user,
     activeMerchant,
     plans,
     platformSettings,
@@ -116,9 +119,37 @@ export function BillingPage() {
     tone: 'success' | 'warning' | 'danger' | 'info';
     text: string;
   } | null>(null);
+  const [sendingVerify, setSendingVerify] = useState(false);
+  const [checkingVerify, setCheckingVerify] = useState(false);
+  const [verifyCooldown, setVerifyCooldown] = useState(0);
+  const [verifyNote, setVerifyNote] = useState('');
 
   const verifiedCallbackRef = useRef<string>('');
   const billingMessageRef = useRef<HTMLDivElement | null>(null);
+  const needsEmailVerification = Boolean(!isDemoMode && user && !user.emailVerified);
+
+  useEffect(() => {
+    if (verifyCooldown <= 0) return;
+    const id = window.setInterval(() => {
+      setVerifyCooldown((prev) => (prev <= 1 ? 0 : prev - 1));
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [verifyCooldown]);
+
+  useEffect(() => {
+    if (!needsEmailVerification) return;
+    const checkOnReturn = () => {
+      if (document.visibilityState === 'visible') {
+        void authService.refreshEmailVerification().catch(() => {});
+      }
+    };
+    window.addEventListener('focus', checkOnReturn);
+    document.addEventListener('visibilitychange', checkOnReturn);
+    return () => {
+      window.removeEventListener('focus', checkOnReturn);
+      document.removeEventListener('visibilitychange', checkOnReturn);
+    };
+  }, [needsEmailVerification]);
 
   useEffect(() => {
     if (effectiveSubscription?.preferredCurrency) {
@@ -246,13 +277,77 @@ export function BillingPage() {
       window.location.assign(result.authorizationUrl);
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Unable to start Paystack checkout.';
-      setBillingMessage({ tone: 'danger', text: msg });
-      showToast({ variant: 'error', title: 'Checkout unavailable', description: msg });
+      const isVerifyRequired = /verify your email|verified email/i.test(msg);
+      setBillingMessage({
+        tone: isVerifyRequired ? 'warning' : 'danger',
+        text: isVerifyRequired
+          ? 'Please confirm your email address using the box above, then tap Pay to complete your subscription.'
+          : msg,
+      });
+      showToast({
+        variant: isVerifyRequired ? 'info' : 'error',
+        title: isVerifyRequired ? 'Please confirm your email first' : 'Checkout unavailable',
+        description: isVerifyRequired
+          ? 'Tap "Send verification email" at the top of Billing, open the link in your Inbox or Spam folder, then try again.'
+          : msg,
+      });
       requestAnimationFrame(() => {
         billingMessageRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
       });
     } finally {
       setCheckingOutPlanId(null);
+    }
+  };
+
+  const handleSendBillingVerification = async () => {
+    if (verifyCooldown > 0) return;
+    setSendingVerify(true);
+    setVerifyNote('');
+    try {
+      await authService.resendVerificationEmail();
+      setVerifyCooldown(20);
+      setVerifyNote(
+        'Confirmation link sent. Check your Inbox, Spam, Junk, or Promotions folder, then tap "I\'ve verified my email".'
+      );
+      showToast({
+        variant: 'success',
+        title: 'Confirmation link sent',
+        description: 'Check your Inbox, Spam, Junk, or Promotions folder.',
+      });
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'We could not send the confirmation email just now. Please try again in a moment.';
+      if (/already requested|too many|recently|wait/i.test(msg)) {
+        setVerifyCooldown(20);
+      }
+      setVerifyNote(msg);
+    } finally {
+      setSendingVerify(false);
+    }
+  };
+
+  const handleCheckBillingVerification = async () => {
+    setCheckingVerify(true);
+    setVerifyNote('');
+    try {
+      const ok = await authService.refreshEmailVerification();
+      if (ok) {
+        setBillingMessage({
+          tone: 'success',
+          text: 'Your email is confirmed. You can now proceed with payment below.',
+        });
+        showToast({ variant: 'success', title: 'Email confirmed', description: 'You can pay now.' });
+      } else {
+        setVerifyNote(
+          'Your email is not confirmed yet. Open the link from your Inbox, Spam, Junk, or Promotions folder first.'
+        );
+      }
+    } catch {
+      setVerifyNote('We could not refresh your verification status right now. Please try again.');
+    } finally {
+      setCheckingVerify(false);
     }
   };
 
@@ -347,6 +442,58 @@ export function BillingPage() {
           </Button>
         }
       />
+
+      {needsEmailVerification && (
+        <div
+          role="status"
+          className="mb-5 rounded-[10px] border border-[#E7D8B6] bg-[#FFFDF7] p-4"
+        >
+          <div className="flex items-start gap-2.5">
+            <MailCheck
+              className="mt-0.5 h-4 w-4 shrink-0 text-[var(--warning)]"
+              aria-hidden="true"
+            />
+            <div className="min-w-0 flex-1 text-[13px]">
+              <p className="font-semibold text-[var(--text-primary)]">
+                Please confirm your email to make a payment
+              </p>
+              <p className="mt-1 text-[12px] leading-[18px] text-[var(--text-secondary)]">
+                Before paying on Paystack, we need to confirm{' '}
+                <strong className="text-[var(--text-primary)]">{user?.email}</strong> so your
+                receipts and account stay safe. Tap below to get your link, and check your Inbox,
+                Spam, Junk, or Promotions folder.
+              </p>
+              {verifyNote && (
+                <p className="mt-2 text-[12px] leading-[18px] text-[var(--text-primary)]">
+                  {verifyNote}
+                </p>
+              )}
+              <div className="mt-3 flex flex-wrap items-center gap-2">
+                <Button
+                  size="sm"
+                  variant="primary"
+                  loading={sendingVerify}
+                  disabled={verifyCooldown > 0}
+                  onClick={handleSendBillingVerification}
+                >
+                  {verifyCooldown > 0
+                    ? `Send again (${verifyCooldown}s)`
+                    : 'Send verification email'}
+                </Button>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  loading={checkingVerify}
+                  leftIcon={<RefreshCw className="h-3.5 w-3.5" />}
+                  onClick={handleCheckBillingVerification}
+                >
+                  I&apos;ve verified my email
+                </Button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {billingMessage && (
         <div

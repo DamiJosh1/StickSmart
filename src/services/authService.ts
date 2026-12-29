@@ -979,6 +979,41 @@ export const authService = {
       } catch {
         // Ignore benign race if profile doc is syncing
       }
+      const state = getStoreState();
+      if (state.memberships.length > 0 && state.merchants.length === 0) {
+        const loadedMerchants: Merchant[] = [];
+        for (const mem of state.memberships) {
+          try {
+            const mSnap = await getDoc(doc(db, 'merchants', mem.merchantId));
+            if (mSnap.exists()) {
+              const mRaw = mSnap.data() as Record<string, unknown>;
+              const mDoc: MerchantDoc = {
+                ...(mRaw as unknown as MerchantDoc),
+                createdAt: tsToIso(mRaw.createdAt),
+                updatedAt: tsToIso(mRaw.updatedAt),
+              };
+              if (mDoc.status !== 'archived') {
+                loadedMerchants.push(mapMerchantDocToUi(mDoc, getStoreState().stores));
+              }
+            }
+          } catch {
+            // Skip unreadable merchants cleanly
+          }
+        }
+        if (loadedMerchants.length > 0) {
+          const resolvedActiveId =
+            loadedMerchants.find((m) => m.id === state.activeMerchantId)?.id ??
+            loadedMerchants.find((m) => m.id === state.userProfile?.activeMerchantId)?.id ??
+            loadedMerchants[0].id;
+          setStoreState((prev) => ({
+            ...prev,
+            merchants: loadedMerchants,
+            activeMerchantId: resolvedActiveId,
+            workspacesLoaded: true,
+          }));
+          subscribeMerchantWorkspaceResources(resolvedActiveId, auth.currentUser.uid, { force: true });
+        }
+      }
     }
     return verified;
   },

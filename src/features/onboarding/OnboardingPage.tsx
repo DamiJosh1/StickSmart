@@ -316,36 +316,28 @@ export function OnboardingPage() {
 
         {!emailVerified && (
           <div
-            role={verificationEmailError && !isRateLimitedVerifyError ? 'alert' : 'status'}
-            className={`mb-5 rounded-[10px] border p-4 ${
-              verificationEmailError && !isRateLimitedVerifyError
-                ? 'border-[var(--danger)]/35 bg-[var(--danger-bg)]'
-                : 'border-[#E7D8B6] bg-[#FFFDF7]'
-            }`}
+            role="status"
+            className="mb-5 rounded-[10px] border border-[#E7D8B6] bg-[#FFFDF7] p-4"
           >
             <div className="flex items-start gap-2.5">
               <MailCheck
-                className={`mt-0.5 h-4 w-4 shrink-0 ${
-                  verificationEmailError && !isRateLimitedVerifyError
-                    ? 'text-[var(--danger)]'
-                    : 'text-[var(--warning)]'
-                }`}
+                className="mt-0.5 h-4 w-4 shrink-0 text-[var(--warning)]"
                 aria-hidden="true"
               />
               <div className="min-w-0 flex-1 text-[13px]">
                 <p className="font-semibold text-[var(--text-primary)]">
                   {isRateLimitedVerifyError
-                    ? `Verification email delayed for ${user?.email}`
+                    ? `Please check your email (${user?.email})`
                     : verificationEmailError
-                    ? `Verification email could not be sent to ${user?.email}`
-                    : `Confirm ${user?.email} to launch your workspace`}
+                    ? `Let's confirm ${user?.email}`
+                    : `Confirm ${user?.email} to get started`}
                 </p>
                 <p className="mt-1 text-[12px] leading-[18px] text-[var(--text-secondary)]">
                   {verificationEmailError
                     ? verificationEmailError
                     : verificationEmailSent === false
-                    ? 'The confirmation email did not go through automatically. Click Resend below to try again.'
-                    : 'We sent a confirmation link to your email. If you do not see it right away, check your Spam, Junk, or Promotions folder or tap Resend below.'}
+                    ? 'Tap Resend below to receive your confirmation link, then check your Inbox, Spam, Junk, or Promotions folder.'
+                    : 'We sent a confirmation link to your email. Please check your Inbox, Spam, Junk, or Promotions folder, then tap the link to activate your dashboard.'}
                 </p>
                 <div className="mt-3 flex flex-wrap items-center gap-2">
                   <Button

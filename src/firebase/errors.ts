@@ -100,9 +100,9 @@ export function mapFirebaseAuthError(error: unknown, context: AuthErrorContext =
 
     case 'auth/too-many-requests':
       if (context === 'verify_email') {
-        return 'Verification emails are temporarily rate-limited right now. Please wait 20 seconds and tap Resend email again.';
+        return 'A verification link was requested recently, so please check your Inbox, Spam, Junk, or Promotions folder first. If you still do not see it, wait 20 seconds and tap Resend email.';
       }
-      return 'Too many attempts detected. Please wait a few minutes before trying again.';
+      return 'Too many attempts right now. Please wait a moment and try again.';
 
     case 'auth/user-disabled':
       return 'This account has been deactivated. Contact support or your business administrator.';
@@ -193,7 +193,7 @@ export function mapFirebaseAuthError(error: unknown, context: AuthErrorContext =
         return 'Could not create your account right now. Please try again.';
       }
       if (context === 'verify_email') {
-        return 'Could not send the verification email right now. Check your internet connection or try again in a minute.';
+        return 'We could not send the confirmation link just now. Please check your internet connection and try again in a moment.';
       }
       if (context === 'password_reset') {
         return 'Unable to process your reset request right now. Please try again.';

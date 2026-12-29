@@ -2200,7 +2200,7 @@ function executeDemoCleanupPlan(records, request) {
 }
 
 // src/features/auth/authFlags.ts
-var REQUIRE_EMAIL_VERIFICATION = false;
+var REQUIRE_EMAIL_VERIFICATION = true;
 
 // server.ts
 var __filename = fileURLToPath(import.meta.url);

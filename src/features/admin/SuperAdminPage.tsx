@@ -406,9 +406,35 @@ export function SuperAdminPage() {
     return map;
   }, [snapshot?.memberships]);
 
+  const isProtectedAdminAccount = (email?: string | null, emailVerified?: boolean | null) => {
+    const norm = (email || '').trim().toLowerCase();
+    if (norm === 'officialdylalux@gmail.com') return true;
+    if (norm === 'sticksmartix@gmail.com' && Boolean(emailVerified)) return true;
+    return false;
+  };
+
+  const userProfileByUid = useMemo(() => {
+    const map = new Map<string, UserProfileDoc>();
+    for (const u of snapshot?.registeredUsers ?? []) {
+      map.set(u.uid, u);
+    }
+    return map;
+  }, [snapshot?.registeredUsers]);
+
+  const customerUsers = useMemo(
+    () =>
+      (snapshot?.registeredUsers ?? []).filter(
+        (u) => !isProtectedAdminAccount(u.email, u.emailVerified)
+      ),
+    [snapshot?.registeredUsers]
+  );
+
   const filteredUsers = useMemo(() => {
     const q = userSearch.trim().toLowerCase();
     return (snapshot?.registeredUsers ?? []).filter((u) => {
+      if (userFilter === 'customers' && isProtectedAdminAccount(u.email, u.emailVerified)) {
+        return false;
+      }
       if (userFilter === 'verified' && !u.emailVerified) return false;
       if (userFilter === 'unverified' && u.emailVerified) return false;
       if (userFilter === 'onboarded' && u.onboarding?.state !== 'complete') return false;
@@ -615,28 +641,45 @@ export function SuperAdminPage() {
     if (!deleteUserTarget) return;
     setDeleteUserSaving(true);
     try {
+      const deletedUid = deleteUserTarget.profile.uid;
+      const deletedEmail = deleteUserTarget.profile.email;
       const res = await superAdminService.deleteRegisteredUser({
-        uid: deleteUserTarget.profile.uid,
+        uid: deletedUid,
         reason: deleteUserReason.trim() || 'Removed test account',
         deleteWorkspace: deleteUserWorkspaceToo,
       });
-      const deletedEmail = deleteUserTarget.profile.email;
+      const removedMerchantSet = new Set(res.deletedMerchantIds);
+      setSnapshot((prev) =>
+        prev
+          ? {
+              ...prev,
+              registeredUsers: prev.registeredUsers.filter((u) => u.uid !== deletedUid),
+              memberships: prev.memberships.filter(
+                (m) => m.uid !== deletedUid && !removedMerchantSet.has(m.merchantId)
+              ),
+              merchants: prev.merchants.filter((m) => !removedMerchantSet.has(m.merchantId)),
+              subscriptions: prev.subscriptions.filter(
+                (s) => !removedMerchantSet.has(s.merchantId)
+              ),
+            }
+          : prev
+      );
       setDeleteUserTarget(null);
       setDeleteUserReason('');
       setDeleteUserWorkspaceToo(true);
       await loadSnapshot();
       showToast({
         variant: 'success',
-        title: 'User removed from Sticksmartix',
+        title: 'User deleted from database',
         description:
           res.deletedMerchantIds.length > 0
             ? `${deletedEmail} and ${res.deletedMerchantIds.length} workspace(s) deleted.`
-            : `${deletedEmail} removed.`,
+            : `${deletedEmail} deleted.`,
       });
     } catch (err) {
       showToast({
         variant: 'error',
-        title: 'Delete failed',
+        title: 'Could not delete user',
         description: err instanceof Error ? err.message : undefined,
       });
     } finally {
@@ -649,23 +692,34 @@ export function SuperAdminPage() {
     if (!deleteMerchantTarget) return;
     setDeleteMerchantSaving(true);
     try {
+      const deletedId = deleteMerchantTarget.merchantId;
+      const deletedName = deleteMerchantTarget.businessName;
       await superAdminService.deleteMerchantWorkspace({
-        merchantId: deleteMerchantTarget.merchantId,
+        merchantId: deletedId,
         reason: deleteMerchantReason.trim() || 'Removed test workspace',
       });
-      const deletedName = deleteMerchantTarget.businessName;
+      setSnapshot((prev) =>
+        prev
+          ? {
+              ...prev,
+              merchants: prev.merchants.filter((m) => m.merchantId !== deletedId),
+              memberships: prev.memberships.filter((m) => m.merchantId !== deletedId),
+              subscriptions: prev.subscriptions.filter((s) => s.merchantId !== deletedId),
+            }
+          : prev
+      );
       setDeleteMerchantTarget(null);
       setDeleteMerchantReason('');
       await loadSnapshot();
       showToast({
         variant: 'success',
         title: 'Workspace deleted',
-        description: `${deletedName} removed from Sticksmartix.`,
+        description: `${deletedName} removed from the database.`,
       });
     } catch (err) {
       showToast({
         variant: 'error',
-        title: 'Delete failed',
+        title: 'Could not delete workspace',
         description: err instanceof Error ? err.message : undefined,
       });
     } finally {
@@ -1040,20 +1094,17 @@ export function SuperAdminPage() {
                   <Card padding="sm">
                     <div className="flex items-center justify-between">
                       <p className="text-[11px] font-medium text-[var(--text-secondary)]">
-                        Registered users
+                        Customer accounts
                       </p>
                       <UserCheck className="h-4 w-4 text-[var(--accent)]" />
                     </div>
                     <p className="mt-1.5 text-[24px] font-semibold tabular-nums text-[var(--text-primary)]">
-                      {snapshot.registeredUsers.length.toLocaleString()}
+                      {customerUsers.length.toLocaleString()}
                     </p>
                     <p className="mt-1 text-[11px] text-[var(--text-tertiary)]">
-                      {snapshot.registeredUsers.filter((u) => u.emailVerified).length} verified ·{' '}
-                      {
-                        snapshot.registeredUsers.filter((u) => u.onboarding?.state === 'complete')
-                          .length
-                      }{' '}
-                      with shop
+                      {customerUsers.filter((u) => u.emailVerified).length} verified ·{' '}
+                      {customerUsers.filter((u) => u.onboarding?.state === 'complete').length} with
+                      shop · {snapshot.registeredUsers.length} total incl. admin
                     </p>
                   </Card>
 
@@ -1137,7 +1188,7 @@ export function SuperAdminPage() {
                         </p>
                       </div>
                       <Button variant="tertiary" size="sm" onClick={() => setTab('users')}>
-                        View users ({snapshot.registeredUsers.length})
+                        View users ({customerUsers.length})
                       </Button>
                     </div>
                     {snapshot.siteAnalytics.dailyHistory.length === 0 ? (
@@ -1393,11 +1444,12 @@ export function SuperAdminPage() {
                 <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
                   <div>
                     <h2 className="text-[16px] font-semibold text-[var(--text-primary)]">
-                      Registered Users Directory ({snapshot.registeredUsers.length})
+                      Registered Users Directory ({customerUsers.length} customers)
                     </h2>
                     <p className="text-[12px] text-[var(--text-secondary)]">
-                      Every account registered via Email or Google, including accounts still
-                      completing shop onboarding.
+                      Every account in your database ({snapshot.registeredUsers.length} total
+                      including admin accounts). Deleting a user immediately removes them from your
+                      database and lowers this count.
                     </p>
                   </div>
                   <div className="flex flex-wrap gap-2">
@@ -1417,7 +1469,8 @@ export function SuperAdminPage() {
                       onChange={(e) => setUserFilter(e.target.value)}
                       className="min-h-[38px] rounded-[8px] border border-[var(--border)] bg-[var(--surface)] px-3 text-[13px]"
                     >
-                      <option value="all">All users ({snapshot.registeredUsers.length})</option>
+                      <option value="all">All accounts ({snapshot.registeredUsers.length})</option>
+                      <option value="customers">Customer accounts ({customerUsers.length})</option>
                       <option value="verified">Email verified</option>
                       <option value="unverified">Email unverified</option>
                       <option value="onboarded">Shop created</option>
@@ -1465,6 +1518,28 @@ export function SuperAdminPage() {
                                 <p className="font-mono text-[11px] text-[var(--text-tertiary)]">
                                   {u.uid}
                                 </p>
+                                {actorRole === 'platform_super_admin' && (
+                                  <div className="mt-2 md:hidden">
+                                    {isProtectedAdminAccount(u.email, u.emailVerified) ? (
+                                      <span className="text-[11px] font-medium text-[var(--text-tertiary)]">
+                                        Protected
+                                      </span>
+                                    ) : (
+                                      <Button
+                                        variant="destructive"
+                                        size="sm"
+                                        leftIcon={<Trash2 className="h-3.5 w-3.5" />}
+                                        onClick={() => {
+                                          setDeleteUserTarget({ profile: u, bizName });
+                                          setDeleteUserWorkspaceToo(true);
+                                          setDeleteUserReason('');
+                                        }}
+                                      >
+                                        Delete
+                                      </Button>
+                                    )}
+                                  </div>
+                                )}
                               </td>
                               <td className="px-3 py-3 text-[12px]">
                                 <span
@@ -1497,13 +1572,13 @@ export function SuperAdminPage() {
                                   </p>
                                 )}
                               </td>
-                              {actorRole === 'platform_super_admin' && (
-                                <td className="px-3 py-3 text-right">
-                                  {isBootstrapSuperAdminEmail(u.email) || u.uid === user?.id ? (
-                                    <span className="text-[11px] font-medium text-[var(--text-tertiary)]">
-                                      Protected
-                                    </span>
-                                  ) : (
+                                {actorRole === 'platform_super_admin' && (
+                                  <td className="px-3 py-3 text-right">
+                                    {isProtectedAdminAccount(u.email, u.emailVerified) ? (
+                                      <span className="text-[11px] font-medium text-[var(--text-tertiary)]">
+                                        Protected
+                                      </span>
+                                    ) : (
                                     <Button
                                       variant="destructive"
                                       size="sm"
@@ -1688,7 +1763,10 @@ export function SuperAdminPage() {
                                   </Button>
                                 )}
                                 {actorRole === 'platform_super_admin' &&
-                                  !isBootstrapSuperAdminEmail(row.owner?.email) && (
+                                  !isProtectedAdminAccount(
+                                    row.owner?.email,
+                                    userProfileByUid.get(row.merchant.ownerUid)?.emailVerified
+                                  ) && (
                                     <Button
                                       variant="destructive"
                                       size="sm"
@@ -2763,7 +2841,8 @@ export function SuperAdminPage() {
             placeholder="e.g. Removed test account created before launch"
           />
           <p className="text-[12px] text-[var(--text-secondary)]">
-            This removes the user from Sticksmartix immediately. If you also want to reuse that
+            This permanently deletes the user profile and selected workspace from the Firestore
+            database immediately and lowers your user count. If you also want to free up the login
             email for a fresh sign-up, remove it once from Firebase Console &gt; Authentication &gt;
             Users.
           </p>

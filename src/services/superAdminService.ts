@@ -817,7 +817,11 @@ export const superAdminService = {
         ? (userSnap.data() as Record<string, unknown>)
         : undefined;
       const targetEmail = normalizeEmail(String(userData?.email ?? ''));
-      if (targetEmail && isBootstrapSuperAdminEmail(targetEmail)) {
+      const targetVerified = Boolean(userData?.emailVerified);
+      const isProtectedAdmin =
+        targetEmail === 'officialdylalux@gmail.com' ||
+        (targetEmail === 'sticksmartix@gmail.com' && targetVerified);
+      if (isProtectedAdmin) {
         throw new AppDomainError(
           'FORBIDDEN',
           `Protected Super Admin account (${targetEmail}) cannot be deleted.`
@@ -933,7 +937,11 @@ export const superAdminService = {
         const ownerEmail = ownerSnap?.exists()
           ? normalizeEmail(String(ownerSnap.data()?.email ?? ''))
           : '';
-        if (ownerEmail && isBootstrapSuperAdminEmail(ownerEmail)) {
+        const ownerVerified = Boolean(ownerSnap?.exists() && ownerSnap.data()?.emailVerified);
+        const isProtectedOwner =
+          ownerEmail === 'officialdylalux@gmail.com' ||
+          (ownerEmail === 'sticksmartix@gmail.com' && ownerVerified);
+        if (isProtectedOwner) {
           throw new AppDomainError(
             'FORBIDDEN',
             `Workspace owned by protected Super Admin (${ownerEmail}) cannot be deleted here.`
