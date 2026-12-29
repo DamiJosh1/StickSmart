@@ -1404,6 +1404,82 @@ export function LaunchCampaignStudio() {
         </Button>
       </div>
 
+      {/* Screen-Recorded User Help Videos (Pure Nigerian English) */}
+      <section className="space-y-4 rounded-[14px] border border-[var(--border)] bg-[var(--surface)] p-5 sm:p-6">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="flex items-center gap-2 text-[16px] font-semibold text-[var(--text-primary)]">
+              <Film className="h-4 w-4 text-[var(--accent)]" aria-hidden="true" />
+              User Walkthrough Videos (Pure Nigerian English)
+            </h2>
+            <p className="mt-0.5 text-[12px] text-[var(--text-secondary)]">
+              Real screen recordings of the live site with Nigerian English voiceover (no Pidgin) and captions. Play or download to send directly to customers.
+            </p>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+          {[
+            {
+              id: 'expenses-guide',
+              title: 'Where Expenses Are Deducted From',
+              duration: '1:13',
+              description:
+                'Shows step by step that recording an expense does not reduce shelf stock, and clearly points out Goods remaining minus Expenses, Cash at hand, Money left, and Profit in Reports.',
+              src: '/videos/sticksmartix-expenses-guide.mp4',
+              filename: 'sticksmartix-expenses-guide.mp4',
+            },
+            {
+              id: 'restock-guide',
+              title: 'How to Restock Sold Goods (10 to 9 to 10)',
+              duration: '1:28',
+              description:
+                'Real example using Samsung Galaxy A15 phones: sells 1 (10 drops to 9), explains why Edit product hides quantity, then uses Receive stock to add 1 bought phone back to 10 pieces (plus Adjust stock).',
+              src: '/videos/sticksmartix-restock-guide.mp4',
+              filename: 'sticksmartix-restock-guide.mp4',
+            },
+          ].map((vid) => (
+            <div
+              key={vid.id}
+              className="flex flex-col overflow-hidden rounded-[12px] border border-[var(--border)] bg-[var(--app-bg)]"
+            >
+              <div className="aspect-video w-full bg-[#0F1716]">
+                <video
+                  src={vid.src}
+                  controls
+                  playsInline
+                  preload="metadata"
+                  className="h-full w-full object-contain"
+                />
+              </div>
+              <div className="flex flex-1 flex-col justify-between gap-3 p-4">
+                <div>
+                  <div className="flex items-start justify-between gap-2">
+                    <h3 className="text-[14px] font-semibold text-[var(--text-primary)]">
+                      {vid.title}
+                    </h3>
+                    <span className="shrink-0 rounded-full border border-[var(--border)] bg-[var(--surface)] px-2 py-0.5 text-[11px] font-medium text-[var(--text-secondary)] tabular-nums">
+                      {vid.duration}
+                    </span>
+                  </div>
+                  <p className="mt-1.5 text-[12px] leading-[18px] text-[var(--text-secondary)]">
+                    {vid.description}
+                  </p>
+                </div>
+                <a
+                  href={vid.src}
+                  download={vid.filename}
+                  className="inline-flex min-h-[38px] w-full items-center justify-center gap-2 rounded-[8px] bg-[var(--accent)] px-4 py-2 text-[13px] font-medium text-white transition-opacity hover:opacity-90"
+                >
+                  <Download className="h-4 w-4" aria-hidden="true" />
+                  Download MP4
+                </a>
+              </div>
+            </div>
+          ))}
+        </div>
+      </section>
+
       {/* Ready-to-Post Countdown & Launch Day Flyers */}
       <section className="space-y-6 rounded-[14px] border border-[var(--border)] bg-[var(--surface)] p-5 sm:p-6">
         <div className="space-y-3">
