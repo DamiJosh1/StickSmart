@@ -381,6 +381,18 @@ const pendingProfileEnsures = new Map<string, Promise<void>>();
 const pendingDisplayNamesByUid = new Map<string, string>();
 const pendingAvatarUrlsByUid = new Map<string, string>();
 
+function isTransientFirestoreOffline(error: unknown): boolean {
+  if (!error) return false;
+  const code =
+    typeof error === 'object' && 'code' in error ? String((error as { code?: unknown }).code ?? '') : '';
+  const message = error instanceof Error ? error.message : String(error);
+  return (
+    code === 'unavailable' ||
+    code === 'failed-precondition' ||
+    /client is offline|unavailable|network/i.test(message)
+  );
+}
+
 async function runEnsureUserProfileDoc(
   fbUser: User,
   explicitDisplayName?: string,
@@ -395,7 +407,15 @@ async function runEnsureUserProfileDoc(
     pendingAvatarUrlsByUid.get(fbUser.uid) ||
     (fbUser.photoURL && fbUser.photoURL.startsWith('https://') ? fbUser.photoURL : '');
   try {
-    const snap = await getDoc(ref);
+    let snap;
+    try {
+      snap = await getDoc(ref);
+    } catch (firstErr) {
+      if (!isTransientFirestoreOffline(firstErr)) throw firstErr;
+      // Allow Firestore one brief retry while initial connection finishes negotiating
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      snap = await getDoc(ref);
+    }
     if (!snap.exists()) {
       const displayName =
         resolvedExplicitName ||
@@ -435,6 +455,10 @@ async function runEnsureUserProfileDoc(
   } catch (error) {
     if (error instanceof Error && error.message.includes('deactivated')) {
       throw error;
+    }
+    if (isTransientFirestoreOffline(error)) {
+      console.warn('[authService] Deferred user profile sync while Firestore reconnects.');
+      return;
     }
     handleFirestoreError(error, OperationType.WRITE, userPath, auth);
   }
@@ -1333,13 +1357,50 @@ export const authService = {
         const serverNowMs = Date.now() + (getStoreState().serverTimeOffsetMs || 0);
         const trialExpiryTs = Timestamp.fromMillis(serverNowMs + 7 * 24 * 60 * 60 * 1000);
         const usageMonth = getCurrentUsageMonth(serverNowMs);
+        const adminProfile = state.platformAdminProfile;
+        const isAdminFree =
+          Boolean(fbUser.emailVerified) &&
+          (isBootstrapSuperAdminEmail(email) ||
+            Boolean(
+              adminProfile &&
+                adminProfile.status === 'active' &&
+                (adminProfile.role === 'platform_super_admin' ||
+                  adminProfile.role === 'billing_admin')
+            ));
 
         tx.set(doc(db, 'merchants', merchantId), merchantDocData);
         tx.set(doc(db, `merchants/${merchantId}/stores`, storeId), storeDocData);
         tx.set(doc(db, 'memberships', membershipId), membershipDocData);
         tx.set(
           doc(db, 'merchant_subscriptions', merchantId),
-          alreadyUsedTrial
+          isAdminFree
+            ? {
+                merchantId,
+                planId: 'business',
+                planVersion: 1,
+                planNameSnapshot: 'Platform Admin (Free)',
+                state: 'active',
+                preferredCurrency,
+                preferredInterval: 'monthly',
+                provider: 'admin_comp',
+                cancelAtPeriodEnd: false,
+                comped: true,
+                manualOverride: true,
+                manualOverrideReason: 'Permanent free workspace access for Platform Admin.',
+                lockedLimits: {
+                  maxStores: 999,
+                  maxStaff: 999,
+                  maxProducts: 100000,
+                  aiScansPerMonth: 99999,
+                },
+                aiUsageMonth: usageMonth,
+                aiScansUsedThisMonth: 0,
+                createdByUid: uid,
+                createdAt: serverTimestamp(),
+                updatedAt: serverTimestamp(),
+                updatedByUid: uid,
+              }
+            : alreadyUsedTrial
             ? {
                 merchantId,
                 planId: 'starter',
@@ -1380,24 +1441,30 @@ export const authService = {
               }
         );
 
-        const notifId = `bnot_trial_${merchantId}`;
+        const notifId = isAdminFree ? `bnot_admin_${merchantId}` : `bnot_trial_${merchantId}`;
         tx.set(doc(db, 'billing_notifications', notifId), {
           notifId,
           merchantId,
-          type: 'trial_started',
+          type: isAdminFree ? 'admin_override' : 'trial_started',
           channel: 'in_app',
-          title: alreadyUsedTrial ? 'Subscription required' : '7-day free trial started',
-          message: alreadyUsedTrial
+          title: isAdminFree
+            ? 'Admin workspace unlocked'
+            : alreadyUsedTrial
+            ? 'Subscription required'
+            : '7-day free trial started',
+          message: isAdminFree
+            ? 'Your Platform Admin merchant workspace is permanently free with full access.'
+            : alreadyUsedTrial
             ? 'Your account previously used its 7-day free trial on another workspace. Choose a package on Billing to unlock paid operations.'
             : 'Your 7-day free trial of StickSmart is active with full testing access (up to 10 stores, 25 staff seats, 10,000 products, and 10 voice & assistant uses). No card required.',
           deliveryStatus: 'sent',
-          dedupeKey: `trial_start_${merchantId}`,
+          dedupeKey: isAdminFree ? `admin_free_${merchantId}` : `trial_start_${merchantId}`,
           createdAt: serverTimestamp(),
         });
 
         tx.update(doc(db, 'users', uid), {
           activeMerchantId: merchantId,
-          ...(alreadyUsedTrial ? {} : { trialUsedMerchantId: merchantId }),
+          ...(isAdminFree || alreadyUsedTrial ? {} : { trialUsedMerchantId: merchantId }),
           emailVerified: Boolean(fbUser.emailVerified),
           onboarding: {
             state: 'complete',

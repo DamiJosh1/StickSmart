@@ -563,7 +563,9 @@ export function BillingPage() {
             <span
               className={`inline-flex items-center rounded-[6px] border px-2.5 py-1 text-[12px] font-medium ${stateMeta.toneClass}`}
             >
-              {stateMeta.label}
+              {entitlement.planName === 'Platform Admin (Free)'
+                ? 'Admin Free (Active)'
+                : stateMeta.label}
             </span>
           </div>
 
@@ -576,17 +578,18 @@ export function BillingPage() {
               </dd>
             </div>
 
-            {effectiveSubscription?.trialStartedAt && (
-              <div className="flex flex-wrap items-center justify-between gap-2 py-2.5">
-                <dt className="text-[var(--text-secondary)]">Free trial window</dt>
-                <dd className="text-right font-medium tabular-nums text-[var(--text-primary)]">
-                  {formatDateTime(effectiveSubscription.trialStartedAt)} →{' '}
-                  {effectiveSubscription.trialExpiresAt
-                    ? formatDateTime(effectiveSubscription.trialExpiresAt)
-                    : '—'}
-                </dd>
-              </div>
-            )}
+            {entitlement.planName !== 'Platform Admin (Free)' &&
+              effectiveSubscription?.trialStartedAt && (
+                <div className="flex flex-wrap items-center justify-between gap-2 py-2.5">
+                  <dt className="text-[var(--text-secondary)]">Free trial window</dt>
+                  <dd className="text-right font-medium tabular-nums text-[var(--text-primary)]">
+                    {formatDateTime(effectiveSubscription.trialStartedAt)} →{' '}
+                    {effectiveSubscription.trialExpiresAt
+                      ? formatDateTime(effectiveSubscription.trialExpiresAt)
+                      : '—'}
+                  </dd>
+                </div>
+              )}
 
             {entitlement.isTrialing && (trialCountdown || entitlement.trialDaysRemaining !== null) && (
               <div className="flex flex-wrap items-center justify-between gap-2 py-2.5">
@@ -698,7 +701,9 @@ export function BillingPage() {
               Subscription packages
             </h2>
             <p className="mt-0.5 text-[13px] text-[var(--text-secondary)]">
-              {entitlement.isTrialing
+              {entitlement.planName === 'Platform Admin (Free)'
+                ? 'Your Platform Admin workspace is permanently free with full access. No trial or payment is required. Merchant packages are shown below for reference.'
+                : entitlement.isTrialing
                 ? 'You can subscribe anytime before your 7-day trial ends to activate your paid plan immediately. Annual billing grants 12 months for the price of 10 months.'
                 : 'Select your preferred billing currency and cycle. Annual billing grants 12 months for the price of 10 months.'}
             </p>

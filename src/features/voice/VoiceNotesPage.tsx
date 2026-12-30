@@ -19,18 +19,21 @@ import {
 } from 'lucide-react';
 import { useToast } from '../../app/ToastContext';
 import { Button } from '../../components/Button';
+import { VoiceDailyReport } from '../../components/VoiceDailyReport';
 import { useAppStore } from '../../hooks/useAppStore';
 import { ROUTES } from '../../routes/routes';
-import { expenseService } from '../../services/expenseService';
-import { returnsAndLossService } from '../../services/returnsAndLossService';
-import { salesService } from '../../services/salesService';
 import {
   analyzeTextNote,
   analyzeVoiceAudio,
+  enrichVoiceEntriesWithProducts,
+  isVoiceEntryReadyToAutoSave,
   pickSupportedAudioMimeType,
+  saveVoiceEntryToRecords,
+  type SavedVoiceOutcome,
   type VoiceAnalyzeResponse,
   type VoiceParsedEntry,
 } from '../../services/voiceService';
+import { formatCurrency } from '../../utils/formatters';
 import type { ExpenseCategory, PaymentMethod, StockLossReason } from '../../types';
 
 const EXPENSE_CATEGORIES: ExpenseCategory[] = [
@@ -56,12 +59,15 @@ const PAYMENT_METHODS: PaymentMethod[] = ['Cash', 'Transfer', 'POS', 'Credit / u
 const MAX_RECORD_SECONDS = 120;
 const MAX_UPLOAD_BYTES = 8 * 1024 * 1024;
 
+const AUTOSAVE_STORAGE_KEY = 'sticksmart_voice_autosave';
+
 interface DraftEntryState {
   id: string;
   entry: VoiceParsedEntry;
   saved: boolean;
   saving: boolean;
   saveError?: string;
+  outcome?: SavedVoiceOutcome;
 }
 
 function formatTimer(seconds: number): string {
@@ -90,6 +96,23 @@ export function VoiceNotesPage() {
   const [error, setError] = useState('');
   const [result, setResult] = useState<VoiceAnalyzeResponse | null>(null);
   const [drafts, setDrafts] = useState<DraftEntryState[]>([]);
+  const [autoSavingNow, setAutoSavingNow] = useState(false);
+  const [autoSaveEnabled, setAutoSaveEnabled] = useState<boolean>(() => {
+    try {
+      const saved = window.localStorage.getItem(AUTOSAVE_STORAGE_KEY);
+      return saved === null ? true : saved === 'true';
+    } catch {
+      return true;
+    }
+  });
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(AUTOSAVE_STORAGE_KEY, String(autoSaveEnabled));
+    } catch {
+      // Ignore storage errors
+    }
+  }, [autoSaveEnabled]);
 
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -134,7 +157,7 @@ export function VoiceNotesPage() {
     };
   }, []);
 
-  const applyAnalysisResult = (analyzed: VoiceAnalyzeResponse) => {
+  const applyAnalysisResult = async (analyzed: VoiceAnalyzeResponse) => {
     if (!analyzed.hasSpeech || (!analyzed.transcript && analyzed.entries.length === 0)) {
       setError(
         'No clear speech was detected in that note. Speak closer to the microphone, upload a clearer clip, or switch to Type note.'
@@ -142,16 +165,40 @@ export function VoiceNotesPage() {
       setStage('idle');
       return;
     }
-    setResult(analyzed);
-    setDrafts(
-      analyzed.entries.map((entry, idx) => ({
-        id: `vn_${Date.now()}_${idx}`,
-        entry,
-        saved: false,
-        saving: false,
-      }))
-    );
+    const enrichedEntries = enrichVoiceEntriesWithProducts(analyzed.entries, merchantProducts);
+    const enrichedResult: VoiceAnalyzeResponse = { ...analyzed, entries: enrichedEntries };
+    const initialDrafts: DraftEntryState[] = enrichedEntries.map((entry, idx) => ({
+      id: `vn_${Date.now()}_${idx}`,
+      entry,
+      saved: false,
+      saving: false,
+    }));
+
+    setResult(enrichedResult);
+    setDrafts(initialDrafts);
     setStage('review');
+
+    if (autoSaveEnabled && !voiceBlocked && initialDrafts.length > 0) {
+      const ready = initialDrafts.filter((d) =>
+        isVoiceEntryReadyToAutoSave(d.entry, merchantProducts)
+      );
+      if (ready.length > 0) {
+        setAutoSavingNow(true);
+        let savedCount = 0;
+        for (const item of ready) {
+          const ok = await saveSingleDraft(item, enrichedResult, true);
+          if (ok) savedCount += 1;
+        }
+        setAutoSavingNow(false);
+        if (savedCount > 0) {
+          showToast({
+            variant: 'success',
+            title: `${savedCount} record${savedCount === 1 ? '' : 's'} saved automatically`,
+            description: 'Your balances, profit, expenses, and shelf stock are updated.',
+          });
+        }
+      }
+    }
   };
 
   const processBlob = async (blob: Blob, mimeType: string, fileName?: string) => {
@@ -171,7 +218,7 @@ export function VoiceNotesPage() {
         language,
         products: merchantProducts,
       });
-      applyAnalysisResult(analyzed);
+      await applyAnalysisResult(analyzed);
     } catch (err) {
       setError(
         err instanceof Error
@@ -201,7 +248,7 @@ export function VoiceNotesPage() {
         language,
         products: merchantProducts,
       });
-      applyAnalysisResult(analyzed);
+      await applyAnalysisResult(analyzed);
     } catch (err) {
       setError(
         err instanceof Error ? err.message : 'Could not sort that note right now. Please try again.'
@@ -412,81 +459,40 @@ export function VoiceNotesPage() {
     setDrafts((prev) => prev.filter((d) => d.id !== id));
   };
 
-  const saveSingleDraft = async (item: DraftEntryState): Promise<boolean> => {
+  const saveSingleDraft = async (
+    item: DraftEntryState,
+    resultOverride?: VoiceAnalyzeResponse | null,
+    isAutoSave = false
+  ): Promise<boolean> => {
     if (item.saved || item.saving) return item.saved;
 
     setDrafts((prev) =>
       prev.map((d) => (d.id === item.id ? { ...d, saving: true, saveError: undefined } : d))
     );
 
+    const activeResult = resultOverride ?? result;
     try {
-      const entry = item.entry;
-      if (entry.type === 'sale') {
-        if (!entry.productId) {
-          throw new Error('Choose a matching product from your shelf before saving.');
-        }
-        if (!entry.quantity || entry.quantity <= 0) {
-          throw new Error('Enter the quantity sold.');
-        }
-        const prod = merchantProducts.find((p) => p.id === entry.productId);
-        const unitPrice =
-          entry.unitPrice ??
-          (entry.totalAmount && entry.quantity
-            ? Math.round((entry.totalAmount / entry.quantity) * 100) / 100
-            : prod?.defaultSellingPrice);
-
-        await salesService.createSale({
-          merchantId: activeMerchant.id,
-          items: [
-            {
-              productId: entry.productId,
-              quantity: entry.quantity,
-              unit: entry.unit || prod?.baseUnit || 'piece',
-              unitPrice: unitPrice ?? undefined,
-              isEstimatedQuantity: Boolean(entry.isEstimated),
-            },
-          ],
-          paymentMethod: entry.paymentMethod,
-          customerLabel: entry.customerLabel || undefined,
-          notes: `Recorded via voice notes${result?.detectedLanguage ? ` (${result.detectedLanguage})` : ''}: ${result?.transcript || ''}`.slice(
-            0,
-            300
-          ),
-          sellAnyway: true,
-        });
-      } else if (entry.type === 'expense') {
-        if (!entry.amount || entry.amount <= 0) {
-          throw new Error('Enter the expense amount before saving.');
-        }
-        await expenseService.createExpense({
-          merchantId: activeMerchant.id,
-          category: entry.category,
-          description: entry.description || entry.category,
-          amount: entry.amount,
-          paymentMethod: entry.paymentMethod,
-        });
-      } else if (entry.type === 'stock_loss') {
-        if (!entry.productId) {
-          throw new Error('Select the product that was damaged or lost.');
-        }
-        if (!entry.quantity || entry.quantity <= 0) {
-          throw new Error('Enter the quantity lost.');
-        }
-        const prod = merchantProducts.find((p) => p.id === entry.productId);
-        await returnsAndLossService.recordStockLoss({
-          merchantId: activeMerchant.id,
-          productId: entry.productId,
-          quantity: entry.quantity,
-          unit: entry.unit || prod?.baseUnit || 'piece',
-          reason: entry.reason,
-          notes: entry.note || `From voice note: ${result?.englishMeaning || ''}`.slice(0, 240),
-        });
-      } else {
+      const outcome = await saveVoiceEntryToRecords({
+        merchantId: activeMerchant.id,
+        timezone: activeMerchant.timezone,
+        products: merchantProducts,
+        entry: item.entry,
+        detectedLanguage: activeResult?.detectedLanguage,
+        transcript: activeResult?.transcript,
+        englishMeaning: activeResult?.englishMeaning,
+        autoSaved: isAutoSave,
+      });
+      if (!outcome) {
+        setDrafts((prev) =>
+          prev.map((d) => (d.id === item.id ? { ...d, saving: false } : d))
+        );
         return false;
       }
 
       setDrafts((prev) =>
-        prev.map((d) => (d.id === item.id ? { ...d, saving: false, saved: true } : d))
+        prev.map((d) =>
+          d.id === item.id ? { ...d, saving: false, saved: true, outcome } : d
+        )
       );
       return true;
     } catch (err) {
@@ -508,8 +514,75 @@ export function VoiceNotesPage() {
   const savableDrafts = drafts.filter(
     (d) =>
       !d.saved &&
-      (d.entry.type === 'sale' || d.entry.type === 'expense' || d.entry.type === 'stock_loss')
+      (d.entry.type === 'sale' ||
+        d.entry.type === 'expense' ||
+        d.entry.type === 'stock_loss' ||
+        d.entry.type === 'purchase')
   );
+
+  const savedOutcomes = useMemo(
+    () => drafts.filter((d) => d.saved && d.outcome).map((d) => d.outcome!),
+    [drafts]
+  );
+
+  const moneySummary = useMemo(() => {
+    let salesTotal = 0;
+    let salesCount = 0;
+    let profitTotal = 0;
+    let hasKnownProfit = false;
+    let hasUnknownCostSale = false;
+    let expensesTotal = 0;
+    let expensesCount = 0;
+    let purchasesTotal = 0;
+    let purchasesCount = 0;
+    let restockUnits = 0;
+    let lossUnits = 0;
+    let lossCount = 0;
+    const byPayment: Record<string, number> = {};
+
+    for (const o of savedOutcomes) {
+      if (o.kind === 'sale') {
+        salesCount += 1;
+        if (o.amount != null) {
+          salesTotal += o.amount;
+          const pm = o.paymentMethod || 'Cash';
+          byPayment[pm] = (byPayment[pm] || 0) + o.amount;
+        }
+        if (o.profit != null) {
+          profitTotal += o.profit;
+          hasKnownProfit = true;
+        } else {
+          hasUnknownCostSale = true;
+        }
+      } else if (o.kind === 'expense') {
+        expensesCount += 1;
+        if (o.amount != null) expensesTotal += o.amount;
+      } else if (o.kind === 'purchase') {
+        purchasesCount += 1;
+        if (o.amount != null) purchasesTotal += o.amount;
+        if (o.quantityDelta && o.quantityDelta > 0) restockUnits += o.quantityDelta;
+      } else if (o.kind === 'stock_loss') {
+        lossCount += 1;
+        if (o.quantityDelta && o.quantityDelta < 0) lossUnits += Math.abs(o.quantityDelta);
+      }
+    }
+
+    return {
+      salesTotal,
+      salesCount,
+      profitTotal,
+      hasKnownProfit,
+      hasUnknownCostSale,
+      expensesTotal,
+      expensesCount,
+      purchasesTotal,
+      purchasesCount,
+      restockUnits,
+      lossUnits,
+      lossCount,
+      byPayment,
+    };
+  }, [savedOutcomes]);
 
   const handleSaveAll = async () => {
     let okCount = 0;
@@ -520,8 +593,8 @@ export function VoiceNotesPage() {
     if (okCount > 0) {
       showToast({
         variant: 'success',
-        title: `${okCount} record(s) saved`,
-        description: 'Your sales, expenses, and stock balance updated right away.',
+        title: `${okCount} record${okCount === 1 ? '' : 's'} saved`,
+        description: 'Your sales, profit, expenses, purchases, and stock balance updated right away.',
       });
     }
   };
@@ -555,7 +628,7 @@ export function VoiceNotesPage() {
             Voice notes
           </h1>
           <p className="mt-1 text-[14px] text-[var(--text-secondary)]">
-            Speak or type what happened in your shop today in English, Pidgin, or Yoruba. Sticksmartix sorts sales, expenses, and losses for you to confirm.
+            Speak or type what happened in your shop in English, Pidgin, or Yoruba. Sticksmartix automatically puts sales, profit, expenses, restocks, and losses into the right place.
           </p>
         </div>
         <div className="text-[12px] font-medium tabular-nums text-[var(--text-secondary)]">
@@ -563,39 +636,51 @@ export function VoiceNotesPage() {
         </div>
       </div>
 
-      {/* Mode Switcher */}
+      {/* Mode Switcher & Auto-save Toggle */}
       {stage !== 'review' && (
-        <div className="inline-flex rounded-[10px] border border-[var(--border)] bg-[var(--surface-muted)] p-1">
-          <button
-            type="button"
-            onClick={() => {
-              setError('');
-              setInputMode('voice');
-            }}
-            className={`inline-flex items-center gap-2 rounded-[8px] px-4 py-2 text-[13px] font-medium transition-colors cursor-pointer ${
-              inputMode === 'voice'
-                ? 'bg-[var(--surface)] text-[var(--text-primary)] shadow-sm'
-                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-            }`}
-          >
-            <Mic className="h-4 w-4" />
-            Record voice
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setError('');
-              setInputMode('type');
-            }}
-            className={`inline-flex items-center gap-2 rounded-[8px] px-4 py-2 text-[13px] font-medium transition-colors cursor-pointer ${
-              inputMode === 'type'
-                ? 'bg-[var(--surface)] text-[var(--text-primary)] shadow-sm'
-                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-            }`}
-          >
-            <Type className="h-4 w-4" />
-            Type daily note
-          </button>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="inline-flex rounded-[10px] border border-[var(--border)] bg-[var(--surface-muted)] p-1">
+            <button
+              type="button"
+              onClick={() => {
+                setError('');
+                setInputMode('voice');
+              }}
+              className={`inline-flex items-center gap-2 rounded-[8px] px-4 py-2 text-[13px] font-medium transition-colors cursor-pointer ${
+                inputMode === 'voice'
+                  ? 'bg-[var(--surface)] text-[var(--text-primary)] shadow-sm'
+                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+              }`}
+            >
+              <Mic className="h-4 w-4" />
+              Record voice
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setError('');
+                setInputMode('type');
+              }}
+              className={`inline-flex items-center gap-2 rounded-[8px] px-4 py-2 text-[13px] font-medium transition-colors cursor-pointer ${
+                inputMode === 'type'
+                  ? 'bg-[var(--surface)] text-[var(--text-primary)] shadow-sm'
+                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+              }`}
+            >
+              <Type className="h-4 w-4" />
+              Type daily note
+            </button>
+          </div>
+
+          <label className="inline-flex items-center gap-2.5 rounded-[10px] border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2 text-[13px] font-medium text-[var(--text-primary)] cursor-pointer select-none">
+            <input
+              type="checkbox"
+              checked={autoSaveEnabled}
+              onChange={(e) => setAutoSaveEnabled(e.target.checked)}
+              className="h-4 w-4 accent-[var(--accent)] cursor-pointer"
+            />
+            <span>Auto-save complete records</span>
+          </label>
         </div>
       )}
 
@@ -803,13 +888,51 @@ export function VoiceNotesPage() {
               )}
             </div>
 
+            {/* Automatic Money & Stock Placement Summary */}
+            {autoSavingNow && (
+              <div className="flex items-center gap-2.5 rounded-[12px] border border-[var(--accent)]/30 bg-[var(--accent-pale)] px-4 py-3 text-[13px] font-medium text-[var(--accent)]">
+                <Loader2 className="h-4 w-4 animate-spin" />
+                <span>Automatically placing your records into Sales, Profit, Expenses, Purchases, and Stock...</span>
+              </div>
+            )}
+
+            {savedOutcomes.length > 0 && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] border border-emerald-500/35 bg-emerald-500/5 px-4 py-2.5">
+                <div className="flex items-center gap-2 text-[13px] font-semibold text-emerald-700">
+                  <CheckCircle2 className="h-4 w-4" />
+                  <span>
+                    {savedOutcomes.length} record{savedOutcomes.length === 1 ? '' : 's'} placed automatically into your shop books
+                  </span>
+                </div>
+                <Link
+                  to={ROUTES.DASHBOARD}
+                  className="text-[12px] font-semibold text-[var(--accent)] hover:underline"
+                >
+                  Open Dashboard
+                </Link>
+              </div>
+            )}
+
+            <VoiceDailyReport
+              shopName={activeMerchant.name}
+              currency={activeMerchant.currency}
+              detectedLanguage={result.detectedLanguage}
+              transcript={result.transcript}
+              englishMeaning={result.englishMeaning}
+              report={result.report}
+              summary={moneySummary}
+              savedOutcomes={savedOutcomes}
+            />
+
             {/* Save All Bar */}
-            {savableDrafts.length > 1 && (
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-[10px] border border-[var(--border)] bg-[var(--surface-muted)] px-4 py-3">
+            {savableDrafts.length > 0 && (
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-[10px] border border-[var(--warning)]/35 bg-[var(--warning-bg)] px-4 py-3">
                 <span className="text-[13px] font-medium text-[var(--text-primary)]">
-                  {savableDrafts.length} records ready to save
+                  {savableDrafts.length} item{savableDrafts.length === 1 ? '' : 's'} need{savableDrafts.length === 1 ? 's' : ''} a quick check before saving
                 </span>
-                <Button onClick={() => void handleSaveAll()}>Save all records</Button>
+                <Button onClick={() => void handleSaveAll()}>
+                  Save {savableDrafts.length === 1 ? 'record' : 'all ready'}
+                </Button>
               </div>
             )}
 
@@ -826,7 +949,11 @@ export function VoiceNotesPage() {
                     return (
                       <div
                         key={item.id}
-                        className="rounded-[12px] border border-[var(--border)] bg-[var(--app-bg)]/50 p-4 sm:p-5"
+                        className={`rounded-[12px] border p-4 sm:p-5 ${
+                          item.saved
+                            ? 'border-emerald-500/35 bg-emerald-500/5'
+                            : 'border-[var(--border)] bg-[var(--app-bg)]/50'
+                        }`}
                       >
                         <div className="mb-3 flex items-center justify-between gap-2">
                           <div className="flex items-center gap-2 text-[13px] font-semibold text-[var(--text-primary)]">
@@ -836,7 +963,7 @@ export function VoiceNotesPage() {
                           {item.saved ? (
                             <span className="inline-flex items-center gap-1 text-[12px] font-semibold text-emerald-600">
                               <CheckCircle2 className="h-4 w-4" />
-                              Saved
+                              {item.outcome?.autoSaved ? 'Saved automatically' : 'Saved'}
                             </span>
                           ) : (
                             <button
@@ -848,6 +975,34 @@ export function VoiceNotesPage() {
                             </button>
                           )}
                         </div>
+                        {item.saved && item.outcome ? (
+                          <div className="flex flex-wrap items-center justify-between gap-2 text-[13px]">
+                            <div>
+                              <p className="font-medium text-[var(--text-primary)]">
+                                {item.outcome.label}
+                                {item.outcome.amount != null
+                                  ? ` · +${formatCurrency(item.outcome.amount, activeMerchant.currency)}`
+                                  : ''}
+                                {item.outcome.profit != null
+                                  ? ` (Profit: ${formatCurrency(item.outcome.profit, activeMerchant.currency)})`
+                                  : ''}
+                              </p>
+                              <p className="mt-0.5 text-[12px] text-[var(--text-secondary)]">
+                                {item.outcome.whereItWent}
+                                {item.outcome.profit == null
+                                  ? ' Set product cost price to calculate profit.'
+                                  : ''}
+                              </p>
+                            </div>
+                            <Link
+                              to={ROUTES.SALES}
+                              className="inline-flex items-center gap-1 text-[12px] font-semibold text-[var(--accent)] hover:underline"
+                            >
+                              View sales <ArrowRight className="h-3.5 w-3.5" />
+                            </Link>
+                          </div>
+                        ) : (
+                        <>
                         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
                           <label className="block text-[12px] text-[var(--text-secondary)]">
                             Product
@@ -948,16 +1103,16 @@ export function VoiceNotesPage() {
                         {item.saveError && (
                           <p className="mt-2 text-[12px] text-[var(--danger)]">{item.saveError}</p>
                         )}
-                        {!item.saved && (
-                          <div className="mt-3 flex justify-end">
-                            <Button
-                              size="sm"
-                              loading={item.saving}
-                              onClick={() => void saveSingleDraft(item)}
-                            >
-                              Save sale
-                            </Button>
-                          </div>
+                        <div className="mt-3 flex justify-end">
+                          <Button
+                            size="sm"
+                            loading={item.saving}
+                            onClick={() => void saveSingleDraft(item)}
+                          >
+                            Save sale
+                          </Button>
+                        </div>
+                        </>
                         )}
                       </div>
                     );
@@ -967,7 +1122,11 @@ export function VoiceNotesPage() {
                     return (
                       <div
                         key={item.id}
-                        className="rounded-[12px] border border-[var(--border)] bg-[var(--app-bg)]/50 p-4 sm:p-5"
+                        className={`rounded-[12px] border p-4 sm:p-5 ${
+                          item.saved
+                            ? 'border-emerald-500/35 bg-emerald-500/5'
+                            : 'border-[var(--border)] bg-[var(--app-bg)]/50'
+                        }`}
                       >
                         <div className="mb-3 flex items-center justify-between gap-2">
                           <div className="flex items-center gap-2 text-[13px] font-semibold text-[var(--text-primary)]">
@@ -977,7 +1136,7 @@ export function VoiceNotesPage() {
                           {item.saved ? (
                             <span className="inline-flex items-center gap-1 text-[12px] font-semibold text-emerald-600">
                               <CheckCircle2 className="h-4 w-4" />
-                              Saved
+                              {item.outcome?.autoSaved ? 'Saved automatically' : 'Saved'}
                             </span>
                           ) : (
                             <button
@@ -989,6 +1148,28 @@ export function VoiceNotesPage() {
                             </button>
                           )}
                         </div>
+                        {item.saved && item.outcome ? (
+                          <div className="flex flex-wrap items-center justify-between gap-2 text-[13px]">
+                            <div>
+                              <p className="font-medium text-[var(--text-primary)]">
+                                {item.outcome.label}
+                                {item.outcome.amount != null
+                                  ? ` · -${formatCurrency(item.outcome.amount, activeMerchant.currency)}`
+                                  : ''}
+                              </p>
+                              <p className="mt-0.5 text-[12px] text-[var(--text-secondary)]">
+                                {item.outcome.whereItWent}
+                              </p>
+                            </div>
+                            <Link
+                              to={ROUTES.EXPENSES}
+                              className="inline-flex items-center gap-1 text-[12px] font-semibold text-[var(--accent)] hover:underline"
+                            >
+                              View expenses <ArrowRight className="h-3.5 w-3.5" />
+                            </Link>
+                          </div>
+                        ) : (
+                        <>
                         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                           <label className="block text-[12px] text-[var(--text-secondary)]">
                             Category
@@ -1052,16 +1233,16 @@ export function VoiceNotesPage() {
                         {item.saveError && (
                           <p className="mt-2 text-[12px] text-[var(--danger)]">{item.saveError}</p>
                         )}
-                        {!item.saved && (
-                          <div className="mt-3 flex justify-end">
-                            <Button
-                              size="sm"
-                              loading={item.saving}
-                              onClick={() => void saveSingleDraft(item)}
-                            >
-                              Save expense
-                            </Button>
-                          </div>
+                        <div className="mt-3 flex justify-end">
+                          <Button
+                            size="sm"
+                            loading={item.saving}
+                            onClick={() => void saveSingleDraft(item)}
+                          >
+                            Save expense
+                          </Button>
+                        </div>
+                        </>
                         )}
                       </div>
                     );
@@ -1071,7 +1252,11 @@ export function VoiceNotesPage() {
                     return (
                       <div
                         key={item.id}
-                        className="rounded-[12px] border border-[var(--border)] bg-[var(--app-bg)]/50 p-4 sm:p-5"
+                        className={`rounded-[12px] border p-4 sm:p-5 ${
+                          item.saved
+                            ? 'border-emerald-500/35 bg-emerald-500/5'
+                            : 'border-[var(--border)] bg-[var(--app-bg)]/50'
+                        }`}
                       >
                         <div className="mb-3 flex items-center justify-between gap-2">
                           <div className="flex items-center gap-2 text-[13px] font-semibold text-[var(--text-primary)]">
@@ -1081,7 +1266,7 @@ export function VoiceNotesPage() {
                           {item.saved ? (
                             <span className="inline-flex items-center gap-1 text-[12px] font-semibold text-emerald-600">
                               <CheckCircle2 className="h-4 w-4" />
-                              Saved
+                              {item.outcome?.autoSaved ? 'Saved automatically' : 'Saved'}
                             </span>
                           ) : (
                             <button
@@ -1093,6 +1278,23 @@ export function VoiceNotesPage() {
                             </button>
                           )}
                         </div>
+                        {item.saved && item.outcome ? (
+                          <div className="flex flex-wrap items-center justify-between gap-2 text-[13px]">
+                            <div>
+                              <p className="font-medium text-[var(--text-primary)]">{item.outcome.label}</p>
+                              <p className="mt-0.5 text-[12px] text-[var(--text-secondary)]">
+                                {item.outcome.whereItWent}
+                              </p>
+                            </div>
+                            <Link
+                              to={ROUTES.INVENTORY}
+                              className="inline-flex items-center gap-1 text-[12px] font-semibold text-[var(--accent)] hover:underline"
+                            >
+                              View inventory <ArrowRight className="h-3.5 w-3.5" />
+                            </Link>
+                          </div>
+                        ) : (
+                        <>
                         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                           <label className="block text-[12px] text-[var(--text-secondary)]">
                             Product
@@ -1168,16 +1370,16 @@ export function VoiceNotesPage() {
                         {item.saveError && (
                           <p className="mt-2 text-[12px] text-[var(--danger)]">{item.saveError}</p>
                         )}
-                        {!item.saved && (
-                          <div className="mt-3 flex justify-end">
-                            <Button
-                              size="sm"
-                              loading={item.saving}
-                              onClick={() => void saveSingleDraft(item)}
-                            >
-                              Save stock loss
-                            </Button>
-                          </div>
+                        <div className="mt-3 flex justify-end">
+                          <Button
+                            size="sm"
+                            loading={item.saving}
+                            onClick={() => void saveSingleDraft(item)}
+                          >
+                            Save stock loss
+                          </Button>
+                        </div>
+                        </>
                         )}
                       </div>
                     );
@@ -1187,28 +1389,135 @@ export function VoiceNotesPage() {
                     return (
                       <div
                         key={item.id}
-                        className="flex flex-wrap items-center justify-between gap-3 rounded-[12px] border border-[var(--border)] bg-[var(--app-bg)]/50 p-4"
+                        className={`rounded-[12px] border p-4 sm:p-5 ${
+                          item.saved
+                            ? 'border-emerald-500/35 bg-emerald-500/5'
+                            : 'border-[var(--border)] bg-[var(--app-bg)]/50'
+                        }`}
                       >
-                        <div className="flex items-start gap-2.5">
-                          <Truck className="mt-0.5 h-4 w-4 shrink-0 text-[var(--accent)]" />
-                          <div className="text-[13px]">
-                            <p className="font-semibold text-[var(--text-primary)]">
-                              Incoming stock: {entry.productName}
-                              {entry.quantity ? ` (${entry.quantity} ${entry.unit})` : ''}
-                            </p>
-                            <p className="text-[var(--text-secondary)]">
-                              Open Purchases to receive this restock cleanly into inventory.
-                            </p>
+                        <div className="mb-3 flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2 text-[13px] font-semibold text-[var(--text-primary)]">
+                            <Truck className="h-4 w-4 text-[var(--accent)]" />
+                            Restock / Goods bought
                           </div>
+                          {item.saved ? (
+                            <span className="inline-flex items-center gap-1 text-[12px] font-semibold text-emerald-600">
+                              <CheckCircle2 className="h-4 w-4" />
+                              {item.outcome?.autoSaved ? 'Saved automatically' : 'Saved'}
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => removeDraft(item.id)}
+                              className="text-[12px] text-[var(--text-secondary)] hover:text-[var(--danger)] cursor-pointer"
+                            >
+                              Remove
+                            </button>
+                          )}
                         </div>
-                        <Button
-                          size="sm"
-                          variant="secondary"
-                          onClick={() => navigate(ROUTES.PURCHASES_NEW)}
-                        >
-                          Receive stock
-                          <ArrowRight className="ml-1.5 inline h-3.5 w-3.5" />
-                        </Button>
+                        {item.saved && item.outcome ? (
+                          <div className="flex flex-wrap items-center justify-between gap-2 text-[13px]">
+                            <div>
+                              <p className="font-medium text-[var(--text-primary)]">{item.outcome.label}</p>
+                              <p className="mt-0.5 text-[12px] text-[var(--text-secondary)]">
+                                {item.outcome.whereItWent}
+                                {item.outcome.amount != null
+                                  ? ` Cost: ${formatCurrency(item.outcome.amount, activeMerchant.currency)}.`
+                                  : ''}
+                              </p>
+                            </div>
+                            <Link
+                              to={ROUTES.PURCHASES}
+                              className="inline-flex items-center gap-1 text-[12px] font-semibold text-[var(--accent)] hover:underline"
+                            >
+                              View purchases <ArrowRight className="h-3.5 w-3.5" />
+                            </Link>
+                          </div>
+                        ) : (
+                          <>
+                            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                              <label className="block text-[12px] text-[var(--text-secondary)]">
+                                Product (matches shelf or creates new)
+                                <select
+                                  value={entry.productId ?? ''}
+                                  onChange={(e) => {
+                                    const prod = merchantProducts.find((p) => p.id === e.target.value);
+                                    updateDraft(item.id, (prev) =>
+                                      prev.type === 'purchase'
+                                        ? {
+                                            ...prev,
+                                            productId: prod?.id ?? null,
+                                            productName: prod?.name ?? prev.productName,
+                                            unit: prod?.baseUnit ?? prev.unit,
+                                          }
+                                        : prev
+                                    );
+                                  }}
+                                  className="mt-1 w-full rounded-[8px] border border-[var(--border)] bg-[var(--surface)] px-2.5 py-2 text-[13px] text-[var(--text-primary)]"
+                                >
+                                  <option value="">Create new: {entry.productName}</option>
+                                  {merchantProducts.map((p) => (
+                                    <option key={p.id} value={p.id}>
+                                      {p.name}
+                                    </option>
+                                  ))}
+                                </select>
+                              </label>
+                              <label className="block text-[12px] text-[var(--text-secondary)]">
+                                Quantity bought
+                                <input
+                                  type="number"
+                                  min="0.01"
+                                  step="any"
+                                  value={entry.quantity ?? ''}
+                                  onChange={(e) =>
+                                    updateDraft(item.id, (prev) =>
+                                      prev.type === 'purchase'
+                                        ? {
+                                            ...prev,
+                                            quantity: e.target.value ? Number(e.target.value) : null,
+                                          }
+                                        : prev
+                                    )
+                                  }
+                                  className="mt-1 w-full rounded-[8px] border border-[var(--border)] bg-[var(--surface)] px-2.5 py-2 text-[13px] text-[var(--text-primary)]"
+                                />
+                              </label>
+                              <label className="block text-[12px] text-[var(--text-secondary)]">
+                                Total cost paid
+                                <input
+                                  type="number"
+                                  min="0"
+                                  step="any"
+                                  value={entry.totalCost ?? ''}
+                                  onChange={(e) =>
+                                    updateDraft(item.id, (prev) =>
+                                      prev.type === 'purchase'
+                                        ? {
+                                            ...prev,
+                                            totalCost: e.target.value ? Number(e.target.value) : null,
+                                          }
+                                        : prev
+                                    )
+                                  }
+                                  className="mt-1 w-full rounded-[8px] border border-[var(--border)] bg-[var(--surface)] px-2.5 py-2 text-[13px] text-[var(--text-primary)]"
+                                />
+                              </label>
+                            </div>
+                            {item.saveError && (
+                              <p className="mt-2 text-[12px] text-[var(--danger)]">{item.saveError}</p>
+                            )}
+                            <div className="mt-3 flex justify-end">
+                              <Button
+                                size="sm"
+                                loading={item.saving}
+                                onClick={() => void saveSingleDraft(item)}
+                              >
+                                Save restock to shelf
+                              </Button>
+                            </div>
+                          </>
+                        )}
                       </div>
                     );
                   }

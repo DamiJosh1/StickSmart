@@ -198,25 +198,30 @@ service cloud.firestore {
     function hasWritableSubscription(merchantId) {
       return parentMerchantExists(merchantId)
         && get(merchantPath(merchantId)).data.status == 'active'
-        && exists(subscriptionPath(merchantId))
         && (
-          getSubscription(merchantId).data.state == 'active'
+          isPlatformAdmin()
           || (
-            getSubscription(merchantId).data.state == 'trialing'
-            && getSubscription(merchantId).data.trialExpiresAt is timestamp
-            && getSubscription(merchantId).data.trialExpiresAt > request.time
-          )
-          || (
-            getSubscription(merchantId).data.state in ['past_due', 'grace_period']
-            && 'graceEndsAt' in getSubscription(merchantId).data
-            && getSubscription(merchantId).data.graceEndsAt is timestamp
-            && getSubscription(merchantId).data.graceEndsAt > request.time
-          )
-          || (
-            getSubscription(merchantId).data.state == 'cancelled'
-            && 'currentPeriodEnd' in getSubscription(merchantId).data
-            && getSubscription(merchantId).data.currentPeriodEnd is timestamp
-            && getSubscription(merchantId).data.currentPeriodEnd > request.time
+            exists(subscriptionPath(merchantId))
+            && (
+              getSubscription(merchantId).data.state == 'active'
+              || (
+                getSubscription(merchantId).data.state == 'trialing'
+                && getSubscription(merchantId).data.trialExpiresAt is timestamp
+                && getSubscription(merchantId).data.trialExpiresAt > request.time
+              )
+              || (
+                getSubscription(merchantId).data.state in ['past_due', 'grace_period']
+                && 'graceEndsAt' in getSubscription(merchantId).data
+                && getSubscription(merchantId).data.graceEndsAt is timestamp
+                && getSubscription(merchantId).data.graceEndsAt > request.time
+              )
+              || (
+                getSubscription(merchantId).data.state == 'cancelled'
+                && 'currentPeriodEnd' in getSubscription(merchantId).data
+                && getSubscription(merchantId).data.currentPeriodEnd is timestamp
+                && getSubscription(merchantId).data.currentPeriodEnd > request.time
+              )
+            )
           )
         );
     }

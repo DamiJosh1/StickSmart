@@ -54,6 +54,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     serverTimeOffsetMs,
     isReadOnly,
     isDemoMode,
+    isPlatformAdmin,
     workspaceSyncError,
     language,
   } = useAppStore();
@@ -271,7 +272,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
         )}
 
-        {!isDemoMode && !isReadOnly && entitlement.isTrialing && (
+        {!isDemoMode && !isReadOnly && !isPlatformAdmin && entitlement.isTrialing && (
           <div
             role="status"
             className="print-hide flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--accent-pale)] px-4 py-1.5 text-[12px] leading-[18px] text-[var(--accent)] md:px-6 min-[1200px]:px-8"

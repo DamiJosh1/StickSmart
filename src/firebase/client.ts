@@ -51,8 +51,7 @@ export function getFirebaseDb(): Firestore {
     const settings =
       typeof window !== 'undefined'
         ? {
-            experimentalForceLongPolling: true,
-            experimentalLongPollingOptions: { timeoutSeconds: 20 },
+            experimentalAutoDetectLongPolling: true,
           }
         : {};
     dbInstance = initializeFirestore(app, settings, firebaseConfig.firestoreDatabaseId);

@@ -14,18 +14,21 @@ import {
 import { useToast } from '../app/ToastContext';
 import { useAppStore } from '../hooks/useAppStore';
 import { ROUTES } from '../routes/routes';
-import { expenseService } from '../services/expenseService';
-import { returnsAndLossService } from '../services/returnsAndLossService';
-import { salesService } from '../services/salesService';
 import {
   analyzeVoiceAudio,
+  enrichVoiceEntriesWithProducts,
+  isVoiceEntryReadyToAutoSave,
   pickSupportedAudioMimeType,
+  saveVoiceEntryToRecords,
+  type SavedVoiceOutcome,
   type VoiceAnalyzeResponse,
   type VoiceParsedEntry,
 } from '../services/voiceService';
+import { formatCurrency } from '../utils/formatters';
 import type { ExpenseCategory, PaymentMethod, StockLossReason } from '../types';
 import { Button } from './Button';
 import { Modal } from './Modal';
+import { VoiceDailyReport } from './VoiceDailyReport';
 
 const EXPENSE_CATEGORIES: ExpenseCategory[] = [
   'Transportation',
@@ -48,6 +51,7 @@ const STOCK_LOSS_REASONS: StockLossReason[] = [
 
 const PAYMENT_METHODS: PaymentMethod[] = ['Cash', 'Transfer', 'POS', 'Credit / unpaid', 'Other'];
 const MAX_RECORD_SECONDS = 120;
+const AUTOSAVE_STORAGE_KEY = 'sticksmart_voice_autosave';
 
 interface DraftEntryState {
   id: string;
@@ -55,6 +59,7 @@ interface DraftEntryState {
   saved: boolean;
   saving: boolean;
   saveError?: string;
+  outcome?: SavedVoiceOutcome;
 }
 
 export interface VoiceNoteModalProps {
@@ -94,6 +99,23 @@ export function VoiceNoteModal({
   const [error, setError] = useState('');
   const [result, setResult] = useState<VoiceAnalyzeResponse | null>(null);
   const [drafts, setDrafts] = useState<DraftEntryState[]>([]);
+  const [autoSavingNow, setAutoSavingNow] = useState(false);
+  const [autoSaveEnabled, setAutoSaveEnabled] = useState<boolean>(() => {
+    try {
+      const saved = window.localStorage.getItem(AUTOSAVE_STORAGE_KEY);
+      return saved === null ? true : saved === 'true';
+    } catch {
+      return true;
+    }
+  });
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(AUTOSAVE_STORAGE_KEY, String(autoSaveEnabled));
+    } catch {
+      // Ignore storage errors
+    }
+  }, [autoSaveEnabled]);
 
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -173,17 +195,41 @@ export function VoiceNoteModal({
         return;
       }
 
-      setResult(analyzed);
-      setDrafts(
-        analyzed.entries.map((entry, idx) => ({
-          id: `vn_${Date.now()}_${idx}`,
-          entry,
-          saved: false,
-          saving: false,
-        }))
-      );
+      const enrichedEntries = enrichVoiceEntriesWithProducts(analyzed.entries, merchantProducts);
+      const enrichedResult: VoiceAnalyzeResponse = { ...analyzed, entries: enrichedEntries };
+      const initialDrafts: DraftEntryState[] = enrichedEntries.map((entry, idx) => ({
+        id: `vn_${Date.now()}_${idx}`,
+        entry,
+        saved: false,
+        saving: false,
+      }));
+
+      setResult(enrichedResult);
+      setDrafts(initialDrafts);
       setStage('review');
-      onTranscriptReady?.(analyzed);
+      onTranscriptReady?.(enrichedResult);
+
+      if (autoSaveEnabled && mode === 'smart_route' && initialDrafts.length > 0) {
+        const ready = initialDrafts.filter((d) =>
+          isVoiceEntryReadyToAutoSave(d.entry, merchantProducts)
+        );
+        if (ready.length > 0) {
+          setAutoSavingNow(true);
+          let savedCount = 0;
+          for (const item of ready) {
+            const ok = await saveSingleDraft(item, enrichedResult, true);
+            if (ok) savedCount += 1;
+          }
+          setAutoSavingNow(false);
+          if (savedCount > 0) {
+            showToast({
+              variant: 'success',
+              title: `${savedCount} record${savedCount === 1 ? '' : 's'} saved automatically`,
+              description: 'Balances, profit, expenses, and shelf stock are updated.',
+            });
+          }
+        }
+      }
     } catch (err) {
       setError(
         err instanceof Error
@@ -388,78 +434,40 @@ export function VoiceNoteModal({
     setDrafts((prev) => prev.filter((d) => d.id !== id));
   };
 
-  const saveSingleDraft = async (item: DraftEntryState): Promise<boolean> => {
+  const saveSingleDraft = async (
+    item: DraftEntryState,
+    resultOverride?: VoiceAnalyzeResponse | null,
+    isAutoSave = false
+  ): Promise<boolean> => {
     if (item.saved || item.saving) return item.saved;
 
     setDrafts((prev) =>
       prev.map((d) => (d.id === item.id ? { ...d, saving: true, saveError: undefined } : d))
     );
 
+    const activeResult = resultOverride ?? result;
     try {
-      const entry = item.entry;
-      if (entry.type === 'sale') {
-        if (!entry.productId) {
-          throw new Error('Choose a matching product from your shelf before saving.');
-        }
-        if (!entry.quantity || entry.quantity <= 0) {
-          throw new Error('Enter the quantity sold.');
-        }
-        const prod = merchantProducts.find((p) => p.id === entry.productId);
-        const unitPrice =
-          entry.unitPrice ??
-          (entry.totalAmount && entry.quantity
-            ? Math.round((entry.totalAmount / entry.quantity) * 100) / 100
-            : prod?.defaultSellingPrice);
-
-        await salesService.createSale({
-          merchantId: activeMerchant.id,
-          items: [
-            {
-              productId: entry.productId,
-              quantity: entry.quantity,
-              unit: entry.unit || prod?.baseUnit || 'piece',
-              unitPrice: unitPrice ?? undefined,
-              isEstimatedQuantity: Boolean(entry.isEstimated),
-            },
-          ],
-          paymentMethod: entry.paymentMethod,
-          customerLabel: entry.customerLabel || undefined,
-          notes: `Recorded via voice note${result?.detectedLanguage ? ` (${result.detectedLanguage})` : ''}: ${result?.transcript || ''}`.slice(0, 300),
-          sellAnyway: true,
-        });
-      } else if (entry.type === 'expense') {
-        if (!entry.amount || entry.amount <= 0) {
-          throw new Error('Enter the expense amount before saving.');
-        }
-        await expenseService.createExpense({
-          merchantId: activeMerchant.id,
-          category: entry.category,
-          description: entry.description || entry.category,
-          amount: entry.amount,
-          paymentMethod: entry.paymentMethod,
-        });
-      } else if (entry.type === 'stock_loss') {
-        if (!entry.productId) {
-          throw new Error('Select the product that was damaged or lost.');
-        }
-        if (!entry.quantity || entry.quantity <= 0) {
-          throw new Error('Enter the quantity lost.');
-        }
-        const prod = merchantProducts.find((p) => p.id === entry.productId);
-        await returnsAndLossService.recordStockLoss({
-          merchantId: activeMerchant.id,
-          productId: entry.productId,
-          quantity: entry.quantity,
-          unit: entry.unit || prod?.baseUnit || 'piece',
-          reason: entry.reason,
-          notes: entry.note || `From voice note: ${result?.englishMeaning || ''}`.slice(0, 240),
-        });
-      } else {
+      const outcome = await saveVoiceEntryToRecords({
+        merchantId: activeMerchant.id,
+        timezone: activeMerchant.timezone,
+        products: merchantProducts,
+        entry: item.entry,
+        detectedLanguage: activeResult?.detectedLanguage,
+        transcript: activeResult?.transcript,
+        englishMeaning: activeResult?.englishMeaning,
+        autoSaved: isAutoSave,
+      });
+      if (!outcome) {
+        setDrafts((prev) =>
+          prev.map((d) => (d.id === item.id ? { ...d, saving: false } : d))
+        );
         return false;
       }
 
       setDrafts((prev) =>
-        prev.map((d) => (d.id === item.id ? { ...d, saving: false, saved: true } : d))
+        prev.map((d) =>
+          d.id === item.id ? { ...d, saving: false, saved: true, outcome } : d
+        )
       );
       return true;
     } catch (err) {
@@ -481,8 +489,75 @@ export function VoiceNoteModal({
   const savableDrafts = drafts.filter(
     (d) =>
       !d.saved &&
-      (d.entry.type === 'sale' || d.entry.type === 'expense' || d.entry.type === 'stock_loss')
+      (d.entry.type === 'sale' ||
+        d.entry.type === 'expense' ||
+        d.entry.type === 'stock_loss' ||
+        d.entry.type === 'purchase')
   );
+
+  const savedOutcomes = useMemo(
+    () => drafts.filter((d) => d.saved && d.outcome).map((d) => d.outcome!),
+    [drafts]
+  );
+
+  const moneySummary = useMemo(() => {
+    let salesTotal = 0;
+    let salesCount = 0;
+    let profitTotal = 0;
+    let hasKnownProfit = false;
+    let hasUnknownCostSale = false;
+    let expensesTotal = 0;
+    let expensesCount = 0;
+    let purchasesTotal = 0;
+    let purchasesCount = 0;
+    let restockUnits = 0;
+    let lossUnits = 0;
+    let lossCount = 0;
+    const byPayment: Record<string, number> = {};
+
+    for (const o of savedOutcomes) {
+      if (o.kind === 'sale') {
+        salesCount += 1;
+        if (o.amount != null) {
+          salesTotal += o.amount;
+          const pm = o.paymentMethod || 'Cash';
+          byPayment[pm] = (byPayment[pm] || 0) + o.amount;
+        }
+        if (o.profit != null) {
+          profitTotal += o.profit;
+          hasKnownProfit = true;
+        } else {
+          hasUnknownCostSale = true;
+        }
+      } else if (o.kind === 'expense') {
+        expensesCount += 1;
+        if (o.amount != null) expensesTotal += o.amount;
+      } else if (o.kind === 'purchase') {
+        purchasesCount += 1;
+        if (o.amount != null) purchasesTotal += o.amount;
+        if (o.quantityDelta && o.quantityDelta > 0) restockUnits += o.quantityDelta;
+      } else if (o.kind === 'stock_loss') {
+        lossCount += 1;
+        if (o.quantityDelta && o.quantityDelta < 0) lossUnits += Math.abs(o.quantityDelta);
+      }
+    }
+
+    return {
+      salesTotal,
+      salesCount,
+      profitTotal,
+      hasKnownProfit,
+      hasUnknownCostSale,
+      expensesTotal,
+      expensesCount,
+      purchasesTotal,
+      purchasesCount,
+      restockUnits,
+      lossUnits,
+      lossCount,
+      byPayment,
+    };
+  }, [savedOutcomes]);
 
   const handleSaveAll = async () => {
     let okCount = 0;
@@ -494,7 +569,7 @@ export function VoiceNoteModal({
       showToast({
         variant: 'success',
         title: `${okCount} record(s) saved from voice note`,
-        description: 'Your shop records and live balance updated automatically.',
+        description: 'Your sales, profit, expenses, purchases, and stock balance updated automatically.',
       });
     }
   };
@@ -570,6 +645,18 @@ export function VoiceNoteModal({
               Upload voice note
             </Button>
           </div>
+
+          {mode === 'smart_route' && (
+            <label className="mt-4 inline-flex items-center gap-2 text-[12px] font-medium text-[var(--text-secondary)] cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={autoSaveEnabled}
+                onChange={(e) => setAutoSaveEnabled(e.target.checked)}
+                className="h-4 w-4 accent-[var(--accent)] cursor-pointer"
+              />
+              <span>Auto-save complete records</span>
+            </label>
+          )}
         </div>
       )}
 
@@ -668,6 +755,88 @@ export function VoiceNoteModal({
             )}
           </div>
 
+          {autoSavingNow && (
+            <div className="flex items-center gap-2 rounded-[10px] border border-[var(--accent)]/30 bg-[var(--accent-pale)] px-3.5 py-2.5 text-[12px] font-medium text-[var(--accent)]">
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              <span>Automatically placing your records in the right place...</span>
+            </div>
+          )}
+
+          {savedOutcomes.length > 0 && (
+            <div className="rounded-[10px] border border-emerald-500/35 bg-emerald-500/5 p-3.5">
+              <div className="flex items-center gap-1.5 text-[12px] font-semibold text-emerald-700">
+                <CheckCircle2 className="h-4 w-4" />
+                <span>
+                  {savedOutcomes.length} record{savedOutcomes.length === 1 ? '' : 's'} placed automatically
+                </span>
+              </div>
+              <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                {moneySummary.salesCount > 0 && (
+                  <div className="rounded-[8px] border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-[12px]">
+                    <span className="text-[var(--text-secondary)]">Sales (Main balance): </span>
+                    <strong className="tabular-nums text-[var(--text-primary)]">
+                      +{formatCurrency(moneySummary.salesTotal, activeMerchant.currency)}
+                    </strong>
+                    <span className="ml-1.5 text-[var(--text-tertiary)]">
+                      ({Object.keys(moneySummary.byPayment).join(', ')})
+                    </span>
+                  </div>
+                )}
+                {moneySummary.salesCount > 0 && (
+                  <div className="rounded-[8px] border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-[12px]">
+                    <span className="text-[var(--text-secondary)]">Profit: </span>
+                    <strong className="tabular-nums text-emerald-700">
+                      {moneySummary.hasKnownProfit
+                        ? formatCurrency(moneySummary.profitTotal, activeMerchant.currency)
+                        : 'Set cost price'}
+                    </strong>
+                  </div>
+                )}
+                {moneySummary.expensesCount > 0 && (
+                  <div className="rounded-[8px] border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-[12px]">
+                    <span className="text-[var(--text-secondary)]">Expenses deducted: </span>
+                    <strong className="tabular-nums text-amber-700">
+                      -{formatCurrency(moneySummary.expensesTotal, activeMerchant.currency)}
+                    </strong>
+                  </div>
+                )}
+                {moneySummary.purchasesCount > 0 && (
+                  <div className="rounded-[8px] border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-[12px]">
+                    <span className="text-[var(--text-secondary)]">Restock added: </span>
+                    <strong className="tabular-nums text-[var(--accent)]">
+                      +{moneySummary.restockUnits} unit(s)
+                      {moneySummary.purchasesTotal > 0
+                        ? ` (${formatCurrency(moneySummary.purchasesTotal, activeMerchant.currency)})`
+                        : ''}
+                    </strong>
+                  </div>
+                )}
+                {moneySummary.lossCount > 0 && (
+                  <div className="rounded-[8px] border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-[12px]">
+                    <span className="text-[var(--text-secondary)]">Stock lost: </span>
+                    <strong className="tabular-nums text-[var(--danger)]">
+                      -{moneySummary.lossUnits} unit(s)
+                    </strong>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
+          {result.report && (
+            <VoiceDailyReport
+              shopName={activeMerchant.name}
+              currency={activeMerchant.currency}
+              detectedLanguage={result.detectedLanguage}
+              transcript={result.transcript}
+              englishMeaning={result.englishMeaning}
+              report={result.report}
+              summary={moneySummary}
+              savedOutcomes={savedOutcomes}
+              compact
+            />
+          )}
+
           {drafts.length === 0 ? (
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-[10px] border border-[var(--border)] bg-[var(--surface)] p-4 text-[13px]">
               <span className="text-[var(--text-secondary)]">
@@ -721,9 +890,9 @@ export function VoiceNoteModal({
                       </span>
                       <div className="flex items-center gap-2">
                         {item.saved ? (
-                          <span className="inline-flex items-center gap-1 text-[12px] font-semibold text-[var(--success)]">
+                          <span className="inline-flex items-center gap-1 text-[12px] font-semibold text-emerald-700">
                             <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
-                            Saved
+                            {item.outcome?.autoSaved ? 'Saved automatically' : 'Saved'}
                           </span>
                         ) : (
                           <button
@@ -737,6 +906,23 @@ export function VoiceNoteModal({
                         )}
                       </div>
                     </div>
+
+                    {item.saved && item.outcome && (
+                      <div className="text-[12px]">
+                        <p className="font-medium text-[var(--text-primary)]">
+                          {item.outcome.label}
+                          {item.outcome.amount != null
+                            ? ` · ${item.outcome.kind === 'expense' ? '-' : ''}${formatCurrency(item.outcome.amount, activeMerchant.currency)}`
+                            : ''}
+                          {item.outcome.profit != null
+                            ? ` (Profit: ${formatCurrency(item.outcome.profit, activeMerchant.currency)})`
+                            : ''}
+                        </p>
+                        <p className="mt-0.5 text-[var(--text-secondary)]">
+                          {item.outcome.whereItWent}
+                        </p>
+                      </div>
+                    )}
 
                     {entry.type === 'sale' && !item.saved && (
                       <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-12">
@@ -961,22 +1147,71 @@ export function VoiceNoteModal({
                       </div>
                     )}
 
-                    {entry.type === 'purchase' && (
-                      <div className="flex flex-wrap items-center justify-between gap-2 text-[12px] text-[var(--text-secondary)]">
-                        <span>
-                          Restock: <strong className="text-[var(--text-primary)]">{entry.quantity ?? ''} {entry.unit} {entry.productName}</strong>
-                          {entry.totalCost != null ? ` (₦${entry.totalCost.toLocaleString('en-NG')})` : ''}
-                        </span>
-                        <Button
-                          size="sm"
-                          variant="secondary"
-                          onClick={() => {
-                            onClose();
-                            navigate(ROUTES.PURCHASES_NEW);
-                          }}
-                        >
-                          Open Receive Stock <ArrowRight className="ml-1 h-3.5 w-3.5" />
-                        </Button>
+                    {entry.type === 'purchase' && !item.saved && (
+                      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-12">
+                        <div className="sm:col-span-6">
+                          <label className="mb-1 block text-[11px] text-[var(--text-secondary)]">
+                            Product (matches shelf or creates new)
+                          </label>
+                          <select
+                            value={entry.productId ?? ''}
+                            onChange={(e) => {
+                              const prod = merchantProducts.find((p) => p.id === e.target.value);
+                              updateDraft(item.id, (prev) =>
+                                prev.type === 'purchase'
+                                  ? {
+                                      ...prev,
+                                      productId: prod?.id ?? null,
+                                      productName: prod?.name ?? prev.productName,
+                                      unit: prod?.baseUnit ?? prev.unit,
+                                    }
+                                  : prev
+                              );
+                            }}
+                            className="min-h-[44px] w-full rounded-[8px] border border-[var(--border)] bg-[var(--app-bg)] px-2.5 text-[14px] sm:min-h-[38px] sm:text-[12px]"
+                          >
+                            <option value="">Create new: {entry.productName}</option>
+                            {merchantProducts.map((p) => (
+                              <option key={p.id} value={p.id}>
+                                {p.name} ({p.baseUnit})
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                        <div className="sm:col-span-3">
+                          <label className="mb-1 block text-[11px] text-[var(--text-secondary)]">Qty bought</label>
+                          <input
+                            type="number"
+                            min="0.01"
+                            step="any"
+                            value={entry.quantity ?? ''}
+                            onChange={(e) =>
+                              updateDraft(item.id, (prev) =>
+                                prev.type === 'purchase'
+                                  ? { ...prev, quantity: e.target.value ? Number(e.target.value) : null }
+                                  : prev
+                              )
+                            }
+                            className="min-h-[44px] w-full rounded-[8px] border border-[var(--border)] bg-[var(--app-bg)] px-2.5 text-[14px] sm:min-h-[38px] sm:text-[12px] tabular-nums"
+                          />
+                        </div>
+                        <div className="sm:col-span-3">
+                          <label className="mb-1 block text-[11px] text-[var(--text-secondary)]">Total cost</label>
+                          <input
+                            type="number"
+                            min="0"
+                            step="any"
+                            value={entry.totalCost ?? ''}
+                            onChange={(e) =>
+                              updateDraft(item.id, (prev) =>
+                                prev.type === 'purchase'
+                                  ? { ...prev, totalCost: e.target.value ? Number(e.target.value) : null }
+                                  : prev
+                              )
+                            }
+                            className="min-h-[44px] w-full rounded-[8px] border border-[var(--border)] bg-[var(--app-bg)] px-2.5 text-[14px] sm:min-h-[38px] sm:text-[12px] tabular-nums"
+                          />
+                        </div>
                       </div>
                     )}
 
@@ -1006,7 +1241,10 @@ export function VoiceNoteModal({
                     )}
 
                     {!item.saved &&
-                      (entry.type === 'sale' || entry.type === 'expense' || entry.type === 'stock_loss') && (
+                      (entry.type === 'sale' ||
+                        entry.type === 'expense' ||
+                        entry.type === 'stock_loss' ||
+                        entry.type === 'purchase') && (
                         <div className="mt-2.5 flex justify-end">
                           <Button
                             size="sm"

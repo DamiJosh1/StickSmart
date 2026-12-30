@@ -51,6 +51,39 @@ let merchantTxUnsub: Unsubscribe | null = null;
 let merchantInvUnsub: Unsubscribe | null = null;
 let merchantBillingNotifUnsub: Unsubscribe | null = null;
 let observedBillingMerchantId = '';
+const upgradedAdminMerchants = new Set<string>();
+
+export const ADMIN_FREE_PLAN_NAME = 'Platform Admin (Free)';
+export const ADMIN_FREE_LIMITS = {
+  maxStores: 999,
+  maxStaff: 999,
+  maxProducts: 100000,
+  aiScansPerMonth: 99999,
+} as const;
+
+export function isAdminFreeUser(snapshot: AppStateSnapshot = getStoreState()): boolean {
+  if (snapshot.isDemoMode) return false;
+  if (snapshot.isPlatformAdmin) return true;
+  const fbUser = auth.currentUser;
+  const email = snapshot.user?.email || fbUser?.email;
+  const verified = Boolean(fbUser?.emailVerified || snapshot.user?.emailVerified);
+  return verified && isBootstrapSuperAdminEmail(email);
+}
+
+export function canManageCompSubscription(
+  snapshot: AppStateSnapshot = getStoreState(),
+  emailVerified = Boolean(auth.currentUser?.emailVerified || snapshot.user?.emailVerified)
+): boolean {
+  if (snapshot.isDemoMode || !emailVerified) return false;
+  const email = snapshot.user?.email || auth.currentUser?.email;
+  if (isBootstrapSuperAdminEmail(email)) return true;
+  const profile = snapshot.platformAdminProfile;
+  return Boolean(
+    profile &&
+      profile.status === 'active' &&
+      (profile.role === 'platform_super_admin' || profile.role === 'billing_admin')
+  );
+}
 
 export function clearBillingSubscriptions(): void {
   plansUnsub?.();
@@ -68,6 +101,7 @@ export function clearBillingSubscriptions(): void {
   merchantBillingNotifUnsub?.();
   merchantBillingNotifUnsub = null;
   observedBillingMerchantId = '';
+  upgradedAdminMerchants.clear();
 }
 
 export function getServerNowMs(snapshot: AppStateSnapshot = getStoreState()): number {
@@ -153,6 +187,40 @@ export function getEvaluatedEntitlementForState(
   merchantId = snapshot.activeMerchantId
 ): EvaluatedEntitlement {
   const merchant = snapshot.merchants.find((m) => m.id === merchantId);
+  const myMembership = snapshot.memberships.find(
+    (m) => m.merchantId === merchantId && m.uid === snapshot.user?.id
+  );
+  const isAdminWorkspace = !myMembership || myMembership.roleId === 'owner';
+  if (
+    isAdminFreeUser(snapshot) &&
+    isAdminWorkspace &&
+    merchant?.status !== 'suspended'
+  ) {
+    return {
+      state: 'active',
+      planId: 'business',
+      planName: ADMIN_FREE_PLAN_NAME,
+      limits: { ...ADMIN_FREE_LIMITS },
+      isTrialing: false,
+      isPaidActive: true,
+      isInGracePeriod: false,
+      isSuspended: false,
+      isExpired: false,
+      isReadOnly: false,
+      canWrite: true,
+      canExport: true,
+      canUseAi: true,
+      trialDaysRemaining: null,
+      graceDaysRemaining: null,
+      periodDaysRemaining: null,
+      storeLimitReached: false,
+      staffLimitReached: false,
+      productLimitReached: false,
+      aiLimitReached: false,
+      aiScansRemaining: ADMIN_FREE_LIMITS.aiScansPerMonth,
+    };
+  }
+
   const effectiveSub =
     merchantId === snapshot.activeMerchantId
       ? resolveEffectiveSubscription(snapshot)
@@ -417,6 +485,7 @@ export const billingService = {
         }
         const sub = mapFirestoreSubscription(snap.data() as Record<string, unknown>);
         setStoreState((prev) => ({ ...prev, merchantSubscription: sub }));
+        void this.upgradeAdminWorkspaceSubscriptionIfNeeded(merchantId, sub);
       },
       (error) => {
         console.warn('[billingService] Unable to read merchant subscription:', error.message);
@@ -553,7 +622,32 @@ export const billingService = {
       const starterLimits = DEFAULT_PLANS[0].limits;
       const usageMonth = getCurrentUsageMonth(serverNowMs);
 
-      if (!alreadyUsedTrial) {
+      if (
+        myMembership.roleId === 'owner' &&
+        canManageCompSubscription(state, Boolean(fbUser.emailVerified))
+      ) {
+        await setDoc(subRef, {
+          merchantId,
+          planId: 'business',
+          planVersion: 1,
+          planNameSnapshot: ADMIN_FREE_PLAN_NAME,
+          state: 'active',
+          preferredCurrency,
+          preferredInterval: 'monthly',
+          provider: 'admin_comp',
+          cancelAtPeriodEnd: false,
+          comped: true,
+          manualOverride: true,
+          manualOverrideReason: 'Permanent free workspace access for Platform Admin.',
+          lockedLimits: { ...ADMIN_FREE_LIMITS },
+          aiUsageMonth: usageMonth,
+          aiScansUsedThisMonth: 0,
+          createdByUid: fbUser.uid,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+          updatedByUid: fbUser.uid,
+        });
+      } else if (!alreadyUsedTrial) {
         const trialExpiry = Timestamp.fromMillis(serverNowMs + 7 * 24 * 60 * 60 * 1000);
         await setDoc(subRef, {
           merchantId,
@@ -602,6 +696,49 @@ export const billingService = {
       }
     } catch {
       // Non-fatal if another member created it concurrently
+    }
+  },
+
+  async upgradeAdminWorkspaceSubscriptionIfNeeded(
+    merchantId: string,
+    sub: MerchantSubscriptionDoc
+  ): Promise<void> {
+    if (upgradedAdminMerchants.has(merchantId)) return;
+    const fbUser = auth.currentUser;
+    if (!fbUser || !fbUser.emailVerified) return;
+    const state = getStoreState();
+    if (state.isDemoMode) return;
+    if (!canManageCompSubscription(state, Boolean(fbUser.emailVerified))) return;
+    const myMembership = state.memberships.find(
+      (m) => m.merchantId === merchantId && m.uid === fbUser.uid
+    );
+    if (!myMembership || myMembership.roleId !== 'owner') return;
+    if (sub.state === 'suspended' || sub.provider === 'paystack') return;
+    const needsUpgrade =
+      sub.state === 'trialing' ||
+      sub.state === 'incomplete' ||
+      sub.state === 'expired' ||
+      (sub.provider === 'admin_comp' && sub.planNameSnapshot !== ADMIN_FREE_PLAN_NAME);
+    if (!needsUpgrade) return;
+
+    upgradedAdminMerchants.add(merchantId);
+    try {
+      await updateDoc(doc(db, 'merchant_subscriptions', merchantId), {
+        planId: 'business',
+        planNameSnapshot: ADMIN_FREE_PLAN_NAME,
+        state: 'active',
+        provider: 'admin_comp',
+        cancelAtPeriodEnd: false,
+        comped: true,
+        manualOverride: true,
+        manualOverrideReason: 'Permanent free workspace access for Platform Admin.',
+        lockedLimits: { ...ADMIN_FREE_LIMITS },
+        updatedAt: serverTimestamp(),
+        updatedByUid: fbUser.uid,
+      });
+    } catch {
+      // Allow retry later if a transient network/rules issue occurred
+      upgradedAdminMerchants.delete(merchantId);
     }
   },
 

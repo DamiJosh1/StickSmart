@@ -376,7 +376,9 @@ export function Sidebar({
                   </span>
                   <div className="min-w-0">
                     <p className="truncate text-[12px] font-semibold text-[var(--text-primary)]">
-                      {entitlement.isTrialing
+                      {entitlement.planName === 'Platform Admin (Free)'
+                        ? 'Admin Access · Free'
+                        : entitlement.isTrialing
                         ? trialCountdown
                           ? `Day ${trialCountdown.currentDay}/${trialCountdown.totalDays} · ${trialCountdown.label}`
                           : `${entitlement.trialDaysRemaining ?? 0}d left in trial`
@@ -385,7 +387,9 @@ export function Sidebar({
                         : 'Restore workspace'}
                     </p>
                     <p className="truncate text-[11px] text-[var(--text-tertiary)]">
-                      {entitlement.isPaidActive
+                      {entitlement.planName === 'Platform Admin (Free)'
+                        ? 'Unlimited workspace access'
+                        : entitlement.isPaidActive
                         ? 'Manage subscription & limits'
                         : 'Starter · Growth · Business'}
                     </p>
@@ -399,7 +403,13 @@ export function Sidebar({
                   }}
                   className="mt-2.5 flex min-h-[32px] w-full items-center justify-center gap-1 rounded-[8px] border border-[var(--accent)]/25 bg-[var(--surface)] px-2.5 text-[12px] font-semibold text-[var(--accent)] transition-colors hover:bg-[var(--accent-pale)] cursor-pointer"
                 >
-                  <span>{entitlement.isPaidActive ? 'Manage Plan' : 'Upgrade Plan'}</span>
+                  <span>
+                    {entitlement.planName === 'Platform Admin (Free)'
+                      ? 'Billing & Plans'
+                      : entitlement.isPaidActive
+                      ? 'Manage Plan'
+                      : 'Upgrade Plan'}
+                  </span>
                   <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
                 </button>
               </div>

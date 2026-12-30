@@ -5,6 +5,12 @@ import { getAuthIdToken } from './authService';
 import { billingService } from './billingService';
 import { getStoreState } from './dataStore';
 
+import { expenseService } from './expenseService';
+import { purchaseService } from './purchaseService';
+import { returnsAndLossService } from './returnsAndLossService';
+import { salesService } from './salesService';
+import { toBusinessDate } from '../utils/money';
+
 export type VoiceEntrySale = {
   type: 'sale';
   productId: string | null;
@@ -40,6 +46,7 @@ export type VoiceEntryStockLoss = {
 
 export type VoiceEntryPurchase = {
   type: 'purchase';
+  productId?: string | null;
   productName: string;
   quantity: number | null;
   unit: string;
@@ -47,6 +54,19 @@ export type VoiceEntryPurchase = {
   supplierName?: string | null;
   note?: string;
 };
+
+export interface SavedVoiceOutcome {
+  kind: 'sale' | 'expense' | 'stock_loss' | 'purchase';
+  reference?: string;
+  amount: number | null;
+  profit?: number | null;
+  paymentMethod?: PaymentMethod;
+  quantityDelta?: number;
+  unit?: string;
+  label: string;
+  whereItWent: string;
+  autoSaved?: boolean;
+}
 
 export type VoiceEntryQuestion = {
   type: 'question';
@@ -61,6 +81,23 @@ export type VoiceParsedEntry =
   | VoiceEntryPurchase
   | VoiceEntryQuestion;
 
+export interface VoiceCustomerFollowUp {
+  name: string;
+  note: string;
+}
+
+export interface VoiceReport {
+  headline: string;
+  businessMood: 'positive' | 'mixed' | 'caution' | 'neutral';
+  keyHighlights: string[];
+  cashflowNarrative: string;
+  actionItems: string[];
+  watchouts: string[];
+  customerFollowUps: VoiceCustomerFollowUp[];
+  shareableWhatsappNote: string;
+  nextVoiceTip: string;
+}
+
 export interface VoiceAnalyzeResponse {
   hasSpeech: boolean;
   detectedLanguage: string;
@@ -68,6 +105,7 @@ export interface VoiceAnalyzeResponse {
   englishMeaning: string;
   summary: string;
   entries: VoiceParsedEntry[];
+  report?: VoiceReport;
 }
 
 export function pickSupportedAudioMimeType(): string {
@@ -320,3 +358,320 @@ export async function analyzeTextNote(params: {
 
   return data;
 }
+
+function normalizeMatchText(raw: string): string {
+  return raw
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function matchProductForVoiceEntry(
+  products: Product[],
+  productId?: string | null,
+  spokenName?: string | null
+): Product | null {
+  if (productId) {
+    const byId = products.find((p) => p.id === productId);
+    if (byId) return byId;
+  }
+  const query = normalizeMatchText(spokenName || '');
+  if (!query || query.length < 2) return null;
+
+  const exact = products.find((p) => {
+    if (normalizeMatchText(p.name) === query) return true;
+    return (p.aliases ?? []).some((a) => normalizeMatchText(a) === query);
+  });
+  if (exact) return exact;
+
+  const substringMatches = products.filter((p) => {
+    const name = normalizeMatchText(p.name);
+    if (name && (name.includes(query) || query.includes(name))) return true;
+    return (p.aliases ?? []).some((a) => {
+      const alias = normalizeMatchText(a);
+      return alias && (alias.includes(query) || query.includes(alias));
+    });
+  });
+  if (substringMatches.length === 1) return substringMatches[0];
+
+  const qTokens = query.split(' ').filter((t) => t.length >= 2);
+  if (qTokens.length === 0) return null;
+  let best: { product: Product; score: number } | null = null;
+  let secondScore = 0;
+  for (const p of products) {
+    const hay = normalizeMatchText([p.name, ...(p.aliases ?? [])].join(' '));
+    const hits = qTokens.filter((t) => hay.includes(t)).length;
+    const score = hits / qTokens.length;
+    if (hits > 0 && (!best || score > best.score)) {
+      secondScore = best?.score ?? 0;
+      best = { product: p, score };
+    } else if (hits > 0 && score > secondScore) {
+      secondScore = score;
+    }
+  }
+  if (best && best.score >= 0.6 && best.score > secondScore) {
+    return best.product;
+  }
+  return null;
+}
+
+export function enrichVoiceEntriesWithProducts(
+  entries: VoiceParsedEntry[],
+  products: Product[]
+): VoiceParsedEntry[] {
+  return entries.map((entry) => {
+    if (entry.type === 'sale') {
+      const matched = matchProductForVoiceEntry(products, entry.productId, entry.productName);
+      if (!matched) return entry;
+      const derivedUnitPrice =
+        entry.unitPrice ??
+        (entry.totalAmount != null && entry.quantity && entry.quantity > 0
+          ? Math.round((entry.totalAmount / entry.quantity) * 100) / 100
+          : matched.defaultSellingPrice ?? null);
+      const derivedTotal =
+        entry.totalAmount ??
+        (derivedUnitPrice != null && entry.quantity && entry.quantity > 0
+          ? Math.round(derivedUnitPrice * entry.quantity * 100) / 100
+          : null);
+      return {
+        ...entry,
+        productId: matched.id,
+        productName: matched.name,
+        unit:
+          entry.unit && entry.unit !== 'piece'
+            ? entry.unit
+            : matched.baseUnit || entry.unit || 'piece',
+        unitPrice: derivedUnitPrice,
+        totalAmount: derivedTotal,
+      };
+    }
+    if (entry.type === 'stock_loss') {
+      const matched = matchProductForVoiceEntry(products, entry.productId, entry.productName);
+      if (!matched) return entry;
+      return {
+        ...entry,
+        productId: matched.id,
+        productName: matched.name,
+        unit:
+          entry.unit && entry.unit !== 'piece'
+            ? entry.unit
+            : matched.baseUnit || entry.unit || 'piece',
+      };
+    }
+    if (entry.type === 'purchase') {
+      const matched = matchProductForVoiceEntry(products, entry.productId, entry.productName);
+      if (!matched) return entry;
+      return {
+        ...entry,
+        productId: matched.id,
+        productName: matched.name,
+        unit:
+          entry.unit && entry.unit !== 'piece'
+            ? entry.unit
+            : matched.baseUnit || entry.unit || 'piece',
+      };
+    }
+    return entry;
+  });
+}
+
+export function isVoiceEntryReadyToAutoSave(
+  entry: VoiceParsedEntry,
+  products: Product[]
+): boolean {
+  if (entry.type === 'sale') {
+    if (!entry.productId || !entry.quantity || entry.quantity <= 0) return false;
+    const prod = products.find((p) => p.id === entry.productId);
+    if (!prod) return false;
+    return (
+      (entry.unitPrice != null && entry.unitPrice > 0) ||
+      (entry.totalAmount != null && entry.totalAmount > 0) ||
+      (prod.defaultSellingPrice != null && prod.defaultSellingPrice > 0)
+    );
+  }
+  if (entry.type === 'expense') {
+    return Boolean(entry.amount && entry.amount > 0 && (entry.description || entry.category));
+  }
+  if (entry.type === 'stock_loss') {
+    return Boolean(entry.productId && entry.quantity && entry.quantity > 0);
+  }
+  if (entry.type === 'purchase') {
+    return Boolean(
+      entry.quantity && entry.quantity > 0 && (entry.productId || entry.productName?.trim())
+    );
+  }
+  return false;
+}
+
+export async function saveVoiceEntryToRecords(params: {
+  merchantId: string;
+  timezone?: string;
+  products: Product[];
+  entry: VoiceParsedEntry;
+  detectedLanguage?: string;
+  transcript?: string;
+  englishMeaning?: string;
+  autoSaved?: boolean;
+}): Promise<SavedVoiceOutcome | null> {
+  const { merchantId, timezone = 'Africa/Lagos', products, entry, autoSaved } = params;
+
+  if (entry.type === 'sale') {
+    if (!entry.productId) {
+      throw new Error('Choose a matching product from your shelf before saving.');
+    }
+    if (!entry.quantity || entry.quantity <= 0) {
+      throw new Error('Enter the quantity sold.');
+    }
+    const prod = products.find((p) => p.id === entry.productId);
+    const unitPrice =
+      entry.unitPrice ??
+      (entry.totalAmount != null && entry.quantity > 0
+        ? Math.round((entry.totalAmount / entry.quantity) * 100) / 100
+        : prod?.defaultSellingPrice);
+    const unit = entry.unit || prod?.baseUnit || 'piece';
+
+    const sale = await salesService.createSale({
+      merchantId,
+      items: [
+        {
+          productId: entry.productId,
+          quantity: entry.quantity,
+          unit,
+          unitPrice: unitPrice ?? undefined,
+          isEstimatedQuantity: Boolean(entry.isEstimated),
+        },
+      ],
+      paymentMethod: entry.paymentMethod,
+      customerLabel: entry.customerLabel || undefined,
+      notes: `Recorded via voice notes${params.detectedLanguage ? ` (${params.detectedLanguage})` : ''}: ${params.transcript || ''}`.slice(
+        0,
+        300
+      ),
+      sellAnyway: true,
+    });
+
+    const firstItem = sale.items[0];
+    const profit =
+      firstItem && firstItem.unitCostSnapshot != null && firstItem.lineTotal != null
+        ? Math.round(
+            (firstItem.lineTotal - firstItem.unitCostSnapshot * firstItem.baseUnitQuantity) * 100
+          ) / 100
+        : null;
+    const balanceDest =
+      entry.paymentMethod === 'Credit / unpaid'
+        ? 'Customer debt (unpaid)'
+        : `${entry.paymentMethod} balance`;
+
+    return {
+      kind: 'sale',
+      reference: sale.reference,
+      amount: sale.totalAmount ?? entry.totalAmount ?? null,
+      profit,
+      paymentMethod: entry.paymentMethod,
+      quantityDelta: -entry.quantity,
+      unit,
+      label: `${entry.quantity} ${unit} ${prod?.name ?? entry.productName}`,
+      whereItWent: `Added to Sales & ${balanceDest}. Deducted ${entry.quantity} ${unit} from shelf stock.`,
+      autoSaved,
+    };
+  }
+
+  if (entry.type === 'expense') {
+    if (!entry.amount || entry.amount <= 0) {
+      throw new Error('Enter the expense amount before saving.');
+    }
+    const expense = await expenseService.createExpense({
+      merchantId,
+      category: entry.category,
+      description: entry.description || entry.category,
+      amount: entry.amount,
+      paymentMethod: entry.paymentMethod,
+    });
+
+    return {
+      kind: 'expense',
+      reference: expense.reference,
+      amount: expense.amount,
+      paymentMethod: expense.paymentMethod,
+      label: `${expense.description} (${expense.category})`,
+      whereItWent: `Deducted from ${expense.paymentMethod} & Money left under Operating Expenses. Shelf stock untouched.`,
+      autoSaved,
+    };
+  }
+
+  if (entry.type === 'stock_loss') {
+    if (!entry.productId) {
+      throw new Error('Select the product that was damaged or lost.');
+    }
+    if (!entry.quantity || entry.quantity <= 0) {
+      throw new Error('Enter the quantity lost.');
+    }
+    const prod = products.find((p) => p.id === entry.productId);
+    const unit = entry.unit || prod?.baseUnit || 'piece';
+    await returnsAndLossService.recordStockLoss({
+      merchantId,
+      productId: entry.productId,
+      quantity: entry.quantity,
+      unit,
+      reason: entry.reason,
+      notes: entry.note || `From voice note: ${params.englishMeaning || ''}`.slice(0, 240),
+    });
+
+    return {
+      kind: 'stock_loss',
+      amount: null,
+      quantityDelta: -entry.quantity,
+      unit,
+      label: `${entry.quantity} ${unit} ${prod?.name ?? entry.productName} (${entry.reason})`,
+      whereItWent: `Removed ${entry.quantity} ${unit} from shelf stock under Stock Loss (${entry.reason}).`,
+      autoSaved,
+    };
+  }
+
+  if (entry.type === 'purchase') {
+    if (!entry.quantity || entry.quantity <= 0) {
+      throw new Error('Enter the quantity bought to restock.');
+    }
+    const matched = matchProductForVoiceEntry(products, entry.productId, entry.productName);
+    const unit = entry.unit || matched?.baseUnit || 'piece';
+    const costPerUnit =
+      entry.totalCost != null && entry.totalCost >= 0
+        ? Math.round((entry.totalCost / entry.quantity) * 100) / 100
+        : matched?.currentCost ?? undefined;
+    const todayDate = toBusinessDate(new Date().toISOString(), timezone);
+
+    const purchase = await purchaseService.createPurchase({
+      merchantId,
+      supplierName: entry.supplierName?.trim() || 'Open market / unspecified',
+      purchaseDate: todayDate,
+      items: [
+        {
+          productId: matched?.id ?? null,
+          newProductName: matched ? undefined : entry.productName.trim() || 'Restocked item',
+          orderedQuantity: entry.quantity,
+          receivedQuantity: entry.quantity,
+          unit,
+          costPerUnit,
+          notes: entry.note || `Added via voice note: ${params.transcript || ''}`.slice(0, 240),
+        },
+      ],
+    });
+
+    return {
+      kind: 'purchase',
+      reference: purchase.reference,
+      amount: purchase.totalCost ?? entry.totalCost ?? null,
+      quantityDelta: entry.quantity,
+      unit,
+      label: `${entry.quantity} ${unit} ${matched?.name ?? entry.productName}`,
+      whereItWent: matched
+        ? `Added +${entry.quantity} ${unit} to shelf stock & recorded under Purchases (Goods bought).`
+        : `Created "${entry.productName}" with +${entry.quantity} ${unit} on shelf & recorded under Purchases.`,
+      autoSaved,
+    };
+  }
+
+  return null;
+}
+

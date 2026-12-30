@@ -1553,12 +1553,36 @@ var defaultSticksmartixAssistantService = new SticksmartixAssistantService();
 // backend/services/voiceNoteService.ts
 import { GoogleGenAI as GoogleGenAI2 } from "@google/genai";
 import { z } from "zod";
-var VOICE_MODELS = ["gemini-3.5-flash-lite", "gemini-3.5-flash"];
-var VOICE_PER_MODEL_TIMEOUT_MS = 22e3;
-var VOICE_TOTAL_BUDGET_MS = 45e3;
+var VOICE_MODELS = ["gemini-3.5-flash-lite", "gemini-helium"];
+var TRANSCRIBE_MODEL = "gemini-3.5-transcribe";
+var VOICE_TRANSCRIBE_TIMEOUT_MS = 18e3;
+var VOICE_HEDGE_DELAY_MS = 6500;
+var VOICE_MODEL_TIMEOUT_MS = {
+  "gemini-3.5-flash-lite": 18e3,
+  "gemini-helium": 26e3
+};
+var VOICE_TOTAL_BUDGET_MS = 55e3;
 var MAX_AUDIO_BYTES = 8 * 1024 * 1024;
 var RATE_LIMIT_WINDOW_MS2 = 6e4;
 var RATE_LIMIT_MAX_REQUESTS2 = 25;
+var cachedApiKey = "";
+var cachedAiClient = null;
+var cachedAudioAiClient = null;
+function getAiClients(apiKey) {
+  if (cachedApiKey !== apiKey || !cachedAiClient || !cachedAudioAiClient) {
+    cachedApiKey = apiKey;
+    cachedAiClient = new GoogleGenAI2({
+      apiKey,
+      httpOptions: { headers: { "User-Agent": "aistudio-build" } }
+    });
+    cachedAudioAiClient = new GoogleGenAI2({
+      apiKey,
+      apiVersion: "v1beta",
+      httpOptions: { headers: { "User-Agent": "aistudio-build" } }
+    });
+  }
+  return { ai: cachedAiClient, audioAi: cachedAudioAiClient };
+}
 var ALLOWED_AUDIO_MIME_TYPES = /* @__PURE__ */ new Set([
   "audio/webm",
   "audio/mp4",
@@ -1626,6 +1650,45 @@ function sanitizeProductList(rawProducts) {
     if (safe.length >= 120) break;
   }
   return safe;
+}
+function formatCompactCatalogue(products, queryText) {
+  if (products.length === 0) return "none";
+  let selected = products;
+  if (queryText && queryText.trim().length > 0 && products.length > 25) {
+    const qLower = queryText.toLowerCase();
+    const tokens = new Set(
+      qLower.split(/[^a-z0-9]+/i).map((t) => t.trim()).filter((t) => t.length >= 2)
+    );
+    const scored = products.map((p) => {
+      let score = 0;
+      const nameLower = p.name.toLowerCase();
+      if (qLower.includes(nameLower)) score += 10;
+      for (const word of nameLower.split(/[^a-z0-9]+/i)) {
+        if (word.length >= 2 && tokens.has(word)) score += 3;
+      }
+      for (const alias of p.aliases) {
+        const aLower = alias.toLowerCase();
+        if (qLower.includes(aLower)) score += 8;
+        for (const word of aLower.split(/[^a-z0-9]+/i)) {
+          if (word.length >= 2 && tokens.has(word)) score += 2;
+        }
+      }
+      return { product: p, score };
+    });
+    const matched = scored.filter((s) => s.score > 0).sort((a, b) => b.score - a.score).slice(0, 30).map((s) => s.product);
+    if (matched.length > 0) {
+      selected = matched;
+    } else {
+      selected = products.slice(0, 20);
+    }
+  } else {
+    selected = products.slice(0, 40);
+  }
+  return selected.map((p) => {
+    const pricePart = p.price !== null ? String(p.price) : "";
+    const aliasPart = p.aliases.length > 0 ? ` [${p.aliases.slice(0, 3).join(",")}]` : "";
+    return `${p.id}|${p.name}${aliasPart}|${p.unit}|${pricePart}`;
+  }).join("\n");
 }
 var VoiceSaleEntrySchema = z.object({
   type: z.literal("sale"),
@@ -1737,88 +1800,21 @@ function stripDataUrlPrefix(rawBase64) {
   }
   return trimmed.replace(/\s+/g, "");
 }
-function withTimeout2(promise, ms, label) {
+function withTimeout2(factory, ms, label) {
+  const controller = new AbortController();
   let timer;
   return Promise.race([
-    promise.finally(() => {
+    factory(controller.signal).finally(() => {
       if (timer) clearTimeout(timer);
     }),
     new Promise((_, reject) => {
-      timer = setTimeout(() => reject(new Error(`${label} timed out after ${ms}ms`)), ms);
+      timer = setTimeout(() => {
+        controller.abort();
+        reject(new Error(`${label} timed out after ${ms}ms`));
+      }, ms);
     })
   ]);
 }
-var VOICE_RESPONSE_SCHEMA = {
-  type: "object",
-  properties: {
-    hasSpeech: { type: "boolean", description: "True if intelligible human speech is present." },
-    detectedLanguage: {
-      type: "string",
-      description: "Detected language(s), e.g., Yoruba, Nigerian Pidgin, English, or Mixed (Yoruba & English)."
-    },
-    transcript: {
-      type: "string",
-      description: "Verbatim transcription in the spoken language(s), preserving Yoruba, Pidgin, or English words naturally."
-    },
-    englishMeaning: {
-      type: "string",
-      description: "Clear, natural English meaning of what the speaker said."
-    },
-    summary: {
-      type: "string",
-      description: "Short warm 1-2 sentence summary in the requested user app language. Never use long em-dashes."
-    },
-    entries: {
-      type: "array",
-      items: {
-        type: "object",
-        properties: {
-          type: {
-            type: "string",
-            enum: ["sale", "expense", "stock_loss", "purchase", "question"]
-          },
-          productId: { type: "string", nullable: true },
-          productName: { type: "string" },
-          quantity: { type: "number", nullable: true },
-          unit: { type: "string" },
-          unitPrice: { type: "number", nullable: true, description: "Unit selling price for sale entries." },
-          totalAmount: { type: "number", nullable: true, description: "Total money value for sale entries." },
-          amount: { type: "number", nullable: true, description: "REQUIRED numeric amount spent for expense entries whenever a number is mentioned." },
-          totalCost: { type: "number", nullable: true, description: "REQUIRED numeric total cost for purchase entries whenever a number is mentioned." },
-          paymentMethod: {
-            type: "string",
-            enum: ["Cash", "Transfer", "POS", "Credit / unpaid", "Other"]
-          },
-          category: {
-            type: "string",
-            enum: [
-              "Transportation",
-              "Fuel",
-              "Electricity",
-              "Packaging",
-              "Rent",
-              "Staff-related operating costs",
-              "Repairs",
-              "Other"
-            ]
-          },
-          reason: {
-            type: "string",
-            enum: ["Damaged", "Expired", "Spoiled", "Missing", "Used internally"]
-          },
-          description: { type: "string" },
-          customerLabel: { type: "string", nullable: true },
-          supplierName: { type: "string", nullable: true },
-          isEstimated: { type: "boolean" },
-          prompt: { type: "string" },
-          note: { type: "string" }
-        },
-        required: ["type"]
-      }
-    }
-  },
-  required: ["hasSpeech", "detectedLanguage", "transcript", "englishMeaning", "summary", "entries"]
-};
 var VOICE_SYSTEM_INSTRUCTION = `You are the voice note listener for Sticksmartix, a shop record app used by Nigerian sellers.
 You fluently understand spoken Yoruba, Nigerian Pidgin, Nigerian English, standard English, and mixed code-switching between them.
 
@@ -1838,7 +1834,7 @@ WHEN CLEAR SPEECH IS PRESENT:
    - "purchase": new goods bought from a supplier to restock the shop. Always extract total cost into "totalCost" when mentioned.
    - "question": any general question, profit/loss question, daily reflection, or advice request for the assistant.
 4. Write a warm, short 1-2 sentence "summary" in the requested app language ("en", "simple_ng", or "pidgin"). Never use long em-dashes.
-5. NEVER mention backend systems, code, or how the app was built. Return ONLY valid JSON matching the schema.`;
+5. NEVER mention backend systems, code, or how the app was built. Return ONLY a compact valid JSON object with keys: hasSpeech (boolean), detectedLanguage (string), transcript (string), englishMeaning (string), summary (string), entries (array of objects each with "type": "sale"|"expense"|"stock_loss"|"purchase"|"question" and only the relevant fields: productId, productName, quantity, unit, unitPrice, totalAmount, amount, totalCost, paymentMethod ["Cash"|"Transfer"|"POS"|"Credit / unpaid"|"Other"], category ["Transportation"|"Fuel"|"Electricity"|"Packaging"|"Rent"|"Staff-related operating costs"|"Repairs"|"Other"], reason ["Damaged"|"Expired"|"Spoiled"|"Missing"|"Used internally"], description, customerLabel, supplierName, isEstimated, prompt, note). Omit null/empty optional keys to keep JSON concise.`;
 function coerceParsedEntries(rawEntries) {
   const safe = [];
   for (const raw of rawEntries) {
@@ -1966,28 +1962,98 @@ var VoiceNoteService = class {
         "Voice note transcription is temporarily unavailable. Please try again shortly."
       );
     }
-    const ai = new GoogleGenAI2({
-      apiKey,
-      httpOptions: { headers: { "User-Agent": "aistudio-build" } }
-    });
+    const { ai, audioAi } = getAiClients(apiKey);
+    const deadlineMs = Date.now() + VOICE_TOTAL_BUDGET_MS;
     const sanitizedProducts = sanitizeProductList(input.products);
     const catalogueText = sanitizedProducts.length > 0 ? JSON.stringify(sanitizedProducts) : "[]";
+    let transcribedText = null;
+    try {
+      const transcribeTimeout = Math.min(
+        VOICE_TRANSCRIBE_TIMEOUT_MS,
+        Math.max(5e3, deadlineMs - Date.now() - 12e3)
+      );
+      const transcription = await withTimeout2(
+        (signal) => audioAi.interactions.create(
+          {
+            model: TRANSCRIBE_MODEL,
+            input: [
+              {
+                type: "audio",
+                mime_type: normalizedMime,
+                data: base64Clean
+              },
+              {
+                type: "text",
+                text: "Transcribe this audio verbatim in the spoken language(s), including Yoruba, Nigerian Pidgin, and English words. If the audio is silent or has no intelligible speech, return nothing."
+              }
+            ],
+            store: false
+          },
+          { signal }
+        ),
+        transcribeTimeout,
+        `Voice note transcribe (${TRANSCRIBE_MODEL})`
+      );
+      const cleanTranscript = (transcription.output_text ?? "").trim();
+      if (!cleanTranscript) {
+        return {
+          hasSpeech: false,
+          detectedLanguage: "None",
+          transcript: "",
+          englishMeaning: "",
+          summary: "No clear speech detected.",
+          entries: []
+        };
+      }
+      transcribedText = cleanTranscript;
+    } catch (err) {
+      console.warn(
+        `[VoiceNoteService] Model ${TRANSCRIBE_MODEL} failed, falling back to multimodal:`,
+        err instanceof Error ? err.message : String(err)
+      );
+    }
+    if (transcribedText) {
+      const compactCatalogue = formatCompactCatalogue(sanitizedProducts, transcribedText);
+      const textPrompt = [
+        `Requested summary language: ${input.language}`,
+        `Merchant product catalogue (id|name|unit|price, for matching productId on sales/stock_loss):
+${compactCatalogue}`,
+        "The following transcript was captured from a merchant voice note (may be Yoruba, Nigerian Pidgin, English, or mixed). Set hasSpeech to true, preserve the transcript accurately, clarify its meaning in englishMeaning, write a short warm summary, and classify every distinct shop event or question into structured entries.",
+        `Voice transcript: ${transcribedText}`
+      ].join("\n");
+      const classified = await this.runStructuredInteraction(
+        ai,
+        [{ type: "text", text: textPrompt }],
+        deadlineMs
+      );
+      return {
+        ...classified,
+        hasSpeech: true,
+        transcript: classified.transcript || transcribedText
+      };
+    }
+    const fallbackCatalogue = formatCompactCatalogue(sanitizedProducts);
     const promptText = [
       `Requested summary language: ${input.language}`,
-      `Merchant product catalogue (for matching productId on sales/stock_loss): ${catalogueText}`,
+      `Merchant product catalogue (id|name|unit|price, for matching productId on sales/stock_loss):
+${fallbackCatalogue}`,
       "Listen carefully to the voice note (Yoruba, Nigerian Pidgin, English, or mixed). Transcribe it, explain its meaning in English, and classify every shop event or question into structured entries."
     ].join("\n");
-    return this.runStructuredInteraction(ai, [
-      {
-        type: "audio",
-        mime_type: normalizedMime,
-        data: base64Clean
-      },
-      {
-        type: "text",
-        text: promptText
-      }
-    ]);
+    return this.runStructuredInteraction(
+      ai,
+      [
+        {
+          type: "audio",
+          mime_type: normalizedMime,
+          data: base64Clean
+        },
+        {
+          type: "text",
+          text: promptText
+        }
+      ],
+      deadlineMs
+    );
   }
   async analyzeTextNote(callerUid, rawBody) {
     const parsedInput = VoiceAnalyzeTextInputSchema.safeParse(rawBody);
@@ -2006,85 +2072,139 @@ var VoiceNoteService = class {
         "Smart note sorting is temporarily unavailable. Please try again shortly."
       );
     }
-    const ai = new GoogleGenAI2({
-      apiKey,
-      httpOptions: { headers: { "User-Agent": "aistudio-build" } }
-    });
+    const { ai } = getAiClients(apiKey);
+    const deadlineMs = Date.now() + VOICE_TOTAL_BUDGET_MS;
     const sanitizedProducts = sanitizeProductList(input.products);
-    const catalogueText = sanitizedProducts.length > 0 ? JSON.stringify(sanitizedProducts) : "[]";
+    const compactCatalogue = formatCompactCatalogue(sanitizedProducts, input.text);
     const promptText = [
       `Requested summary language: ${input.language}`,
-      `Merchant product catalogue (for matching productId on sales/stock_loss): ${catalogueText}`,
+      `Merchant product catalogue (id|name|unit|price, for matching productId on sales/stock_loss):
+${compactCatalogue}`,
       "The merchant typed what happened in their shop today (may be English, Nigerian Pidgin, Yoruba, or mixed). Set hasSpeech to true, copy the text into transcript, clarify it in englishMeaning, write a short warm summary, and sort every distinct event into structured entries.",
       `Shop note: ${input.text}`
     ].join("\n");
-    return this.runStructuredInteraction(ai, [
-      {
-        type: "text",
-        text: promptText
-      }
-    ]);
+    return this.runStructuredInteraction(
+      ai,
+      [
+        {
+          type: "text",
+          text: promptText
+        }
+      ],
+      deadlineMs
+    );
   }
-  async runStructuredInteraction(ai, inputBlocks) {
-    let lastError = null;
-    const deadlineMs = Date.now() + VOICE_TOTAL_BUDGET_MS;
-    for (const model of VOICE_MODELS) {
+  async runStructuredInteraction(ai, inputBlocks, deadlineMs = Date.now() + VOICE_TOTAL_BUDGET_MS) {
+    const invokeModel = async (model, externalSignal) => {
       const remainingMs = deadlineMs - Date.now();
       if (remainingMs < 3e3) {
-        break;
+        throw new Error(`Budget exhausted before calling ${model}`);
       }
-      const attemptTimeoutMs = Math.min(VOICE_PER_MODEL_TIMEOUT_MS, remainingMs);
-      try {
-        const interaction = await withTimeout2(
-          ai.interactions.create({
-            model,
-            system_instruction: VOICE_SYSTEM_INSTRUCTION,
-            input: inputBlocks,
-            generation_config: {
-              thinking_level: "minimal"
+      const attemptTimeoutMs = Math.min(VOICE_MODEL_TIMEOUT_MS[model], remainingMs);
+      const interaction = await withTimeout2(
+        (timeoutSignal) => {
+          const combinedController = new AbortController();
+          const onAbort = () => combinedController.abort();
+          externalSignal.addEventListener("abort", onAbort, { once: true });
+          timeoutSignal.addEventListener("abort", onAbort, { once: true });
+          if (externalSignal.aborted || timeoutSignal.aborted) {
+            combinedController.abort();
+          }
+          return ai.interactions.create(
+            {
+              model,
+              system_instruction: VOICE_SYSTEM_INSTRUCTION,
+              input: inputBlocks,
+              generation_config: {
+                thinking_level: "minimal"
+              },
+              response_format: {
+                type: "text",
+                mime_type: "application/json"
+              },
+              store: false
             },
-            response_format: {
-              type: "text",
-              mime_type: "application/json",
-              schema: VOICE_RESPONSE_SCHEMA
-            },
-            store: false
-          }),
-          attemptTimeoutMs,
-          `Voice note analyze (${model})`
-        );
-        const rawJsonText = (interaction.output_text ?? "").trim();
-        if (!rawJsonText) {
-          lastError = new Error(`Empty response from ${model}`);
-          continue;
-        }
-        const parsedRaw = extractJsonObject(rawJsonText);
-        const entries = Array.isArray(parsedRaw.entries) ? coerceParsedEntries(parsedRaw.entries) : [];
-        const cleanSummary = typeof parsedRaw.summary === "string" ? parsedRaw.summary.replace(/\u2014/g, ", ").trim() : "";
-        return {
-          hasSpeech: Boolean(parsedRaw.hasSpeech),
-          detectedLanguage: typeof parsedRaw.detectedLanguage === "string" && parsedRaw.detectedLanguage.trim() ? parsedRaw.detectedLanguage.trim() : "English",
-          transcript: typeof parsedRaw.transcript === "string" ? parsedRaw.transcript.trim() : "",
-          englishMeaning: typeof parsedRaw.englishMeaning === "string" ? parsedRaw.englishMeaning.trim() : "",
-          summary: cleanSummary,
-          entries
+            { signal: combinedController.signal }
+          ).finally(() => {
+            externalSignal.removeEventListener("abort", onAbort);
+            timeoutSignal.removeEventListener("abort", onAbort);
+          });
+        },
+        attemptTimeoutMs,
+        `Voice note analyze (${model})`
+      );
+      const rawJsonText = (interaction.output_text ?? "").trim();
+      if (!rawJsonText) {
+        throw new Error(`Empty response from ${model}`);
+      }
+      const parsedRaw = extractJsonObject(rawJsonText);
+      const entries = Array.isArray(parsedRaw.entries) ? coerceParsedEntries(parsedRaw.entries) : [];
+      const cleanSummary = typeof parsedRaw.summary === "string" ? parsedRaw.summary.replace(/\u2014/g, ", ").trim() : "";
+      return {
+        hasSpeech: Boolean(parsedRaw.hasSpeech),
+        detectedLanguage: typeof parsedRaw.detectedLanguage === "string" && parsedRaw.detectedLanguage.trim() ? parsedRaw.detectedLanguage.trim() : "English",
+        transcript: typeof parsedRaw.transcript === "string" ? parsedRaw.transcript.trim() : "",
+        englishMeaning: typeof parsedRaw.englishMeaning === "string" ? parsedRaw.englishMeaning.trim() : "",
+        summary: cleanSummary,
+        entries
+      };
+    };
+    const [primaryModel, fallbackModel] = VOICE_MODELS;
+    const primaryController = new AbortController();
+    const fallbackController = new AbortController();
+    try {
+      return await new Promise((resolve, reject) => {
+        let settled = false;
+        let fallbackStarted = false;
+        let lastError = null;
+        let hedgeTimer;
+        let failures = 0;
+        const finishSuccess = (result) => {
+          if (settled) return;
+          settled = true;
+          if (hedgeTimer) clearTimeout(hedgeTimer);
+          primaryController.abort();
+          fallbackController.abort();
+          resolve(result);
         };
-      } catch (err) {
-        lastError = err;
-        console.warn(
-          `[VoiceNoteService] Model ${model} failed:`,
-          err instanceof Error ? err.message : String(err)
-        );
-      }
+        const finishFailure = (err) => {
+          lastError = err;
+          failures += 1;
+          if (!fallbackStarted) {
+            startFallback();
+            return;
+          }
+          if (failures >= 2 && !settled) {
+            settled = true;
+            if (hedgeTimer) clearTimeout(hedgeTimer);
+            primaryController.abort();
+            fallbackController.abort();
+            reject(lastError);
+          }
+        };
+        const startFallback = () => {
+          if (settled || fallbackStarted) return;
+          fallbackStarted = true;
+          if (hedgeTimer) clearTimeout(hedgeTimer);
+          invokeModel(fallbackModel, fallbackController.signal).then(finishSuccess).catch(finishFailure);
+        };
+        hedgeTimer = setTimeout(() => {
+          if (!settled && !fallbackStarted) {
+            startFallback();
+          }
+        }, VOICE_HEDGE_DELAY_MS);
+        invokeModel(primaryModel, primaryController.signal).then(finishSuccess).catch(finishFailure);
+      });
+    } catch (lastError) {
+      console.error(
+        "[VoiceNoteService] All models failed:",
+        lastError instanceof Error ? lastError.message : lastError
+      );
+      throw new AppDomainError(
+        "ASSISTANT_UNAVAILABLE",
+        "Could not process that voice note right now. Please try again or type your daily note."
+      );
     }
-    console.error(
-      "[VoiceNoteService] All models failed:",
-      lastError instanceof Error ? lastError.message : lastError
-    );
-    throw new AppDomainError(
-      "ASSISTANT_UNAVAILABLE",
-      "Could not process that voice note right now. Please try again or type your daily note."
-    );
   }
 };
 var defaultVoiceNoteService = new VoiceNoteService();

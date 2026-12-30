@@ -1316,6 +1316,55 @@ export function LaunchCampaignStudio() {
 
   const [downloadingFlyerId, setDownloadingFlyerId] = useState<string | null>(null);
   const [downloadingZip, setDownloadingZip] = useState(false);
+  const [downloadingVideoId, setDownloadingVideoId] = useState<string | null>(null);
+
+  const handleDownloadVideo = async (video: { id: string; title: string; src: string; filename: string }) => {
+    setDownloadingVideoId(video.id);
+    try {
+      const candidates = [
+        video.src,
+        `/api/v1/assets/download?file=${encodeURIComponent(`videos/${video.filename}`)}`,
+      ];
+      let validBlob: Blob | null = null;
+      for (const url of candidates) {
+        try {
+          const res = await fetch(url, { cache: 'no-store' });
+          if (!res.ok) continue;
+          const ct = (res.headers.get('content-type') ?? '').toLowerCase();
+          if (ct.includes('text/html')) continue;
+          const blob = await res.blob();
+          const blobType = (blob.type ?? '').toLowerCase();
+          if (blobType.includes('text/html') || blob.size < 10_000) continue;
+          validBlob = blob.type ? blob : new Blob([blob], { type: 'video/mp4' });
+          break;
+        } catch {
+          // Try next download candidate
+        }
+      }
+      if (!validBlob) {
+        throw new Error(
+          'The video file is not available on this URL yet. Push the latest update to GitHub so Vercel serves the new MP4 files, or download from your preview link.'
+        );
+      }
+      triggerBlobDownload(validBlob, video.filename);
+      showToast({
+        variant: 'success',
+        title: `Downloaded ${video.title}`,
+        description: video.filename,
+      });
+    } catch (err) {
+      showToast({
+        variant: 'error',
+        title: 'MP4 download unavailable',
+        description:
+          err instanceof Error
+            ? err.message
+            : 'Please try again in a moment.',
+      });
+    } finally {
+      setDownloadingVideoId(null);
+    }
+  };
 
   const handleDownloadReadyFlyer = async (flyer: ReadyLaunchFlyer) => {
     setDownloadingFlyerId(flyer.id);
@@ -1466,14 +1515,15 @@ export function LaunchCampaignStudio() {
                     {vid.description}
                   </p>
                 </div>
-                <a
-                  href={vid.src}
-                  download={vid.filename}
-                  className="inline-flex min-h-[38px] w-full items-center justify-center gap-2 rounded-[8px] bg-[var(--accent)] px-4 py-2 text-[13px] font-medium text-white transition-opacity hover:opacity-90"
+                <Button
+                  variant="primary"
+                  loading={downloadingVideoId === vid.id}
+                  leftIcon={<Download className="h-4 w-4" />}
+                  onClick={() => void handleDownloadVideo(vid)}
+                  className="w-full"
                 >
-                  <Download className="h-4 w-4" aria-hidden="true" />
                   Download MP4
-                </a>
+                </Button>
               </div>
             </div>
           ))}
