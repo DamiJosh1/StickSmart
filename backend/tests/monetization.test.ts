@@ -42,36 +42,36 @@ async function runTests(): Promise<void> {
     assert.ok(starter && growth && business);
 
     assert.equal(getPlanPriceMinor(starter, 'NGN', 'monthly'), 450000);
-    assert.equal(getPlanPriceMinor(starter, 'NGN', 'annual'), 4500000);
+    assert.equal(getPlanPriceMinor(starter, 'NGN', 'annual'), 4800000);
     assert.equal(getPlanPriceMinor(starter, 'USD', 'monthly'), 500);
-    assert.equal(getPlanPriceMinor(starter, 'USD', 'annual'), 5000);
+    assert.equal(getPlanPriceMinor(starter, 'USD', 'annual'), 5400);
     assert.deepEqual(starter.limits, {
       maxStores: 1,
       maxStaff: 2,
       maxProducts: 500,
-      aiScansPerMonth: 30,
+      aiScansPerMonth: 6,
     });
 
     assert.equal(getPlanPriceMinor(growth, 'NGN', 'monthly'), 990000);
-    assert.equal(getPlanPriceMinor(growth, 'NGN', 'annual'), 9900000);
+    assert.equal(getPlanPriceMinor(growth, 'NGN', 'annual'), 10800000);
     assert.equal(getPlanPriceMinor(growth, 'USD', 'monthly'), 1200);
-    assert.equal(getPlanPriceMinor(growth, 'USD', 'annual'), 12000);
+    assert.equal(getPlanPriceMinor(growth, 'USD', 'annual'), 13000);
     assert.deepEqual(growth.limits, {
       maxStores: 3,
       maxStaff: 8,
       maxProducts: 3000,
-      aiScansPerMonth: 100,
+      aiScansPerMonth: 30,
     });
 
     assert.equal(getPlanPriceMinor(business, 'NGN', 'monthly'), 1990000);
-    assert.equal(getPlanPriceMinor(business, 'NGN', 'annual'), 19900000);
+    assert.equal(getPlanPriceMinor(business, 'NGN', 'annual'), 21600000);
     assert.equal(getPlanPriceMinor(business, 'USD', 'monthly'), 2500);
-    assert.equal(getPlanPriceMinor(business, 'USD', 'annual'), 25000);
+    assert.equal(getPlanPriceMinor(business, 'USD', 'annual'), 27000);
     assert.deepEqual(business.limits, {
       maxStores: 10,
       maxStaff: 25,
       maxProducts: 10000,
-      aiScansPerMonth: 300,
+      aiScansPerMonth: 100,
     });
   }
 
@@ -117,7 +117,7 @@ async function runTests(): Promise<void> {
     assert.equal(activeTrial.storeLimitReached, true);
     assert.equal(activeTrial.staffLimitReached, true);
     assert.equal(activeTrial.productLimitReached, false);
-    assert.equal(activeTrial.aiScansRemaining, 6);
+    assert.equal(activeTrial.aiScansRemaining, 2);
 
     // Expired trial -> read-only lock, exports remain open, writes/AI blocked
     const expiredTrial = evaluateSubscriptionEntitlement(
@@ -451,10 +451,10 @@ async function runTests(): Promise<void> {
       interval: 'annual',
       currency: 'USD',
     });
-    assert.equal(usdAnnualInit.expectedAmountMinor, 12000);
+    assert.equal(usdAnnualInit.expectedAmountMinor, 13000);
     verifyOutcomes.set(usdAnnualInit.reference, {
       status: 'success',
-      amount: 12000,
+      amount: 13000,
       currency: 'USD',
       channel: 'card',
       gateway_response: 'Approved',
@@ -468,8 +468,8 @@ async function runTests(): Promise<void> {
     assert.equal(verifiedSuccess.subscription?.planId, 'growth');
     assert.equal(verifiedSuccess.subscription?.preferredCurrency, 'USD');
     assert.equal(verifiedSuccess.transaction.actualCurrency, 'USD');
-    assert.equal(verifiedSuccess.transaction.actualAmountMinor, 12000);
-    assert.equal(verifiedSuccess.invoice?.totalMinor, 12000);
+    assert.equal(verifiedSuccess.transaction.actualAmountMinor, 13000);
+    assert.equal(verifiedSuccess.invoice?.totalMinor, 13000);
 
     // Duplicate client verify does NOT create duplicate invoice
     const repeatVerify = await billingSvc.verifyCheckoutReference(merchantCaller, {

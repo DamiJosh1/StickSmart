@@ -14,7 +14,12 @@ import { Select } from '../../components/Select';
 import { useAppStore } from '../../hooks/useAppStore';
 import { ROUTES } from '../../routes/routes';
 import { expenseService, isStockPurchaseDescription } from '../../services/expenseService';
-import type { Expense, ExpenseCategory, PaymentMethod } from '../../types';
+import type {
+  Expense,
+  ExpenseCategory,
+  PaymentMethod,
+  PurchaseFundingSource,
+} from '../../types';
 import { formatDateTime } from '../../utils/formatters';
 import { formatKobo, nairaToKobo, toBusinessDate } from '../../utils/money';
 import { readImageAsCompactDataUrl } from '../../utils/imageDataUrl';
@@ -37,6 +42,20 @@ const EXPENSE_PAYMENT_METHODS: Exclude<PaymentMethod, 'Credit / unpaid'>[] = [
   'Other',
 ];
 
+const EXPENSE_FUNDING_OPTIONS: Array<{ value: '' | PurchaseFundingSource; label: string }> = [
+  { value: '', label: 'General shop cash (default)' },
+  { value: 'profit', label: 'From shop profit' },
+  { value: 'goods_capital', label: 'From goods capital' },
+  { value: 'owner_capital', label: 'From owner personal money' },
+];
+
+function formatExpenseFundingLabel(source?: PurchaseFundingSource): string | null {
+  if (source === 'profit') return 'From profit';
+  if (source === 'goods_capital') return 'From goods capital';
+  if (source === 'owner_capital') return 'Owner money';
+  return null;
+}
+
 export function ExpensesPage() {
   const navigate = useNavigate();
   const { showToast } = useToast();
@@ -51,6 +70,8 @@ export function ExpensesPage() {
   const [paymentMethod, setPaymentMethod] =
     useState<Exclude<PaymentMethod, 'Credit / unpaid'>>('Cash');
   const [businessDate, setBusinessDate] = useState(todayStr);
+  const [fundingSource, setFundingSource] = useState<'' | PurchaseFundingSource>('');
+  const [counterparty, setCounterparty] = useState('');
   const [receiptName, setReceiptName] = useState('');
   const [receiptUrl, setReceiptUrl] = useState('');
   const [isRentAllocation, setIsRentAllocation] = useState(false);
@@ -72,6 +93,8 @@ export function ExpensesPage() {
   const [editCategory, setEditCategory] = useState<ExpenseCategory>('Fuel');
   const [editMethod, setEditMethod] =
     useState<Exclude<PaymentMethod, 'Credit / unpaid'>>('Cash');
+  const [editFundingSource, setEditFundingSource] = useState<'' | PurchaseFundingSource>('');
+  const [editCounterparty, setEditCounterparty] = useState('');
   const [editReason, setEditReason] = useState('');
 
   const merchantExpenses = useMemo(
@@ -142,6 +165,8 @@ export function ExpensesPage() {
         amount: numAmount,
         paymentMethod,
         businessDate,
+        fundingSource: fundingSource || undefined,
+        counterparty: counterparty.trim() || undefined,
         receiptAttachmentName: receiptName || undefined,
         receiptPreviewUrl: receiptUrl || undefined,
         isMonthlyRentAllocation: isRentAllocation,
@@ -150,6 +175,8 @@ export function ExpensesPage() {
 
       setDescription('');
       setAmount('');
+      setFundingSource('');
+      setCounterparty('');
       setReceiptName('');
       setReceiptUrl('');
       setIsRentAllocation(false);
@@ -184,6 +211,8 @@ export function ExpensesPage() {
         description: editDesc,
         amount: Number(editAmount),
         paymentMethod: editMethod,
+        fundingSource: editFundingSource || undefined,
+        counterparty: editCounterparty.trim() || undefined,
         reason: editReason || 'Amount or category corrected',
       });
       showToast({
@@ -291,6 +320,21 @@ export function ExpensesPage() {
                     setPaymentMethod(e.target.value as Exclude<PaymentMethod, 'Credit / unpaid'>)
                   }
                   options={EXPENSE_PAYMENT_METHODS.map((m) => ({ value: m, label: m }))}
+                />
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <Select
+                  label="Taken from (money bucket)"
+                  value={fundingSource}
+                  onChange={(e) => setFundingSource(e.target.value as '' | PurchaseFundingSource)}
+                  options={EXPENSE_FUNDING_OPTIONS}
+                />
+                <Input
+                  label="Paid to (optional)"
+                  placeholder="e.g. NEPA, Mechanic, Alhaji Musa"
+                  value={counterparty}
+                  onChange={(e) => setCounterparty(e.target.value)}
                 />
               </div>
 
@@ -421,6 +465,11 @@ export function ExpensesPage() {
                           <Badge variant={exp.paymentMethod === 'Cash' ? 'warning' : 'neutral'}>
                             {exp.paymentMethod}
                           </Badge>
+                          {formatExpenseFundingLabel(exp.fundingSource) && (
+                            <Badge variant={exp.fundingSource === 'profit' ? 'success' : 'info'}>
+                              {formatExpenseFundingLabel(exp.fundingSource)}
+                            </Badge>
+                          )}
                           {exp.entryType === 'Late entry' && (
                             <Badge variant="warning">Late entry</Badge>
                           )}
@@ -437,6 +486,11 @@ export function ExpensesPage() {
                         </p>
                         <p className="mt-0.5 text-[11px] text-[var(--text-tertiary)]">
                           Business date: {exp.businessDate} • By {exp.recordedBy} ({formatDateTime(exp.recordedAt)})
+                          {exp.counterparty && (
+                            <span className="ml-2 font-medium text-[var(--text-secondary)]">
+                              • Paid to: {exp.counterparty}
+                            </span>
+                          )}
                           {exp.receiptAttachmentName && (
                             <span className="ml-2 inline-flex items-center gap-1 text-[var(--accent)]">
                               <FileText className="h-3 w-3" /> {exp.receiptAttachmentName}
@@ -464,6 +518,8 @@ export function ExpensesPage() {
                               setEditDesc(exp.description);
                               setEditAmount(String(exp.amount));
                               setEditMethod(exp.paymentMethod);
+                              setEditFundingSource(exp.fundingSource ?? '');
+                              setEditCounterparty(exp.counterparty ?? '');
                               setEditReason('');
                             }}
                           >
@@ -544,6 +600,19 @@ export function ExpensesPage() {
                 setEditMethod(e.target.value as Exclude<PaymentMethod, 'Credit / unpaid'>)
               }
               options={EXPENSE_PAYMENT_METHODS.map((m) => ({ value: m, label: m }))}
+            />
+          </div>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <Select
+              label="Taken from"
+              value={editFundingSource}
+              onChange={(e) => setEditFundingSource(e.target.value as '' | PurchaseFundingSource)}
+              options={EXPENSE_FUNDING_OPTIONS}
+            />
+            <Input
+              label="Paid to (optional)"
+              value={editCounterparty}
+              onChange={(e) => setEditCounterparty(e.target.value)}
             />
           </div>
           <Input

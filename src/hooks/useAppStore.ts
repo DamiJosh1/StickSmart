@@ -5,7 +5,11 @@ import {
   resolveEffectiveSubscription,
 } from '../services/billingService';
 import { getStoreState, subscribeStore } from '../services/dataStore';
-import { hasEffectivePermission, type PermissionKey } from '../shared';
+import {
+  hasEffectivePermission,
+  isBootstrapSuperAdminEmail,
+  type PermissionKey,
+} from '../shared';
 
 export function useAppStore() {
   const snapshot = useSyncExternalStore(subscribeStore, getStoreState, getStoreState);
@@ -52,6 +56,9 @@ export function useAppStore() {
     effectiveSubscription,
     usageSnapshot,
     entitlement,
+    isSuperAdmin:
+      isBootstrapSuperAdminEmail(snapshot.user?.email) ||
+      Boolean(snapshot.isPlatformAdmin),
     isReadOnly: !snapshot.isDemoMode && Boolean(activeMerchant) && entitlement.isReadOnly,
     can,
   };

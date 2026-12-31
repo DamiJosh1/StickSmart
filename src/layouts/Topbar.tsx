@@ -30,8 +30,9 @@ import { authService } from '../services/authService';
 import { setAppLanguage, setStoreState, toggleBalancesHidden } from '../services/dataStore';
 import { getComputedNotifications } from '../services/notificationService';
 import { settingsService } from '../services/settingsService';
-import { formatRelativeDate } from '../utils/formatters';
-import { computeLiveShopBalance, formatMaybeMaskedKobo } from '../utils/stockValuation';
+import { formatDate, formatRelativeDate } from '../utils/formatters';
+import { computeContinuousBalance } from '../calculations/continuousBalance';
+import { formatMaybeMaskedKobo } from '../utils/stockValuation';
 import { useToast } from '../app/ToastContext';
 
 export interface TopbarProps {
@@ -58,6 +59,7 @@ export function Topbar({ onOpenDrawer }: TopbarProps) {
     customerPayments,
     purchases,
     expenses,
+    moneyEntries,
     refunds,
     stockLosses,
     balancesHidden,
@@ -127,17 +129,29 @@ export function Topbar({ onOpenDrawer }: TopbarProps) {
 
   const merchantProducts = mId ? products.filter((p) => p.merchantId === mId) : [];
   const merchantSales = mId ? sales.filter((s) => s.merchantId === mId) : [];
+  const merchantUnallocated = mId ? unallocatedSales.filter((u) => u.merchantId === mId) : [];
   const merchantPayments = mId ? customerPayments.filter((p) => p.merchantId === mId) : [];
+  const merchantPurchases = mId ? purchases.filter((p) => p.merchantId === mId) : [];
   const merchantExpenses = mId ? expenses.filter((e) => e.merchantId === mId) : [];
+  const merchantMoneyEntries = mId ? moneyEntries.filter((e) => e.merchantId === mId) : [];
   const merchantRefunds = mId ? refunds.filter((r) => r.merchantId === mId) : [];
-  const liveBalance = computeLiveShopBalance({
+  const merchantStockLosses = mId ? stockLosses.filter((l) => l.merchantId === mId) : [];
+  const continuous = computeContinuousBalance({
     products: merchantProducts,
     sales: merchantSales,
+    unallocatedSales: merchantUnallocated,
     customerPayments: merchantPayments,
+    purchases: merchantPurchases,
     expenses: merchantExpenses,
+    moneyEntries: merchantMoneyEntries,
     refunds: merchantRefunds,
+    stockLosses: merchantStockLosses,
+    timezone: activeMerchant?.timezone || 'Africa/Lagos',
+    stockLossReducesOperatingResult: Boolean(
+      activeMerchant?.preferences.stockLossReducesOperatingResult
+    ),
   });
-  const stockValuation = liveBalance.stockValuation;
+  const stockValuation = continuous.stockValuation;
   const currency = activeMerchant?.currency ?? 'NGN';
   const canViewCost = user?.role !== 'Staff' || can('reports.view');
 
@@ -191,25 +205,24 @@ export function Topbar({ onOpenDrawer }: TopbarProps) {
         type="button"
         onClick={() => setStockWorthOpen((v) => !v)}
         aria-expanded={stockWorthOpen}
-        aria-label={t(language, 'topbar.stockWorthTitle')}
+        aria-label="Shop financial position"
         className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[10px] border border-[var(--border)] bg-[var(--accent-pale)]/60 text-[12px] font-medium text-[var(--text-primary)] hover:border-[var(--accent)]/50 cursor-pointer ${
           mobile ? 'min-h-[38px] px-2.5' : 'min-h-[36px] px-2.5'
         }`}
       >
         <Package className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]" aria-hidden="true" />
         <span className={mobile ? 'sr-only' : 'hidden xl:inline text-[var(--text-secondary)]'}>
-          {t(language, 'topbar.stockLabel')}
+          Cash:
         </span>
         <span
           className={`font-semibold tabular-nums ${
-            liveBalance.netBalanceKobo !== null && liveBalance.netBalanceKobo < 0
+            continuous.availableCash.totalKobo < 0
               ? 'text-[var(--danger)]'
               : 'text-[var(--accent)]'
           }`}
         >
-          {formatMaybeMaskedKobo(liveBalance.netBalanceKobo, currency, balancesHidden, {
+          {formatMaybeMaskedKobo(continuous.availableCash.totalKobo, currency, balancesHidden, {
             compact: true,
-            incompleteLabel: t(language, 'topbar.notSet'),
           })}
         </span>
       </button>
@@ -219,15 +232,15 @@ export function Topbar({ onOpenDrawer }: TopbarProps) {
   const stockWorthPopover = stockWorthOpen && (
     <div
       ref={stockWorthPopoverRef}
-      className="animate-dialog-in fixed inset-x-3 top-[68px] z-30 rounded-[10px] border border-[var(--border)] bg-[var(--surface)] p-4 shadow-[var(--shadow-elevated)] sm:absolute sm:inset-x-auto sm:top-full sm:right-0 sm:mt-2 sm:w-76 sm:max-w-[calc(100vw-2rem)]"
+      className="animate-dialog-in fixed inset-x-3 top-[68px] z-30 max-h-[82vh] overflow-y-auto rounded-[12px] border border-[var(--border)] bg-[var(--surface)] p-4 shadow-[var(--shadow-elevated)] sm:absolute sm:inset-x-auto sm:top-full sm:right-0 sm:mt-2 sm:w-80 sm:max-w-[calc(100vw-2rem)]"
     >
       <div className="flex items-start justify-between gap-2">
         <div>
           <p className="text-[13px] font-semibold text-[var(--text-primary)]">
-            {t(language, 'topbar.stockWorthTitle')}
+            Shop Financial Snapshot
           </p>
           <p className="mt-0.5 text-[11px] text-[var(--text-secondary)]">
-            {t(language, 'topbar.stockWorthDesc')}
+            Goods, cash, capital, profit, and expenses kept strictly separate.
           </p>
         </div>
         <button
@@ -244,135 +257,124 @@ export function Topbar({ onOpenDrawer }: TopbarProps) {
         </button>
       </div>
 
-      <div className="mt-3 space-y-2 border-t border-[var(--border-subtle)] pt-3 text-[12px]">
-        <div className="flex items-center justify-between gap-2 rounded-[6px] bg-[var(--accent-pale)]/55 px-2.5 py-2">
-          <span className="font-medium text-[var(--text-primary)]">
-            {t(language, 'topbar.stockLabel').replace(':', '')}
-          </span>
-          <span
-            className={`text-[14px] font-bold tabular-nums ${
-              liveBalance.netBalanceKobo !== null && liveBalance.netBalanceKobo < 0
-                ? 'text-[var(--danger)]'
-                : 'text-[var(--accent)]'
-            }`}
-          >
-            {formatMaybeMaskedKobo(liveBalance.netBalanceKobo, currency, balancesHidden, {
-              incompleteLabel: t(language, 'topbar.notSet'),
-            })}
-          </span>
-        </div>
-
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-[var(--text-secondary)]">{t(language, 'topbar.sellingValue')}</span>
-          <span className="font-semibold tabular-nums text-[var(--text-primary)]">
-            {formatMaybeMaskedKobo(stockValuation.retailValueKobo, currency, balancesHidden, {
-              incompleteLabel: t(language, 'topbar.priceNotSet'),
-            })}
-          </span>
-        </div>
-
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-[var(--text-secondary)]">
-            {t(language, 'topbar.expensesDeducted')}
-            {liveBalance.expenseCount > 0 ? ` (${liveBalance.expenseCount})` : ''}
-          </span>
-          <span
-            className={`font-semibold tabular-nums ${
-              liveBalance.totalExpensesKobo > 0 ? 'text-[var(--danger)]' : 'text-[var(--text-primary)]'
-            }`}
-          >
-            {balancesHidden
-              ? '••••••'
-              : liveBalance.totalExpensesKobo > 0
-              ? `−${formatMaybeMaskedKobo(liveBalance.totalExpensesKobo, currency, false)}`
-              : formatMaybeMaskedKobo(0, currency, false)}
-          </span>
-        </div>
-
-        {liveBalance.expenseBreakdown.length > 0 && (
-          <div className="rounded-[6px] bg-[var(--app-bg)] px-2.5 py-1.5 text-[11px] text-[var(--text-secondary)]">
-            <div className="flex flex-wrap gap-x-2.5 gap-y-1">
-              {liveBalance.expenseBreakdown.slice(0, 4).map((item) => (
-                <span key={item.category} className="tabular-nums">
-                  {item.category}:{' '}
-                  <strong className="font-medium text-[var(--text-primary)]">
-                    {formatMaybeMaskedKobo(item.amountKobo, currency, balancesHidden)}
-                  </strong>
-                </span>
-              ))}
-            </div>
-          </div>
-        )}
-
-        <div className="space-y-1.5 border-t border-[var(--border-subtle)] pt-2">
+      <div className="mt-3 space-y-2.5 border-t border-[var(--border-subtle)] pt-3 text-[12px]">
+        {/* 1. Total Worth of Goods */}
+        <div className="rounded-[8px] border border-[var(--border-subtle)] bg-[var(--app-bg)] p-2.5">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[var(--text-secondary)]">{t(language, 'topbar.moneyLeft')}</span>
+            <span className="font-semibold text-[var(--text-primary)]">Total Worth of Goods</span>
+            <span className="font-bold tabular-nums text-[var(--text-primary)]">
+              {formatMaybeMaskedKobo(
+                stockValuation.retailValueKobo ?? stockValuation.primaryValueKobo,
+                currency,
+                balancesHidden,
+                { incompleteLabel: t(language, 'topbar.notSet') }
+              )}
+            </span>
+          </div>
+          {canViewCost && (
+            <div className="mt-1 flex items-center justify-between gap-2 text-[11px] text-[var(--text-secondary)]">
+              <span>Cost value of remaining stock</span>
+              <span className="font-medium tabular-nums text-[var(--text-primary)]">
+                {formatMaybeMaskedKobo(stockValuation.costValueKobo, currency, balancesHidden, {
+                  incompleteLabel: t(language, 'topbar.costNotSet'),
+                })}
+              </span>
+            </div>
+          )}
+        </div>
+
+        {/* 2. Total Cash Available (Cash + POS + Bank transfers) */}
+        <div className="rounded-[8px] border border-[var(--accent)]/25 bg-[var(--accent-pale)]/45 p-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-semibold text-[var(--text-primary)]">Total Cash Available</span>
             <span
-              className={`font-semibold tabular-nums ${
-                liveBalance.netMoneyLeftKobo < 0 ? 'text-[var(--danger)]' : 'text-[var(--success)]'
+              className={`font-bold tabular-nums ${
+                continuous.availableCash.totalKobo < 0 ? 'text-[var(--danger)]' : 'text-[var(--accent)]'
               }`}
             >
-              {formatMaybeMaskedKobo(liveBalance.netMoneyLeftKobo, currency, balancesHidden)}
+              {formatMaybeMaskedKobo(continuous.availableCash.totalKobo, currency, balancesHidden)}
             </span>
           </div>
-          <div className="flex items-center justify-between gap-2 text-[11px] text-[var(--text-secondary)]">
-            <span>{t(language, 'topbar.cashAtHand')}</span>
-            <span className="font-medium tabular-nums text-[var(--text-primary)]">
-              {formatMaybeMaskedKobo(liveBalance.cashAtHandKobo, currency, balancesHidden)}
-            </span>
+          <div className="mt-1.5 grid grid-cols-3 gap-1.5 text-[10px]">
+            <div className="rounded bg-[var(--surface)] px-1.5 py-1">
+              <span className="text-[var(--text-tertiary)]">Cash</span>
+              <p className="font-semibold tabular-nums text-[var(--text-primary)]">
+                {formatMaybeMaskedKobo(continuous.availableCash.cashKobo, currency, balancesHidden, { compact: true })}
+              </p>
+            </div>
+            <div className="rounded bg-[var(--surface)] px-1.5 py-1">
+              <span className="text-[var(--text-tertiary)]">Transfer</span>
+              <p className="font-semibold tabular-nums text-[var(--text-primary)]">
+                {formatMaybeMaskedKobo(continuous.availableCash.transferKobo, currency, balancesHidden, { compact: true })}
+              </p>
+            </div>
+            <div className="rounded bg-[var(--surface)] px-1.5 py-1">
+              <span className="text-[var(--text-tertiary)]">POS</span>
+              <p className="font-semibold tabular-nums text-[var(--text-primary)]">
+                {formatMaybeMaskedKobo(continuous.availableCash.posKobo, currency, balancesHidden, { compact: true })}
+              </p>
+            </div>
           </div>
         </div>
 
-        {canViewCost && (
-          <div className="flex items-center justify-between gap-2 border-t border-[var(--border-subtle)] pt-2">
-            <span className="text-[var(--text-secondary)]">{t(language, 'topbar.costValue')}</span>
-            <span className="font-semibold tabular-nums text-[var(--text-primary)]">
-              {formatMaybeMaskedKobo(stockValuation.costValueKobo, currency, balancesHidden, {
-                incompleteLabel: t(language, 'topbar.costNotSet'),
-              })}
-            </span>
+        {/* 3. Capital & 4. Total Profit */}
+        <div className="grid grid-cols-2 gap-2">
+          <div className="rounded-[8px] border border-[var(--border-subtle)] bg-[var(--app-bg)] p-2">
+            <span className="text-[11px] text-[var(--text-secondary)]">Capital remaining</span>
+            <p className="mt-0.5 text-[13px] font-bold tabular-nums text-[var(--text-primary)]">
+              {continuous.hasRecordedCapital
+                ? formatMaybeMaskedKobo(continuous.remainingCapitalKobo, currency, balancesHidden, { compact: true })
+                : 'Set in Money'}
+            </p>
           </div>
-        )}
+          <div className="rounded-[8px] border border-[var(--border-subtle)] bg-[var(--app-bg)] p-2">
+            <span className="text-[11px] text-[var(--text-secondary)]">Total Profit</span>
+            <p
+              className={`mt-0.5 text-[13px] font-bold tabular-nums ${
+                continuous.totalProfitKobo === null
+                  ? 'text-[var(--text-secondary)]'
+                  : continuous.totalProfitKobo < 0
+                  ? 'text-[var(--danger)]'
+                  : 'text-[var(--success)]'
+              }`}
+            >
+              {continuous.totalProfitKobo !== null
+                ? formatMaybeMaskedKobo(continuous.totalProfitKobo, currency, balancesHidden, { compact: true })
+                : 'Add costs'}
+            </p>
+          </div>
+        </div>
 
-        {canViewCost && stockValuation.estimatedMarginKobo !== null && (
+        {/* 5. Expenses */}
+        <div className="rounded-[8px] border border-[var(--border-subtle)] bg-[var(--app-bg)] p-2.5">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[var(--text-secondary)]">{t(language, 'topbar.estMargin')}</span>
-            <span className="font-semibold tabular-nums text-[var(--success)]">
+            <span className="font-semibold text-[var(--text-primary)]">
+              Expenses ({continuous.expenseCount})
+            </span>
+            <span className="font-bold tabular-nums text-[var(--danger)]">
               {balancesHidden
                 ? '••••••'
-                : formatMaybeMaskedKobo(stockValuation.estimatedMarginKobo, currency, false)}
+                : continuous.totalExpensesKobo > 0
+                ? `−${formatMaybeMaskedKobo(continuous.totalExpensesKobo, currency, false)}`
+                : formatMaybeMaskedKobo(0, currency, false)}
             </span>
           </div>
-        )}
-
-        <div className="flex items-center justify-between gap-2 border-t border-[var(--border-subtle)] pt-2">
-          <span className="text-[var(--text-secondary)]">{t(language, 'topbar.countedUnits')}</span>
-          <span className="font-semibold tabular-nums text-[var(--text-primary)]">
-            {stockValuation.totalUnitsOnHand.toLocaleString('en-NG')}
-          </span>
+          {continuous.recentExpenses.length > 0 && (
+            <div className="mt-1.5 space-y-1 border-t border-[var(--border-subtle)] pt-1.5 text-[11px]">
+              {continuous.recentExpenses.slice(0, 3).map((exp) => (
+                <div key={exp.id} className="flex items-center justify-between gap-2">
+                  <span className="truncate text-[var(--text-secondary)]">
+                    {exp.description} · {formatDate(exp.businessDate)}
+                  </span>
+                  <span className="shrink-0 font-medium tabular-nums text-[var(--text-primary)]">
+                    {formatMaybeMaskedKobo(exp.amountKobo, currency, balancesHidden)}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       </div>
-
-      {(stockValuation.unknownQuantityCount > 0 ||
-        stockValuation.missingRetailPriceCount > 0 ||
-        (canViewCost && stockValuation.missingCostCount > 0)) && (
-        <p className="mt-2.5 rounded-[6px] bg-[var(--app-bg)] px-2.5 py-1.5 text-[11px] leading-[15px] text-[var(--text-secondary)]">
-          {[
-            stockValuation.unknownQuantityCount > 0
-              ? `${stockValuation.unknownQuantityCount} uncounted`
-              : '',
-            stockValuation.missingRetailPriceCount > 0
-              ? `${stockValuation.missingRetailPriceCount} missing selling price`
-              : '',
-            canViewCost && stockValuation.missingCostCount > 0
-              ? `${stockValuation.missingCostCount} missing cost`
-              : '',
-          ]
-            .filter(Boolean)
-            .join(' · ')}{' '}
-          excluded (never treated as ₦0).
-        </p>
-      )}
 
       <div className="mt-3 flex items-center gap-2 border-t border-[var(--border-subtle)] pt-3">
         <button
@@ -383,7 +385,7 @@ export function Topbar({ onOpenDrawer }: TopbarProps) {
           }}
           className="inline-flex min-h-[34px] flex-1 items-center justify-center rounded-[8px] border border-[var(--border)] bg-[var(--surface)] px-2 text-[12px] font-medium text-[var(--text-primary)] hover:bg-[var(--surface-muted)] cursor-pointer"
         >
-          {t(language, 'topbar.viewInventory')}
+          Inventory
         </button>
         <button
           type="button"
@@ -393,17 +395,17 @@ export function Topbar({ onOpenDrawer }: TopbarProps) {
           }}
           className="inline-flex min-h-[34px] flex-1 items-center justify-center rounded-[8px] border border-[var(--border)] bg-[var(--surface)] px-2 text-[12px] font-medium text-[var(--text-primary)] hover:bg-[var(--surface-muted)] cursor-pointer"
         >
-          {t(language, 'topbar.viewExpenses')}
+          Expenses
         </button>
         <button
           type="button"
           onClick={() => {
             setStockWorthOpen(false);
-            navigate(ROUTES.DASHBOARD);
+            navigate(ROUTES.MONEY);
           }}
           className="inline-flex min-h-[34px] flex-1 items-center justify-center rounded-[8px] bg-[var(--accent)] px-2 text-[12px] font-medium text-white hover:bg-[var(--accent-hover)] cursor-pointer"
         >
-          {t(language, 'topbar.viewDashboard')}
+          Money
         </button>
       </div>
     </div>

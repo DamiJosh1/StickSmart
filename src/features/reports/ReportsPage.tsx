@@ -27,7 +27,13 @@ import { Button } from '../../components/Button';
 import { Card } from '../../components/Card';
 import { DateRangeSelector } from '../../components/DateRangeSelector';
 import { PageHeader } from '../../components/PageHeader';
+import { PlanLockCard } from '../../components/PlanLockCard';
 import { RecordListModal } from '../../components/RecordListModal';
+import { computeContinuousBalance } from '../../calculations/continuousBalance';
+import {
+  getCsvExportScopeForPlan,
+  getReportAccessForPlan,
+} from '../../shared/monetization';
 import {
   StockConfidenceIndicator,
   StockQuantityIndicator,
@@ -262,6 +268,89 @@ export function ReportsPage() {
     ]
   );
 
+  const continuous = useMemo(
+    () =>
+      computeContinuousBalance({
+        products: store.products.filter((p) => p.merchantId === activeMerchant.id),
+        sales: store.sales.filter((s) => s.merchantId === activeMerchant.id),
+        unallocatedSales: store.unallocatedSales.filter((u) => u.merchantId === activeMerchant.id),
+        customerPayments: store.customerPayments.filter((p) => p.merchantId === activeMerchant.id),
+        purchases: store.purchases.filter((p) => p.merchantId === activeMerchant.id),
+        expenses: store.expenses.filter((e) => e.merchantId === activeMerchant.id),
+        moneyEntries: store.moneyEntries.filter((m) => m.merchantId === activeMerchant.id),
+        refunds: store.refunds.filter((r) => r.merchantId === activeMerchant.id),
+        stockLosses: store.stockLosses.filter((l) => l.merchantId === activeMerchant.id),
+        timezone: activeMerchant.timezone || 'Africa/Lagos',
+        weekStartsOn: activeMerchant.preferences.weekStartsOn ?? 'Monday',
+        stockLossReducesOperatingResult: Boolean(
+          activeMerchant.preferences.stockLossReducesOperatingResult
+        ),
+      }),
+    [
+      store.products,
+      store.sales,
+      store.unallocatedSales,
+      store.customerPayments,
+      store.purchases,
+      store.expenses,
+      store.moneyEntries,
+      store.refunds,
+      store.stockLosses,
+      activeMerchant.id,
+      activeMerchant.timezone,
+      activeMerchant.preferences.weekStartsOn,
+      activeMerchant.preferences.stockLossReducesOperatingResult,
+    ]
+  );
+
+  const reportAccess = useMemo(
+    () =>
+      getReportAccessForPlan({
+        planId: store.entitlement.planId,
+        isTrialing: store.entitlement.isTrialing,
+        isPaidActive: store.entitlement.isPaidActive,
+        isSuperAdmin: store.isSuperAdmin,
+      }),
+    [
+      store.entitlement.planId,
+      store.entitlement.isTrialing,
+      store.entitlement.isPaidActive,
+      store.isSuperAdmin,
+    ]
+  );
+
+  const csvScope = useMemo(
+    () =>
+      getCsvExportScopeForPlan({
+        planId: store.entitlement.planId,
+        isTrialing: store.entitlement.isTrialing,
+        isPaidActive: store.entitlement.isPaidActive,
+        isSuperAdmin: store.isSuperAdmin,
+      }),
+    [
+      store.entitlement.planId,
+      store.entitlement.isTrialing,
+      store.entitlement.isPaidActive,
+      store.isSuperAdmin,
+    ]
+  );
+
+  const isRangeTooLongForStarter = (preset: CalculatorPreset, start?: string, end?: string) => {
+    if (
+      preset === 'today' ||
+      preset === 'yesterday' ||
+      preset === 'this_week' ||
+      preset === 'last_7_days'
+    ) {
+      return false;
+    }
+    if (preset === 'custom' && start && end) {
+      const diffDays = (Date.parse(end) - Date.parse(start)) / (24 * 60 * 60 * 1000);
+      return Number.isFinite(diffDays) && diffDays > 35;
+    }
+    return true;
+  };
+
   const { calculator } = bundle;
   const c = activeMerchant.currency || 'NGN';
   const activeMeta = REPORT_CATALOGUE.find((r) => r.id === activeTab)!;
@@ -289,6 +378,31 @@ export function ReportsPage() {
   };
 
   const handleExportCsv = () => {
+    if (csvScope === 'none') {
+      showToast({
+        variant: 'info',
+        title: 'CSV export locked',
+        description: 'Upgrade to a paid plan to download your reports as CSV.',
+      });
+      navigate(ROUTES.BILLING);
+      return;
+    }
+    if (
+      csvScope === 'monthly' &&
+      isRangeTooLongForStarter(
+        effectiveRange.preset,
+        effectiveRange.customStartDate,
+        effectiveRange.customEndDate
+      )
+    ) {
+      showToast({
+        variant: 'info',
+        title: 'Starter plan exports up to 1 month',
+        description: 'Upgrade to Growth or Business to export yearly or custom multi-month CSV files.',
+      });
+      navigate(ROUTES.BILLING);
+      return;
+    }
     const csvData = generateReportCsv(activeTab, bundle, {
       expenseCategoryFilter: expenseCategory,
       expenseMethodFilter: expenseMethod,
@@ -839,24 +953,76 @@ export function ReportsPage() {
 
             <button
               type="button"
-              onClick={() => navigate(ROUTES.EXPENSES)}
+              onClick={() => navigate(ROUTES.MONEY)}
               className="min-w-0 rounded-[12px] border border-[var(--border)] bg-[var(--surface)] p-3 text-left transition-colors hover:border-[var(--border-strong)] sm:p-4 cursor-pointer"
             >
               <div className="flex items-center justify-between gap-1 text-[11px] text-[var(--text-secondary)] sm:text-[12px]">
-                <span className="truncate">{copy.balanceLabel}</span>
+                <span className="truncate">Total cash available</span>
                 <Wallet className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]" aria-hidden="true" />
               </div>
               <p
                 className={`mt-1.5 truncate text-[17px] leading-[22px] font-semibold tracking-[-0.02em] tabular-nums sm:text-[22px] sm:leading-[28px] ${
-                  liveBalance.netBalanceKobo !== null && liveBalance.netBalanceKobo < 0
+                  continuous.availableCash.totalKobo < 0
                     ? 'text-[var(--danger)]'
                     : 'text-[var(--text-primary)]'
                 }`}
               >
-                {formatKobo(liveBalance.netBalanceKobo, c, { incompleteLabel: 'Add stock price' })}
+                {formatKobo(continuous.availableCash.totalKobo, c)}
               </p>
               <p className="mt-1 truncate text-[11px] text-[var(--text-tertiary)] tabular-nums">
-                Cash {formatKobo(liveBalance.cashAtHandKobo, c)}
+                Cash {formatKobo(continuous.availableCash.cashKobo, c)} · Bank {formatKobo(continuous.availableCash.transferKobo, c)} · POS {formatKobo(continuous.availableCash.posKobo, c)}
+              </p>
+            </button>
+          </div>
+
+          {/* Continuous Separated Shop Balances Strip (replaces old mixed Goods - Expenses banner) */}
+          <div className="grid grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-4">
+            <div className="min-w-0 rounded-[12px] border border-[var(--border)] bg-[var(--surface)] p-3 sm:p-3.5">
+              <p className="text-[11px] font-medium text-[var(--text-secondary)]">Total worth of goods</p>
+              <p className="mt-1 truncate text-[16px] font-semibold tabular-nums text-[var(--text-primary)]">
+                {formatKobo(continuous.stockValuation.costValueKobo, c, { incompleteLabel: 'Add costs' })}
+              </p>
+              <p className="mt-0.5 truncate text-[11px] text-[var(--text-tertiary)] tabular-nums">
+                Sell value: {formatKobo(continuous.stockValuation.retailValueKobo, c, { incompleteLabel: 'Not set' })}
+              </p>
+            </div>
+            <div className="min-w-0 rounded-[12px] border border-[var(--border)] bg-[var(--surface)] p-3 sm:p-3.5">
+              <p className="text-[11px] font-medium text-[var(--text-secondary)]">Capital remaining</p>
+              <p className="mt-1 truncate text-[16px] font-semibold tabular-nums text-[var(--text-primary)]">
+                {continuous.hasRecordedCapital ? formatKobo(continuous.remainingCapitalKobo, c) : 'Not set'}
+              </p>
+              <p className="mt-0.5 truncate text-[11px] text-[var(--text-tertiary)]">
+                Running balance (never resets)
+              </p>
+            </div>
+            <div className="min-w-0 rounded-[12px] border border-[var(--border)] bg-[var(--surface)] p-3 sm:p-3.5">
+              <p className="text-[11px] font-medium text-[var(--text-secondary)]">Total accumulated profit</p>
+              <p
+                className={`mt-1 truncate text-[16px] font-semibold tabular-nums ${
+                  continuous.totalProfitKobo === null
+                    ? 'text-[var(--warning)]'
+                    : continuous.totalProfitKobo < 0
+                    ? 'text-[var(--danger)]'
+                    : 'text-[var(--success)]'
+                }`}
+              >
+                {formatKobo(continuous.totalProfitKobo, c, { incompleteLabel: 'Add costs' })}
+              </p>
+              <p className="mt-0.5 truncate text-[11px] text-[var(--text-tertiary)] tabular-nums">
+                Retained: {formatKobo(continuous.profitRetainedKobo, c, { incompleteLabel: 'Add costs' })}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => navigate(ROUTES.EXPENSES)}
+              className="min-w-0 rounded-[12px] border border-[var(--border)] bg-[var(--surface)] p-3 text-left transition-colors hover:border-[var(--border-strong)] sm:p-3.5 cursor-pointer"
+            >
+              <p className="text-[11px] font-medium text-[var(--text-secondary)]">Expenses recorded</p>
+              <p className="mt-1 truncate text-[16px] font-semibold tabular-nums text-[var(--danger)]">
+                −{formatKobo(continuous.totalExpensesKobo, c)}
+              </p>
+              <p className="mt-0.5 truncate text-[11px] text-[var(--text-tertiary)] tabular-nums">
+                {continuous.expenseCount} item(s) · Withdrawals {formatKobo(continuous.personalWithdrawalsKobo, c)}
               </p>
             </button>
           </div>
@@ -1059,10 +1225,19 @@ export function ReportsPage() {
                             <strong className="text-[var(--success)] tabular-nums">{formatKobo(calculator.estimatedOperatingResultKobo, c)}</strong>.
                           </>
                         )}{' '}
-                        Right now your goods on hand ({formatKobo(liveBalance.stockValuation.primaryValueKobo, c, { incompleteLabel: 'not set' })}) minus all recorded expenses ({formatKobo(liveBalance.totalExpensesKobo, c)}) leaves a live balance of{' '}
+                        Across all recorded history, your available cash is{' '}
                         <strong className="text-[var(--text-primary)] tabular-nums">
-                          {formatKobo(liveBalance.netBalanceKobo, c, { incompleteLabel: 'not set' })}
-                        </strong>.
+                          {formatKobo(continuous.availableCash.totalKobo, c)}
+                        </strong>{' '}
+                        (separate from goods on shelf worth{' '}
+                        <strong className="text-[var(--text-primary)] tabular-nums">
+                          {formatKobo(continuous.stockValuation.costValueKobo, c, { incompleteLabel: 'not set' })}
+                        </strong>{' '}
+                        at cost and{' '}
+                        <strong className="text-[var(--text-primary)] tabular-nums">
+                          {continuous.hasRecordedCapital ? formatKobo(continuous.remainingCapitalKobo, c) : 'not set'}
+                        </strong>{' '}
+                        capital).
                       </p>
                     </div>
 
@@ -1082,6 +1257,13 @@ export function ReportsPage() {
           )}
 
           {/* Clean compact ledger summary */}
+          <PlanLockCard
+            locked={reportAccess === 'free_preview'}
+            requiredPlanLabel="Starter or higher"
+            title="Full profit & loss breakdown is locked"
+            description="Free users can view the basic snapshot above. Upgrade to unlock your complete cost, gross profit, and operating expense breakdown."
+            ctaLabel="Unlock reports"
+          >
           <Card>
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
               <div>
@@ -1195,6 +1377,59 @@ export function ReportsPage() {
               </button>
             </div>
           </Card>
+          </PlanLockCard>
+
+          {/* Deep Yearly & Money Allocation Breakdown (80% Starter vs 100% Growth/Business) */}
+          <PlanLockCard
+            locked={reportAccess !== 'full_100'}
+            requiredPlanLabel={reportAccess === 'free_preview' ? 'Paid plan required' : 'Growth / Business'}
+            title={
+              reportAccess === 'free_preview'
+                ? 'Pay to unlock full shop reports & CSV downloads'
+                : 'Unlock the final 20% of deep money reports'
+            }
+            description={
+              reportAccess === 'free_preview'
+                ? 'Your free trial ended. Upgrade to see full profit breakdowns, money split, and monthly downloads.'
+                : 'Starter shows 80% of your reports. Upgrade to Growth or Business for full profit-vs-cash audits, expenses by funding bucket, and unlimited yearly CSV exports.'
+            }
+            ctaLabel={reportAccess === 'free_preview' ? 'Choose a plan' : 'Upgrade to Growth'}
+          >
+            <Card>
+              <h3 className="text-[15px] font-semibold text-[var(--text-primary)]">
+                Deep Money Allocation &amp; Funding Bucket Audit
+              </h3>
+              <p className="mt-1 text-[12px] text-[var(--text-secondary)]">
+                Full separation of sales money, capital, personal withdrawals, and profit-funded spend.
+              </p>
+              <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
+                <div className="rounded-[10px] border border-[var(--border-subtle)] bg-[var(--app-bg)] p-3">
+                  <p className="text-[11px] text-[var(--text-secondary)]">Expenses from profit</p>
+                  <p className="mt-1 text-[15px] font-semibold tabular-nums text-[var(--text-primary)]">
+                    {formatKobo(continuous.expensesFromProfitKobo, c)}
+                  </p>
+                </div>
+                <div className="rounded-[10px] border border-[var(--border-subtle)] bg-[var(--app-bg)] p-3">
+                  <p className="text-[11px] text-[var(--text-secondary)]">Restocks from profit</p>
+                  <p className="mt-1 text-[15px] font-semibold tabular-nums text-[var(--text-primary)]">
+                    {formatKobo(continuous.restocksFromProfitKobo, c)}
+                  </p>
+                </div>
+                <div className="rounded-[10px] border border-[var(--border-subtle)] bg-[var(--app-bg)] p-3">
+                  <p className="text-[11px] text-[var(--text-secondary)]">Personal withdrawals</p>
+                  <p className="mt-1 text-[15px] font-semibold tabular-nums text-amber-700">
+                    {formatKobo(continuous.personalWithdrawalsKobo, c)}
+                  </p>
+                </div>
+                <div className="rounded-[10px] border border-[var(--border-subtle)] bg-[var(--app-bg)] p-3">
+                  <p className="text-[11px] text-[var(--text-secondary)]">Profit retained</p>
+                  <p className="mt-1 text-[15px] font-semibold tabular-nums text-[var(--success)]">
+                    {formatKobo(continuous.profitRetainedKobo, c, { incompleteLabel: 'Add costs' })}
+                  </p>
+                </div>
+              </div>
+            </Card>
+          </PlanLockCard>
 
           {calculator.missingCostProductIds.length > 0 && (
             <Card>

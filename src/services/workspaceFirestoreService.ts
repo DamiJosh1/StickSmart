@@ -17,6 +17,7 @@ import type {
   DailySummarySnapshot,
   Expense,
   MerchantPreferences,
+  MoneyEntry,
   Product,
   Purchase,
   ReconciliationRecord,
@@ -39,6 +40,7 @@ export type AppOperationalCollection =
   | 'app_customer_payments'
   | 'app_purchases'
   | 'app_expenses'
+  | 'app_money_entries'
   | 'app_refunds'
   | 'app_stock_losses'
   | 'app_supplier_discrepancies'
@@ -321,6 +323,13 @@ export function subscribeWorkspaceOperations(
     setStoreState((prev) => ({
       ...prev,
       expenses: items.sort((a, b) => compareDesc(a.recordedAt, b.recordedAt)),
+    }));
+  });
+
+  listen<MoneyEntry>('app_money_entries', (items) => {
+    setStoreState((prev) => ({
+      ...prev,
+      moneyEntries: items.sort((a, b) => compareDesc(a.recordedAt, b.recordedAt)),
     }));
   });
 

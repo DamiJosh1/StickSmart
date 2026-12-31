@@ -23,6 +23,7 @@ import type {
   DailySummarySnapshot,
   Expense,
   Merchant,
+  MoneyEntry,
   Product,
   Purchase,
   ReconciliationRecord,
@@ -128,6 +129,7 @@ export interface AppStateSnapshot {
   customerPayments: CustomerPayment[];
   purchases: Purchase[];
   expenses: Expense[];
+  moneyEntries: MoneyEntry[];
   refunds: RefundRecord[];
   stockLosses: StockLossRecord[];
   supplierDiscrepancies: SupplierDiscrepancy[];
@@ -215,6 +217,7 @@ export function createCleanInitialState(authReady = false): AppStateSnapshot {
     customerPayments: [],
     purchases: [],
     expenses: [],
+    moneyEntries: [],
     refunds: [],
     stockLosses: [],
     supplierDiscrepancies: [],

@@ -141,16 +141,16 @@ export const DEFAULT_PLANS: PlanDoc[] = [
   {
     planId: 'starter',
     name: 'Starter',
-    description: 'Essential stock, daily sales, and profit calculator for a single shop.',
+    description: 'Essential stock, daily sales, and profit tracker for a single shop. 6 voice notes/month on monthly plans.',
     ngnMonthlyMinor: 450000, // ₦4,500
-    ngnAnnualMinor: 4500000, // ₦45,000 (10x monthly)
+    ngnAnnualMinor: 4800000, // ₦48,000 (saves ₦6,000/yr)
     usdMonthlyMinor: 500, // $5
-    usdAnnualMinor: 5000, // $50 (10x monthly)
+    usdAnnualMinor: 5400, // $54 (saves $6/yr)
     limits: {
       maxStores: 1,
       maxStaff: 2,
       maxProducts: 500,
-      aiScansPerMonth: 30,
+      aiScansPerMonth: 6,
     },
     features: {
       reportsExport: true,
@@ -167,16 +167,16 @@ export const DEFAULT_PLANS: PlanDoc[] = [
   {
     planId: 'growth',
     name: 'Growth',
-    description: 'Multi-store stock tracking, team permissions, and higher Sticksmartix scan capacity.',
+    description: 'Full reports, custom CSV exports, 30 voice notes/month (up to 15 min on annual), and up to 3 stores.',
     ngnMonthlyMinor: 990000, // ₦9,900
-    ngnAnnualMinor: 9900000, // ₦99,000 (10x monthly)
+    ngnAnnualMinor: 10800000, // ₦108,000 (saves ₦10,800/yr)
     usdMonthlyMinor: 1200, // $12
-    usdAnnualMinor: 12000, // $120 (10x monthly)
+    usdAnnualMinor: 13000, // $130 (saves $14/yr)
     limits: {
       maxStores: 3,
       maxStaff: 8,
       maxProducts: 3000,
-      aiScansPerMonth: 100,
+      aiScansPerMonth: 30,
     },
     features: {
       reportsExport: true,
@@ -193,16 +193,16 @@ export const DEFAULT_PLANS: PlanDoc[] = [
   {
     planId: 'business',
     name: 'Business',
-    description: 'High-volume retail & wholesale operations across up to 10 stores.',
+    description: 'High-volume retail & wholesale across 10 stores with 100 voice notes/month (250/mo & 15 min on annual).',
     ngnMonthlyMinor: 1990000, // ₦19,900
-    ngnAnnualMinor: 19900000, // ₦199,000 (10x monthly)
+    ngnAnnualMinor: 21600000, // ₦216,000 (saves ₦22,800/yr)
     usdMonthlyMinor: 2500, // $25
-    usdAnnualMinor: 25000, // $250 (10x monthly)
+    usdAnnualMinor: 27000, // $270 (saves $30/yr)
     limits: {
       maxStores: 10,
       maxStaff: 25,
       maxProducts: 10000,
-      aiScansPerMonth: 300,
+      aiScansPerMonth: 100,
     },
     features: {
       reportsExport: true,
@@ -217,6 +217,127 @@ export const DEFAULT_PLANS: PlanDoc[] = [
     updatedAt: DEFAULT_PLAN_TIMESTAMP,
   },
 ];
+
+export type CsvExportScope = 'none' | 'monthly' | 'full';
+export type ReportAccessLevel = 'free_preview' | 'starter_80' | 'full_100';
+
+export interface VoiceAllowance {
+  monthlyCount: number;
+  maxMinutesPerClip: number;
+  maxSecondsPerClip: number;
+  warningMessage: string | null;
+}
+
+/**
+ * Computes plan- and billing-interval-aware voice note limits.
+ * Monthly plans keep tighter minute caps; yearly plans unlock 10 to 15 minute clips
+ * and higher monthly note allowances.
+ */
+export function getVoiceAllowanceForPlan(params: {
+  planId: string;
+  interval?: BillingInterval | null;
+  isTrialing?: boolean;
+  isPaidActive?: boolean;
+  isSuperAdmin?: boolean;
+}): VoiceAllowance {
+  const { planId, interval, isTrialing, isPaidActive, isSuperAdmin } = params;
+  if (isSuperAdmin) {
+    return {
+      monthlyCount: 99999,
+      maxMinutesPerClip: 15,
+      maxSecondsPerClip: 900,
+      warningMessage: null,
+    };
+  }
+  const annual = interval === 'annual';
+  if (isTrialing && !isPaidActive) {
+    return {
+      monthlyCount: 6,
+      maxMinutesPerClip: 3,
+      maxSecondsPerClip: 180,
+      warningMessage:
+        'Free trial limit: 6 voice notes (up to 3 minutes each). Speak clearly and check your words before saving so you do not waste a use.',
+    };
+  }
+  if (!isPaidActive) {
+    return {
+      monthlyCount: 0,
+      maxMinutesPerClip: 0,
+      maxSecondsPerClip: 0,
+      warningMessage: 'Upgrade your plan to continue recording voice notes.',
+    };
+  }
+  if (planId === 'business') {
+    const maxMin = annual ? 15 : 10;
+    return {
+      monthlyCount: annual ? 250 : 100,
+      maxMinutesPerClip: maxMin,
+      maxSecondsPerClip: maxMin * 60,
+      warningMessage: null,
+    };
+  }
+  if (planId === 'growth') {
+    const maxMin = annual ? 15 : 6;
+    return {
+      monthlyCount: annual ? 60 : 30,
+      maxMinutesPerClip: maxMin,
+      maxSecondsPerClip: maxMin * 60,
+      warningMessage: annual
+        ? null
+        : 'Growth monthly limit: up to 6 minutes per voice note. Switch to yearly for 15-minute recordings and 60 notes/month.',
+    };
+  }
+  // Starter (default lowest tier)
+  const maxMin = annual ? 10 : 3;
+  return {
+    monthlyCount: annual ? 15 : 6,
+    maxMinutesPerClip: maxMin,
+    maxSecondsPerClip: maxMin * 60,
+    warningMessage: annual
+      ? 'Starter yearly plan: 15 voice notes/month (up to 10 minutes each). Speak clearly and check your words so every note counts.'
+      : 'Starter plan warning: you only have 6 voice notes per month (up to 3 minutes each). Speak clearly and organize your words fast so your minutes and uses do not finish early. Pay yearly or upgrade to Growth for up to 15-minute recordings.',
+  };
+}
+
+/**
+ * Determines how much of the Reports screen is unlocked:
+ * - Expired/free users: basic snapshot preview only.
+ * - Starter users: ~80% (core sales, cash, capital, profit, expenses, monthly report).
+ * - Growth / Business / Trial / Super Admin: 100% unlocked.
+ */
+export function getReportAccessForPlan(params: {
+  planId: string;
+  isTrialing?: boolean;
+  isPaidActive?: boolean;
+  isSuperAdmin?: boolean;
+}): ReportAccessLevel {
+  const { planId, isTrialing, isPaidActive, isSuperAdmin } = params;
+  if (isSuperAdmin) return 'full_100';
+  if (isTrialing && !isPaidActive) return 'full_100';
+  if (!isPaidActive) return 'free_preview';
+  if (planId === 'growth' || planId === 'business') return 'full_100';
+  return 'starter_80';
+}
+
+/**
+ * Determines CSV export access by plan tier:
+ * - Free/expired: locked ('none')
+ * - Starter: current-day / week / month exports ('monthly')
+ * - Growth / Business / Trial / Super Admin: full custom/yearly/all-time exports ('full')
+ */
+export function getCsvExportScopeForPlan(params: {
+  planId: string;
+  isTrialing?: boolean;
+  isPaidActive?: boolean;
+  isSuperAdmin?: boolean;
+}): CsvExportScope {
+  const { planId, isTrialing, isPaidActive, isSuperAdmin } = params;
+  if (isSuperAdmin) return 'full';
+  if (isTrialing && !isPaidActive) return 'monthly';
+  if (!isPaidActive) return 'none';
+  if (planId === 'growth' || planId === 'business') return 'full';
+  return 'monthly';
+}
 
 export interface NotificationTriggerConfig {
   trialStarted: boolean;

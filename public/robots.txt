@@ -10,3 +10,5 @@ Disallow: /settings
 Disallow: /billing
 Disallow: /team
 Disallow: /api/
+
+Sitemap: https://sticksmartix.app/sitemap.xml

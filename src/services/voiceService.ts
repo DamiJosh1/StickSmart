@@ -1,11 +1,20 @@
 import { AppDomainError } from '../shared';
 import type { AppLanguage } from '../i18n/language';
-import type { ExpenseCategory, PaymentMethod, Product, PurchaseFundingSource, StockLossReason } from '../types';
+import type {
+  ExpenseCategory,
+  MoneyChannel,
+  MoneyEntryType,
+  PaymentMethod,
+  Product,
+  PurchaseFundingSource,
+  StockLossReason,
+} from '../types';
 import { getAuthIdToken } from './authService';
 import { billingService } from './billingService';
 import { getStoreState } from './dataStore';
 
 import { expenseService } from './expenseService';
+import { MONEY_ENTRY_LABELS, moneyService } from './moneyService';
 import { purchaseService } from './purchaseService';
 import { returnsAndLossService } from './returnsAndLossService';
 import { salesService } from './salesService';
@@ -31,6 +40,8 @@ export type VoiceEntryExpense = {
   description: string;
   amount: number | null;
   paymentMethod: Exclude<PaymentMethod, 'Credit / unpaid'>;
+  fundingSource?: PurchaseFundingSource;
+  counterparty?: string | null;
   note?: string;
 };
 
@@ -57,8 +68,20 @@ export type VoiceEntryPurchase = {
   note?: string;
 };
 
+export type VoiceEntryMoney = {
+  type: 'money_entry';
+  entryType: MoneyEntryType;
+  amount: number | null;
+  channel: MoneyChannel;
+  reason: string;
+  counterparty?: string | null;
+  fundingSource?: PurchaseFundingSource;
+  accountCredited?: boolean;
+  note?: string;
+};
+
 export interface SavedVoiceOutcome {
-  kind: 'sale' | 'expense' | 'stock_loss' | 'purchase';
+  kind: 'sale' | 'expense' | 'stock_loss' | 'purchase' | 'money_entry';
   reference?: string;
   amount: number | null;
   profit?: number | null;
@@ -81,6 +104,7 @@ export type VoiceParsedEntry =
   | VoiceEntryExpense
   | VoiceEntryStockLoss
   | VoiceEntryPurchase
+  | VoiceEntryMoney
   | VoiceEntryQuestion;
 
 export interface VoiceCustomerFollowUp {
@@ -503,6 +527,9 @@ export function isVoiceEntryReadyToAutoSave(
       entry.quantity && entry.quantity > 0 && (entry.productId || entry.productName?.trim())
     );
   }
+  if (entry.type === 'money_entry') {
+    return Boolean(entry.amount && entry.amount > 0 && entry.reason?.trim());
+  }
   return false;
 }
 
@@ -589,7 +616,19 @@ export async function saveVoiceEntryToRecords(params: {
       description: entry.description || entry.category,
       amount: entry.amount,
       paymentMethod: entry.paymentMethod,
+      fundingSource: entry.fundingSource,
+      counterparty: entry.counterparty?.trim() || undefined,
     });
+
+    const bucketNote =
+      expense.fundingSource === 'profit'
+        ? ' Bucket: From profit.'
+        : expense.fundingSource === 'goods_capital'
+        ? ' Bucket: Goods capital.'
+        : expense.fundingSource === 'owner_capital'
+        ? ' Bucket: Owner money.'
+        : '';
+    const payeeNote = expense.counterparty ? ` Paid to: ${expense.counterparty}.` : '';
 
     return {
       kind: 'expense',
@@ -597,7 +636,7 @@ export async function saveVoiceEntryToRecords(params: {
       amount: expense.amount,
       paymentMethod: expense.paymentMethod,
       label: `${expense.description} (${expense.category})`,
-      whereItWent: `Deducted from ${expense.paymentMethod} & Money left under Operating Expenses. Shelf stock untouched.`,
+      whereItWent: `Deducted from ${expense.paymentMethod} & Total Cash under Operating Expenses.${bucketNote}${payeeNote} Shelf stock untouched.`,
       autoSaved,
     };
   }
@@ -685,6 +724,46 @@ export async function saveVoiceEntryToRecords(params: {
       whereItWent: matched
         ? `Added +${entry.quantity} ${unit} to shelf stock & recorded under Purchases (Goods bought).${paidFromText}${bucketText}`
         : `Created "${entry.productName}" with +${entry.quantity} ${unit} on shelf & recorded under Purchases.${paidFromText}${bucketText}`,
+      autoSaved,
+    };
+  }
+
+  if (entry.type === 'money_entry') {
+    if (!entry.amount || entry.amount <= 0) {
+      throw new Error('Enter the amount before saving this money record.');
+    }
+    if (!entry.reason?.trim()) {
+      throw new Error('Enter a clear reason before saving.');
+    }
+    const todayDate = toBusinessDate(new Date().toISOString(), timezone);
+    const created = await moneyService.createEntry({
+      merchantId,
+      type: entry.entryType,
+      amount: entry.amount,
+      channel: entry.channel,
+      reason: entry.reason.trim(),
+      counterparty: entry.counterparty?.trim() || undefined,
+      fundingSource: entry.fundingSource,
+      accountCredited: entry.accountCredited,
+      note: entry.note || (params.transcript ? `From voice note: ${params.transcript}`.slice(0, 240) : undefined),
+      businessDate: todayDate,
+    });
+
+    const isInflow = created.type === 'opening_capital' || created.type === 'capital_added';
+    return {
+      kind: 'money_entry',
+      reference: created.reference,
+      amount: created.amount,
+      paymentMethod: created.channel,
+      label: `${MONEY_ENTRY_LABELS[created.type]}: ${created.reason}`,
+      whereItWent:
+        created.type === 'personal_withdrawal'
+          ? `Saved under Money & Capital (Personal withdrawal). Deducted from ${created.channel}. NOT counted as operating expense.`
+          : created.type === 'reinvested_allocation'
+          ? 'Saved under Money & Capital (Reinvested funds). No cash double-count.'
+          : isInflow
+          ? `Added to Capital & ${created.channel} under Money & Capital.`
+          : `Deducted from Capital & ${created.channel} under Money & Capital.`,
       autoSaved,
     };
   }

@@ -5,6 +5,7 @@ import {
   ArrowLeftRight,
   ArrowRight,
   BarChart3,
+  Building2,
   CalendarDays,
   CheckCircle2,
   Clock,
@@ -46,8 +47,8 @@ import {
   formatRelativeDate,
 } from '../../utils/formatters';
 import { formatKobo } from '../../utils/money';
+import { computeContinuousBalance } from '../../calculations/continuousBalance';
 import {
-  computeLiveShopBalance,
   formatMaybeMaskedCurrency,
   formatMaybeMaskedKobo,
 } from '../../utils/stockValuation';
@@ -103,6 +104,7 @@ export function DashboardPage() {
     purchases,
     movements,
     expenses,
+    moneyEntries,
     stockLosses,
     customerPayments,
     refunds,
@@ -202,18 +204,50 @@ export function DashboardPage() {
     () => expenses.filter((e) => e.merchantId === activeMerchant.id),
     [expenses, activeMerchant.id]
   );
-  const liveBalance = useMemo(
+  const merchantMoneyEntries = useMemo(
+    () => moneyEntries.filter((e) => e.merchantId === activeMerchant.id),
+    [moneyEntries, activeMerchant.id]
+  );
+  const merchantStockLosses = useMemo(
+    () => stockLosses.filter((l) => l.merchantId === activeMerchant.id),
+    [stockLosses, activeMerchant.id]
+  );
+  const merchantUnallocated = useMemo(
+    () => unallocatedSales.filter((u) => u.merchantId === activeMerchant.id),
+    [unallocatedSales, activeMerchant.id]
+  );
+  const continuous = useMemo(
     () =>
-      computeLiveShopBalance({
+      computeContinuousBalance({
         products: merchantProducts,
         sales: merchantSales,
+        unallocatedSales: merchantUnallocated,
         customerPayments: merchantPayments,
+        purchases: merchantPurchases,
         expenses: merchantExpenses,
+        moneyEntries: merchantMoneyEntries,
         refunds: merchantRefunds,
+        stockLosses: merchantStockLosses,
+        timezone: activeMerchant.timezone || 'Africa/Lagos',
+        stockLossReducesOperatingResult: Boolean(
+          activeMerchant.preferences.stockLossReducesOperatingResult
+        ),
       }),
-    [merchantProducts, merchantSales, merchantPayments, merchantExpenses, merchantRefunds]
+    [
+      merchantProducts,
+      merchantSales,
+      merchantUnallocated,
+      merchantPayments,
+      merchantPurchases,
+      merchantExpenses,
+      merchantMoneyEntries,
+      merchantRefunds,
+      merchantStockLosses,
+      activeMerchant.timezone,
+      activeMerchant.preferences.stockLossReducesOperatingResult,
+    ]
   );
-  const stockValuation = liveBalance.stockValuation;
+  const stockValuation = continuous.stockValuation;
   const merchantCloseouts = useMemo(
     () => closeouts.filter((c) => c.merchantId === activeMerchant.id),
     [closeouts, activeMerchant.id]
@@ -519,9 +553,9 @@ export function DashboardPage() {
         </div>
       </div>
 
-      {/* Top 4 KPI Bento Cards (Strictly Real Data) */}
+      {/* Clean Separated Financial Position Cards (No double counting, continuous balances) */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        {/* KPI 1: Estimated Goods Worth (Live) */}
+        {/* 1. Total Worth of Goods */}
         <button
           type="button"
           onClick={() => navigate(ROUTES.INVENTORY)}
@@ -530,76 +564,231 @@ export function DashboardPage() {
           <div className="flex items-start justify-between gap-3">
             <div className="flex items-center gap-2">
               <span className="flex h-8 w-8 items-center justify-center rounded-[8px] bg-[var(--accent-pale)] text-[var(--accent)]">
-                <Wallet className="h-4 w-4" aria-hidden="true" />
+                <Package className="h-4 w-4" aria-hidden="true" />
               </span>
               <span className="text-[13px] font-medium text-[var(--text-secondary)]">
-                {t(language, 'topbar.stockWorthTitle')}
+                Total Worth of Goods
               </span>
             </div>
             <span className="text-[11px] font-medium text-[var(--text-tertiary)]">
-              Live
+              Stock
             </span>
           </div>
-
-          <div className="mt-3 flex items-end justify-between gap-2">
-            <div className="min-w-0">
-              <p
-                className={`truncate text-[22px] leading-[28px] font-semibold tracking-[-0.02em] tabular-nums ${
-                  liveBalance.netBalanceKobo !== null && liveBalance.netBalanceKobo < 0
-                    ? 'text-[var(--danger)]'
-                    : 'text-[var(--text-primary)]'
-                }`}
-              >
-                {formatMaybeMaskedKobo(
-                  liveBalance.netBalanceKobo,
-                  activeMerchant.currency,
-                  balancesHidden,
-                  { incompleteLabel: 'Add stock & price' }
-                )}
-              </p>
-              <p className="mt-1 truncate text-[12px] font-medium text-[var(--accent)] tabular-nums">
-                {liveBalance.totalExpensesKobo > 0
-                  ? `Goods ${formatMaybeMaskedKobo(
-                      stockValuation.primaryValueKobo,
-                      activeMerchant.currency,
-                      balancesHidden,
-                      { compact: true, incompleteLabel: '—' }
-                    )} − Exp ${formatMaybeMaskedKobo(
-                      liveBalance.totalExpensesKobo,
-                      activeMerchant.currency,
-                      balancesHidden,
-                      { compact: true }
-                    )}`
-                  : canViewCost && stockValuation.costValueKobo !== null
-                  ? `Cost: ${formatMaybeMaskedKobo(
-                      stockValuation.costValueKobo,
-                      activeMerchant.currency,
-                      balancesHidden,
-                      { compact: true }
-                    )}`
-                  : `${stockValuation.totalUnitsOnHand.toLocaleString('en-NG')} units on hand`}
-              </p>
-            </div>
+          <div className="mt-3">
+            <p className="truncate text-[22px] leading-[28px] font-semibold tracking-[-0.02em] tabular-nums text-[var(--text-primary)]">
+              {formatMaybeMaskedKobo(
+                stockValuation.retailValueKobo ?? stockValuation.primaryValueKobo,
+                activeMerchant.currency,
+                balancesHidden,
+                { incompleteLabel: 'Add stock & price' }
+              )}
+            </p>
+            <p className="mt-1 truncate text-[12px] font-medium text-[var(--text-secondary)] tabular-nums">
+              {canViewCost && stockValuation.costValueKobo !== null
+                ? `Cost value: ${formatMaybeMaskedKobo(
+                    stockValuation.costValueKobo,
+                    activeMerchant.currency,
+                    balancesHidden,
+                    { compact: true }
+                  )}`
+                : `${stockValuation.totalUnitsOnHand.toLocaleString('en-NG')} units on hand`}
+            </p>
           </div>
           <p className="mt-1.5 truncate text-[11px] text-[var(--text-tertiary)]">
-            {liveBalance.totalExpensesKobo > 0
-              ? `Money left: ${formatMaybeMaskedKobo(
-                  liveBalance.netMoneyLeftKobo,
-                  activeMerchant.currency,
-                  balancesHidden,
-                  { compact: true }
-                )} · Cash: ${formatMaybeMaskedKobo(
-                  liveBalance.cashAtHandKobo,
-                  activeMerchant.currency,
-                  balancesHidden,
-                  { compact: true }
-                )}`
-              : stockValuation.unknownQuantityCount > 0
-              ? `${stockValuation.unknownQuantityCount} uncounted excluded · deducts on sales & expenses`
-              : 'Deducts automatically on sales & expenses'}
+            Remaining goods to sell · {stockValuation.totalUnitsOnHand.toLocaleString('en-NG')} units
           </p>
         </button>
 
+        {/* 2. Total Cash Available (Cash + POS + Bank transfers) */}
+        <button
+          type="button"
+          onClick={() => navigate(ROUTES.MONEY)}
+          className="group flex flex-col justify-between rounded-[14px] border border-[var(--accent)]/30 bg-[var(--surface)] p-4 text-left transition-colors hover:border-[var(--accent)] cursor-pointer"
+        >
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex items-center gap-2">
+              <span className="flex h-8 w-8 items-center justify-center rounded-[8px] bg-[var(--accent-pale)] text-[var(--accent)]">
+                <Wallet className="h-4 w-4" aria-hidden="true" />
+              </span>
+              <span className="text-[13px] font-medium text-[var(--text-secondary)]">
+                Total Cash Available
+              </span>
+            </div>
+            <span className="text-[11px] font-medium text-[var(--accent)]">
+              All channels
+            </span>
+          </div>
+          <div className="mt-3">
+            <p
+              className={`truncate text-[22px] leading-[28px] font-semibold tracking-[-0.02em] tabular-nums ${
+                continuous.availableCash.totalKobo < 0
+                  ? 'text-[var(--danger)]'
+                  : 'text-[var(--text-primary)]'
+              }`}
+            >
+              {formatMaybeMaskedKobo(
+                continuous.availableCash.totalKobo,
+                activeMerchant.currency,
+                balancesHidden
+              )}
+            </p>
+            <p className="mt-1 truncate text-[12px] font-medium text-[var(--accent)] tabular-nums">
+              Cash {formatMaybeMaskedKobo(continuous.availableCash.cashKobo, activeMerchant.currency, balancesHidden, { compact: true })} · Bank {formatMaybeMaskedKobo(continuous.availableCash.transferKobo, activeMerchant.currency, balancesHidden, { compact: true })} · POS {formatMaybeMaskedKobo(continuous.availableCash.posKobo, activeMerchant.currency, balancesHidden, { compact: true })}
+            </p>
+          </div>
+          <p className="mt-1.5 truncate text-[11px] text-[var(--text-tertiary)]">
+            Continuous running balance · never resets
+          </p>
+        </button>
+
+        {/* 3. Capital Remaining */}
+        <button
+          type="button"
+          onClick={() => navigate(ROUTES.MONEY)}
+          className="group flex flex-col justify-between rounded-[14px] border border-[var(--border)] bg-[var(--surface)] p-4 text-left transition-colors hover:border-[var(--border-strong)] cursor-pointer"
+        >
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex items-center gap-2">
+              <span className="flex h-8 w-8 items-center justify-center rounded-[8px] bg-[var(--surface-muted)] text-[var(--text-primary)]">
+                <Building2 className="h-4 w-4" aria-hidden="true" />
+              </span>
+              <span className="text-[13px] font-medium text-[var(--text-secondary)]">
+                Capital
+              </span>
+            </div>
+            <span className="text-[11px] font-medium text-[var(--text-tertiary)]">
+              Invested
+            </span>
+          </div>
+          <div className="mt-3">
+            <p className="truncate text-[22px] leading-[28px] font-semibold tracking-[-0.02em] tabular-nums text-[var(--text-primary)]">
+              {continuous.hasRecordedCapital
+                ? formatMaybeMaskedKobo(
+                    continuous.remainingCapitalKobo,
+                    activeMerchant.currency,
+                    balancesHidden
+                  )
+                : 'Add capital'}
+            </p>
+            <p className="mt-1 truncate text-[12px] font-medium text-[var(--text-secondary)] tabular-nums">
+              {continuous.hasRecordedCapital
+                ? `Added ${formatMaybeMaskedKobo(continuous.openingCapitalKobo + continuous.capitalAddedKobo, activeMerchant.currency, balancesHidden, { compact: true })} · Withdrawn ${formatMaybeMaskedKobo(continuous.capitalWithdrawnKobo, activeMerchant.currency, balancesHidden, { compact: true })}`
+                : 'Tap to record starting capital'}
+            </p>
+          </div>
+          <p className="mt-1.5 truncate text-[11px] text-[var(--text-tertiary)]">
+            Track additions &amp; withdrawals in Money &amp; Capital
+          </p>
+        </button>
+
+        {/* 4. Total Profit */}
+        <button
+          type="button"
+          onClick={() => navigate(ROUTES.REPORTS)}
+          className="group flex flex-col justify-between rounded-[14px] border border-[var(--border)] bg-[var(--surface)] p-4 text-left transition-colors hover:border-[var(--border-strong)] cursor-pointer"
+        >
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex items-center gap-2">
+              <span className="flex h-8 w-8 items-center justify-center rounded-[8px] bg-[var(--success-bg)] text-[var(--success)]">
+                <TrendingUp className="h-4 w-4" aria-hidden="true" />
+              </span>
+              <span className="text-[13px] font-medium text-[var(--text-secondary)]">
+                Total Profit
+              </span>
+            </div>
+            <span className="text-[11px] font-medium text-[var(--text-tertiary)]">
+              All time
+            </span>
+          </div>
+          <div className="mt-3">
+            <p
+              className={`truncate text-[22px] leading-[28px] font-semibold tracking-[-0.02em] tabular-nums ${
+                continuous.totalProfitKobo === null
+                  ? 'text-[var(--text-secondary)]'
+                  : continuous.totalProfitKobo < 0
+                  ? 'text-[var(--danger)]'
+                  : 'text-[var(--success)]'
+              }`}
+            >
+              {continuous.totalProfitKobo !== null
+                ? formatMaybeMaskedKobo(
+                    continuous.totalProfitKobo,
+                    activeMerchant.currency,
+                    balancesHidden
+                  )
+                : 'Set cost prices'}
+            </p>
+            <p className="mt-1 truncate text-[12px] font-medium text-[var(--text-secondary)] tabular-nums">
+              Sales − COGS − Operating expenses
+            </p>
+          </div>
+          <p className="mt-1.5 truncate text-[11px] text-[var(--text-tertiary)]">
+            Separate from available cash &amp; stock value
+          </p>
+        </button>
+      </div>
+
+      {/* 5. Direct Expenses Snapshot on Dashboard + Period Metrics */}
+      <Card>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <span className="flex h-8 w-8 items-center justify-center rounded-[8px] bg-[var(--danger-bg)] text-[var(--danger)]">
+              <Receipt className="h-4 w-4" aria-hidden="true" />
+            </span>
+            <div>
+              <h2 className="text-[15px] font-semibold text-[var(--text-primary)]">
+                Expenses Recorded
+              </h2>
+              <p className="text-[12px] text-[var(--text-secondary)]">
+                Operating costs only (personal withdrawals are tracked separately in Money &amp; Capital).
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-3">
+            <div className="text-right">
+              <p className="text-[11px] font-medium text-[var(--text-secondary)]">Total expenses</p>
+              <p className="text-[18px] font-semibold tabular-nums text-[var(--danger)]">
+                {formatMaybeMaskedKobo(
+                  continuous.totalExpensesKobo,
+                  activeMerchant.currency,
+                  balancesHidden
+                )}
+              </p>
+            </div>
+            <Button variant="secondary" size="sm" onClick={() => navigate(ROUTES.EXPENSES)}>
+              View all
+            </Button>
+          </div>
+        </div>
+
+        {continuous.recentExpenses.length === 0 ? (
+          <p className="mt-3 rounded-[8px] bg-[var(--app-bg)] px-3 py-2.5 text-[12px] text-[var(--text-secondary)]">
+            No operating expenses recorded yet.
+          </p>
+        ) : (
+          <div className="mt-3 divide-y divide-[var(--border-subtle)] rounded-[10px] border border-[var(--border-subtle)] bg-[var(--app-bg)] px-3">
+            {continuous.recentExpenses.slice(0, 4).map((exp) => (
+              <div
+                key={exp.id}
+                className="flex items-center justify-between gap-3 py-2.5 text-[13px]"
+              >
+                <div className="min-w-0">
+                  <p className="truncate font-medium text-[var(--text-primary)]">{exp.description}</p>
+                  <p className="text-[11px] text-[var(--text-secondary)]">
+                    {exp.category} · {exp.paymentMethod} · {formatDate(exp.businessDate)}
+                  </p>
+                </div>
+                <span className="shrink-0 font-semibold tabular-nums text-[var(--danger)]">
+                  −{formatMaybeMaskedKobo(exp.amountKobo, activeMerchant.currency, balancesHidden)}
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
+      </Card>
+
+      {/* Secondary Activity KPIs (Selected Period) */}
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
         {/* KPI 2: Recorded Sales */}
         <button
           type="button"

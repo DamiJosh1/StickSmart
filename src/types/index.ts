@@ -360,12 +360,44 @@ export interface Expense {
   recordStatus: RecordStatus;
   syncState: TransactionSyncState;
   idempotencyKey: string;
+  fundingSource?: PurchaseFundingSource;
+  counterparty?: string;
   receiptAttachmentName?: string;
   receiptPreviewUrl?: string;
   isMonthlyRentAllocation?: boolean;
   reversalOf?: string;
   editedFromId?: string;
   amendedAfterClose?: boolean;
+}
+
+export type MoneyEntryType =
+  | 'opening_capital'
+  | 'capital_added'
+  | 'capital_withdrawn'
+  | 'personal_withdrawal'
+  | 'reinvested_allocation';
+
+export type MoneyChannel = Exclude<PaymentMethod, 'Credit / unpaid'>;
+
+export interface MoneyEntry {
+  id: string;
+  merchantId: string;
+  reference: string;
+  type: MoneyEntryType;
+  amount: number;
+  channel: MoneyChannel;
+  reason: string;
+  counterparty?: string;
+  fundingSource?: PurchaseFundingSource;
+  accountCredited?: boolean;
+  note?: string;
+  businessDate: string;
+  recordedAt: string;
+  recordedBy: string;
+  recordStatus: RecordStatus;
+  syncState: TransactionSyncState;
+  idempotencyKey: string;
+  reversalOf?: string;
 }
 
 export type RefundOutcome = 'Cash refund' | 'Transfer refund' | 'Store credit' | 'Exchange';

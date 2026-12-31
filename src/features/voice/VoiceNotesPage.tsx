@@ -16,6 +16,7 @@ import {
   Truck,
   Type,
   Upload,
+  Wallet,
 } from 'lucide-react';
 import { useToast } from '../../app/ToastContext';
 import { Button } from '../../components/Button';
@@ -35,7 +36,16 @@ import {
   type VoiceParsedEntry,
 } from '../../services/voiceService';
 import { formatCurrency } from '../../utils/formatters';
-import type { ExpenseCategory, PaymentMethod, StockLossReason } from '../../types';
+import type {
+  ExpenseCategory,
+  MoneyChannel,
+  MoneyEntryType,
+  PaymentMethod,
+  PurchaseFundingSource,
+  StockLossReason,
+} from '../../types';
+import { getVoiceAllowanceForPlan } from '../../shared/monetization';
+import { MONEY_ENTRY_LABELS } from '../../services/moneyService';
 
 const EXPENSE_CATEGORIES: ExpenseCategory[] = [
   'Transportation',
@@ -57,10 +67,9 @@ const STOCK_LOSS_REASONS: StockLossReason[] = [
 ];
 
 const PAYMENT_METHODS: PaymentMethod[] = ['Cash', 'Transfer', 'POS', 'Credit / unpaid', 'Other'];
-const MAX_RECORD_SECONDS = 600;
 const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
 
-const AUTOSAVE_STORAGE_KEY = 'sticksmart_voice_autosave';
+const AUTOSAVE_STORAGE_KEY = 'sticksmart_voice_autosave_v2';
 
 interface DraftEntryState {
   id: string;
@@ -80,8 +89,37 @@ function formatTimer(seconds: number): string {
 export function VoiceNotesPage() {
   const navigate = useNavigate();
   const { showToast } = useToast();
-  const { activeMerchant, products, language, connectionStatus, entitlement, isReadOnly, isDemoMode } =
-    useAppStore();
+  const {
+    activeMerchant,
+    products,
+    language,
+    connectionStatus,
+    entitlement,
+    effectiveSubscription,
+    isSuperAdmin,
+    isReadOnly,
+    isDemoMode,
+  } = useAppStore();
+
+  const voiceAllowance = useMemo(
+    () =>
+      getVoiceAllowanceForPlan({
+        planId: entitlement.planId,
+        interval: effectiveSubscription?.preferredInterval ?? 'monthly',
+        isTrialing: entitlement.isTrialing,
+        isPaidActive: entitlement.isPaidActive,
+        isSuperAdmin,
+      }),
+    [
+      entitlement.planId,
+      entitlement.isTrialing,
+      entitlement.isPaidActive,
+      effectiveSubscription?.preferredInterval,
+      isSuperAdmin,
+    ]
+  );
+  const maxRecordSeconds = Math.max(60, voiceAllowance.maxSecondsPerClip || 180);
+  const maxTimerLabel = formatTimer(maxRecordSeconds);
   const voiceBlocked = !isDemoMode && (isReadOnly || entitlement.aiLimitReached);
 
   const merchantProducts = useMemo(
@@ -101,9 +139,9 @@ export function VoiceNotesPage() {
   const [autoSaveEnabled, setAutoSaveEnabled] = useState<boolean>(() => {
     try {
       const saved = window.localStorage.getItem(AUTOSAVE_STORAGE_KEY);
-      return saved === null ? true : saved === 'true';
+      return saved === 'true';
     } catch {
-      return true;
+      return false;
     }
   });
 
@@ -413,7 +451,7 @@ export function VoiceNotesPage() {
       timerRef.current = setInterval(() => {
         setSeconds((prev) => {
           const next = prev + 1;
-          if (next >= MAX_RECORD_SECONDS) {
+          if (next >= maxRecordSeconds) {
             try {
               if (recorder.state !== 'inactive') recorder.stop();
             } catch {
@@ -559,6 +597,7 @@ export function VoiceNotesPage() {
       !d.saved &&
       (d.entry.type === 'sale' ||
         d.entry.type === 'expense' ||
+        d.entry.type === 'money_entry' ||
         d.entry.type === 'stock_loss' ||
         d.entry.type === 'purchase')
   );
@@ -722,7 +761,7 @@ export function VoiceNotesPage() {
               onChange={(e) => setAutoSaveEnabled(e.target.checked)}
               className="h-4 w-4 accent-[var(--accent)] cursor-pointer"
             />
-            <span>Auto-save complete records</span>
+            <span>Auto-save without confirming</span>
           </label>
         </div>
       )}
@@ -784,9 +823,18 @@ export function VoiceNotesPage() {
             <h2 className="mt-5 text-[18px] font-semibold text-[var(--text-primary)]">
               Tap to speak about today
             </h2>
-            <p className="mt-1.5 max-w-md text-[14px] leading-[22px] text-[var(--text-secondary)]">
-              Example: &ldquo;I sold 3 Peak milk transfer 2,400, spent 1,500 on generator fuel, and 1 loaf of bread got spoiled.&rdquo;
+            <p className="mt-1.5 max-w-lg text-[13px] font-medium text-[var(--text-primary)]">
+              Speak clearly in any language (English, Pidgin, or Yoruba) so we capture your exact words and amounts.
             </p>
+            <p className="mt-1 max-w-md text-[13px] leading-[21px] text-[var(--text-secondary)]">
+              Example: &ldquo;Sold 3 Peak milk transfer 2,400, spent 10,000 from profit to pay mechanic, and added 50,000 new capital.&rdquo;
+            </p>
+            {voiceAllowance.warningMessage && (
+              <div className="mt-4 max-w-lg rounded-[10px] border border-[var(--warning)]/35 bg-[var(--warning-bg)] px-4 py-3 text-left text-[12px] leading-[19px] text-[var(--warning)]">
+                <strong className="font-semibold">Voice note plan reminder: </strong>
+                {voiceAllowance.warningMessage}
+              </div>
+            )}
             <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
               <Button
                 variant="secondary"
@@ -805,7 +853,7 @@ export function VoiceNotesPage() {
               </Button>
             </div>
             <p className="mt-4 text-[12px] text-[var(--text-secondary)]">
-              Supports MP3, M4A, WAV, OGG, WebM, 3GP, and AMR files up to 10 MB (max 10 min recording).
+              Supports MP3, M4A, WAV, OGG, WebM, 3GP, and AMR up to 10 MB (max <strong>{voiceAllowance.maxMinutesPerClip || 3} min</strong> on your plan).
             </p>
           </div>
         )}
@@ -856,7 +904,7 @@ export function VoiceNotesPage() {
               Listening now
             </p>
             <p className="mt-1 text-[34px] font-semibold tabular-nums text-[var(--text-primary)]">
-              {formatTimer(seconds)} <span className="text-[18px] font-normal text-[var(--text-secondary)]">/ 10:00</span>
+              {formatTimer(seconds)} <span className="text-[18px] font-normal text-[var(--text-secondary)]">/ {maxTimerLabel}</span>
             </p>
             <div className="my-7 flex h-16 items-center justify-center gap-1.5" aria-hidden="true">
               {levels.map((lvl, idx) => (
@@ -969,12 +1017,12 @@ export function VoiceNotesPage() {
 
             {/* Save All Bar */}
             {savableDrafts.length > 0 && (
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-[10px] border border-[var(--warning)]/35 bg-[var(--warning-bg)] px-4 py-3">
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-[10px] border border-[var(--accent)]/35 bg-[var(--accent-pale)] px-4 py-3">
                 <span className="text-[13px] font-medium text-[var(--text-primary)]">
-                  {savableDrafts.length} item{savableDrafts.length === 1 ? '' : 's'} need{savableDrafts.length === 1 ? 's' : ''} a quick check before saving
+                  <strong>Is this exactly what you said?</strong> Check {savableDrafts.length} item{savableDrafts.length === 1 ? '' : 's'} below, fix any mistake, then tap Save.
                 </span>
                 <Button onClick={() => void handleSaveAll()}>
-                  Save {savableDrafts.length === 1 ? 'record' : 'all ready'}
+                  Confirm &amp; save {savableDrafts.length === 1 ? 'record' : 'all ready'}
                 </Button>
               </div>
             )}
@@ -1272,6 +1320,45 @@ export function VoiceNotesPage() {
                               className="mt-1 w-full rounded-[8px] border border-[var(--border)] bg-[var(--surface)] px-2.5 py-2 text-[13px] text-[var(--text-primary)]"
                             />
                           </label>
+                          <label className="block text-[12px] text-[var(--text-secondary)]">
+                            Taken from (bucket)
+                            <select
+                              disabled={item.saved}
+                              value={entry.fundingSource ?? ''}
+                              onChange={(e) =>
+                                updateDraft(item.id, (prev) =>
+                                  prev.type === 'expense'
+                                    ? {
+                                        ...prev,
+                                        fundingSource: (e.target.value || undefined) as PurchaseFundingSource | undefined,
+                                      }
+                                    : prev
+                                )
+                              }
+                              className="mt-1 w-full rounded-[8px] border border-[var(--border)] bg-[var(--surface)] px-2.5 py-2 text-[13px] text-[var(--text-primary)]"
+                            >
+                              <option value="">General shop cash</option>
+                              <option value="profit">From shop profit</option>
+                              <option value="goods_capital">From goods capital</option>
+                              <option value="owner_capital">Owner personal money</option>
+                            </select>
+                          </label>
+                          <label className="block text-[12px] text-[var(--text-secondary)]">
+                            Paid to (optional)
+                            <input
+                              disabled={item.saved}
+                              value={entry.counterparty ?? ''}
+                              placeholder="e.g. Mechanic, NEPA"
+                              onChange={(e) =>
+                                updateDraft(item.id, (prev) =>
+                                  prev.type === 'expense'
+                                    ? { ...prev, counterparty: e.target.value }
+                                    : prev
+                                )
+                              }
+                              className="mt-1 w-full rounded-[8px] border border-[var(--border)] bg-[var(--surface)] px-2.5 py-2 text-[13px] text-[var(--text-primary)]"
+                            />
+                          </label>
                         </div>
                         {item.saveError && (
                           <p className="mt-2 text-[12px] text-[var(--danger)]">{item.saveError}</p>
@@ -1557,6 +1644,158 @@ export function VoiceNotesPage() {
                                 onClick={() => void saveSingleDraft(item)}
                               >
                                 Save restock to shelf
+                              </Button>
+                            </div>
+                          </>
+                        )}
+                      </div>
+                    );
+                  }
+
+                  if (entry.type === 'money_entry') {
+                    return (
+                      <div
+                        key={item.id}
+                        className={`rounded-[12px] border p-4 sm:p-5 ${
+                          item.saved
+                            ? 'border-emerald-500/35 bg-emerald-500/5'
+                            : 'border-[var(--border)] bg-[var(--app-bg)]/50'
+                        }`}
+                      >
+                        <div className="mb-3 flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2 text-[13px] font-semibold text-[var(--text-primary)]">
+                            <Wallet className="h-4 w-4 text-[var(--accent)]" />
+                            Money &amp; Capital ({MONEY_ENTRY_LABELS[entry.entryType]})
+                          </div>
+                          {item.saved ? (
+                            <span className="inline-flex items-center gap-1 text-[12px] font-semibold text-emerald-600">
+                              <CheckCircle2 className="h-4 w-4" />
+                              Saved
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => removeDraft(item.id)}
+                              className="text-[12px] text-[var(--text-secondary)] hover:text-[var(--danger)] cursor-pointer"
+                            >
+                              Remove
+                            </button>
+                          )}
+                        </div>
+                        {item.saved && item.outcome ? (
+                          <div className="flex flex-wrap items-center justify-between gap-2 text-[13px]">
+                            <div>
+                              <p className="font-medium text-[var(--text-primary)]">{item.outcome.label}</p>
+                              <p className="mt-0.5 text-[12px] text-[var(--text-secondary)]">
+                                {item.outcome.whereItWent}
+                              </p>
+                            </div>
+                            <Link
+                              to={ROUTES.MONEY}
+                              className="inline-flex items-center gap-1 text-[12px] font-semibold text-[var(--accent)] hover:underline"
+                            >
+                              View Money &amp; Capital <ArrowRight className="h-3.5 w-3.5" />
+                            </Link>
+                          </div>
+                        ) : (
+                          <>
+                            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                              <label className="block text-[12px] text-[var(--text-secondary)]">
+                                Record type
+                                <select
+                                  value={entry.entryType}
+                                  onChange={(e) =>
+                                    updateDraft(item.id, (prev) =>
+                                      prev.type === 'money_entry'
+                                        ? { ...prev, entryType: e.target.value as MoneyEntryType }
+                                        : prev
+                                    )
+                                  }
+                                  className="mt-1 w-full rounded-[8px] border border-[var(--border)] bg-[var(--surface)] px-2.5 py-2 text-[13px] text-[var(--text-primary)]"
+                                >
+                                  {(Object.keys(MONEY_ENTRY_LABELS) as MoneyEntryType[]).map((k) => (
+                                    <option key={k} value={k}>
+                                      {MONEY_ENTRY_LABELS[k]}
+                                    </option>
+                                  ))}
+                                </select>
+                              </label>
+                              <label className="block text-[12px] text-[var(--text-secondary)]">
+                                Amount
+                                <input
+                                  type="number"
+                                  min="1"
+                                  step="any"
+                                  value={entry.amount ?? ''}
+                                  onChange={(e) =>
+                                    updateDraft(item.id, (prev) =>
+                                      prev.type === 'money_entry'
+                                        ? { ...prev, amount: e.target.value ? Number(e.target.value) : null }
+                                        : prev
+                                    )
+                                  }
+                                  className="mt-1 w-full rounded-[8px] border border-[var(--border)] bg-[var(--surface)] px-2.5 py-2 text-[13px] text-[var(--text-primary)]"
+                                />
+                              </label>
+                              <label className="block text-[12px] text-[var(--text-secondary)]">
+                                Channel
+                                <select
+                                  value={entry.channel}
+                                  onChange={(e) =>
+                                    updateDraft(item.id, (prev) =>
+                                      prev.type === 'money_entry'
+                                        ? { ...prev, channel: e.target.value as MoneyChannel }
+                                        : prev
+                                    )
+                                  }
+                                  className="mt-1 w-full rounded-[8px] border border-[var(--border)] bg-[var(--surface)] px-2.5 py-2 text-[13px] text-[var(--text-primary)]"
+                                >
+                                  <option value="Cash">Cash at hand</option>
+                                  <option value="Transfer">Bank transfer</option>
+                                  <option value="POS">POS</option>
+                                  <option value="Other">Other</option>
+                                </select>
+                              </label>
+                              <label className="block text-[12px] text-[var(--text-secondary)] sm:col-span-2">
+                                Reason / description
+                                <input
+                                  value={entry.reason}
+                                  onChange={(e) =>
+                                    updateDraft(item.id, (prev) =>
+                                      prev.type === 'money_entry'
+                                        ? { ...prev, reason: e.target.value }
+                                        : prev
+                                    )
+                                  }
+                                  className="mt-1 w-full rounded-[8px] border border-[var(--border)] bg-[var(--surface)] px-2.5 py-2 text-[13px] text-[var(--text-primary)]"
+                                />
+                              </label>
+                              <label className="block text-[12px] text-[var(--text-secondary)]">
+                                From / paid to (optional)
+                                <input
+                                  value={entry.counterparty ?? ''}
+                                  placeholder="e.g. Owner, Brother"
+                                  onChange={(e) =>
+                                    updateDraft(item.id, (prev) =>
+                                      prev.type === 'money_entry'
+                                        ? { ...prev, counterparty: e.target.value }
+                                        : prev
+                                    )
+                                  }
+                                  className="mt-1 w-full rounded-[8px] border border-[var(--border)] bg-[var(--surface)] px-2.5 py-2 text-[13px] text-[var(--text-primary)]"
+                                />
+                              </label>
+                            </div>
+                            {item.saveError && (
+                              <p className="mt-2 text-[12px] text-[var(--danger)]">{item.saveError}</p>
+                            )}
+                            <div className="mt-3 flex justify-end">
+                              <Button
+                                size="sm"
+                                loading={item.saving}
+                                onClick={() => void saveSingleDraft(item)}
+                              >
+                                Save to Money &amp; Capital
                               </Button>
                             </div>
                           </>

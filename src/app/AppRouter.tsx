@@ -34,6 +34,7 @@ import { CatchUpSalesPage } from '../features/sales/CatchUpSalesPage';
 import { SaleDetailPage } from '../features/sales/SaleDetailPage';
 import { CustomerCreditPage } from '../features/credit/CustomerCreditPage';
 import { ExpensesPage } from '../features/expenses/ExpensesPage';
+import { MoneyManagementPage } from '../features/money/MoneyManagementPage';
 
 import { PurchasesListPage } from '../features/purchases/PurchasesListPage';
 import { ReceiveStockPage } from '../features/purchases/ReceiveStockPage';
@@ -331,6 +332,14 @@ export function AppRouter() {
           element={
             <AuthenticatedShellRoute>
               <ExpensesPage />
+            </AuthenticatedShellRoute>
+          }
+        />
+        <Route
+          path={ROUTES.MONEY}
+          element={
+            <AuthenticatedShellRoute>
+              <MoneyManagementPage />
             </AuthenticatedShellRoute>
           }
         />

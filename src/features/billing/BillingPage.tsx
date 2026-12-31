@@ -27,6 +27,7 @@ import {
   computeTrialCountdown,
   formatMinorCurrency,
   getPlanPriceMinor,
+  getVoiceAllowanceForPlan,
   type BillingCurrency,
   type BillingInterval,
   type PaymentTransactionDoc,
@@ -846,18 +847,47 @@ export function BillingPage() {
                       </span>
                     </li>
                     <li className="flex justify-between">
-                      <span className="text-[var(--text-secondary)]">Voice notes &amp; Assistant / month</span>
+                      <span className="text-[var(--text-secondary)]">Voice notes / month</span>
                       <span className="font-medium tabular-nums">
-                        {plan.limits.aiScansPerMonth.toLocaleString()}
+                        {getVoiceAllowanceForPlan({
+                          planId: plan.planId,
+                          interval,
+                          isPaidActive: true,
+                        }).monthlyCount.toLocaleString()}{' '}
+                        notes
                       </span>
                     </li>
                     <li className="flex justify-between">
-                      <span className="text-[var(--text-secondary)]">Reports &amp; CSV exports</span>
+                      <span className="text-[var(--text-secondary)]">Max voice recording length</span>
+                      <span className="font-medium tabular-nums">
+                        {getVoiceAllowanceForPlan({
+                          planId: plan.planId,
+                          interval,
+                          isPaidActive: true,
+                        }).maxMinutesPerClip}{' '}
+                        min
+                      </span>
+                    </li>
+                    <li className="flex justify-between">
+                      <span className="text-[var(--text-secondary)]">Reports access</span>
                       <span className="font-medium">
-                        {plan.features.reportsExport ? 'Included' : 'No'}
+                        {plan.planId === 'starter' ? '80% (Core + monthly)' : '100% (Full + yearly)'}
+                      </span>
+                    </li>
+                    <li className="flex justify-between">
+                      <span className="text-[var(--text-secondary)]">CSV exports</span>
+                      <span className="font-medium">
+                        {plan.planId === 'starter'
+                          ? 'Up to 1 month'
+                          : 'Unlimited custom & yearly'}
                       </span>
                     </li>
                   </ul>
+                  {plan.planId === 'starter' && interval === 'monthly' && (
+                    <p className="mt-3 rounded-[8px] border border-[var(--warning)]/30 bg-[var(--warning-bg)] px-2.5 py-2 text-[11px] leading-[16px] text-[var(--warning)]">
+                      Starter monthly includes 6 voice notes (3 min max each). Pay yearly or upgrade to Growth for up to 15 min per recording and 100% of reports.
+                    </p>
+                  )}
                 </div>
 
                 <div className="mt-5 pt-2">

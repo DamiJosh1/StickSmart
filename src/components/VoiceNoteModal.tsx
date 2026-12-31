@@ -26,7 +26,16 @@ import {
   type VoiceParsedEntry,
 } from '../services/voiceService';
 import { formatCurrency } from '../utils/formatters';
-import type { ExpenseCategory, PaymentMethod, StockLossReason } from '../types';
+import type {
+  ExpenseCategory,
+  MoneyChannel,
+  MoneyEntryType,
+  PaymentMethod,
+  PurchaseFundingSource,
+  StockLossReason,
+} from '../types';
+import { getVoiceAllowanceForPlan } from '../shared/monetization';
+import { MONEY_ENTRY_LABELS } from '../services/moneyService';
 import { Button } from './Button';
 import { Modal } from './Modal';
 import { VoiceDailyReport } from './VoiceDailyReport';
@@ -51,9 +60,8 @@ const STOCK_LOSS_REASONS: StockLossReason[] = [
 ];
 
 const PAYMENT_METHODS: PaymentMethod[] = ['Cash', 'Transfer', 'POS', 'Credit / unpaid', 'Other'];
-const MAX_RECORD_SECONDS = 600;
 const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
-const AUTOSAVE_STORAGE_KEY = 'sticksmart_voice_autosave';
+const AUTOSAVE_STORAGE_KEY = 'sticksmart_voice_autosave_v2';
 
 interface DraftEntryState {
   id: string;
@@ -88,7 +96,35 @@ export function VoiceNoteModal({
 }: VoiceNoteModalProps) {
   const navigate = useNavigate();
   const { showToast } = useToast();
-  const { activeMerchant, products, language, connectionStatus } = useAppStore();
+  const {
+    activeMerchant,
+    products,
+    language,
+    connectionStatus,
+    entitlement,
+    effectiveSubscription,
+    isSuperAdmin,
+  } = useAppStore();
+
+  const voiceAllowance = useMemo(
+    () =>
+      getVoiceAllowanceForPlan({
+        planId: entitlement.planId,
+        interval: effectiveSubscription?.preferredInterval ?? 'monthly',
+        isTrialing: entitlement.isTrialing,
+        isPaidActive: entitlement.isPaidActive,
+        isSuperAdmin,
+      }),
+    [
+      entitlement.planId,
+      entitlement.isTrialing,
+      entitlement.isPaidActive,
+      effectiveSubscription?.preferredInterval,
+      isSuperAdmin,
+    ]
+  );
+  const maxRecordSeconds = Math.max(60, voiceAllowance.maxSecondsPerClip || 180);
+  const maxTimerLabel = formatTimer(maxRecordSeconds);
 
   const merchantProducts = useMemo(
     () => products.filter((p) => p.merchantId === activeMerchant.id),
@@ -105,9 +141,9 @@ export function VoiceNoteModal({
   const [autoSaveEnabled, setAutoSaveEnabled] = useState<boolean>(() => {
     try {
       const saved = window.localStorage.getItem(AUTOSAVE_STORAGE_KEY);
-      return saved === null ? true : saved === 'true';
+      return saved === 'true';
     } catch {
-      return true;
+      return false;
     }
   });
 
@@ -391,7 +427,7 @@ export function VoiceNoteModal({
       timerRef.current = setInterval(() => {
         setSeconds((prev) => {
           const next = prev + 1;
-          if (next >= MAX_RECORD_SECONDS) {
+          if (next >= maxRecordSeconds) {
             try {
               recorder.stop();
             } catch {
@@ -530,6 +566,7 @@ export function VoiceNoteModal({
       !d.saved &&
       (d.entry.type === 'sale' ||
         d.entry.type === 'expense' ||
+        d.entry.type === 'money_entry' ||
         d.entry.type === 'stock_loss' ||
         d.entry.type === 'purchase')
   );
@@ -669,11 +706,21 @@ export function VoiceNoteModal({
           <p className="mt-4 text-[15px] font-semibold text-[var(--text-primary)]">
             {language === 'pidgin' ? 'Tap mic to start talking' : 'Tap the mic and tell me about your day'}
           </p>
+          <p className="mt-1 max-w-[440px] text-[12px] leading-[18px] text-[var(--text-primary)] font-medium">
+            Speak clearly in any language (English, Pidgin, or Yoruba) so we capture your exact words and amounts.
+          </p>
           <p className="mt-1 max-w-[420px] text-[12px] leading-[18px] text-[var(--text-secondary)]">
-            Supports <strong>Yoruba</strong>, <strong>Pidgin</strong>, and <strong>English</strong>. Example: &ldquo;Mo ta 2 Shie fun cash, mo ra fuel 3,600, ati 1 piece baje&rdquo;.
+            Up to <strong>{voiceAllowance.maxMinutesPerClip || 3} min</strong> per recording on your plan. Example: &ldquo;Mo ta 2 Shie cash, I spend 10,000 from profit pay mechanic, and I put 50,000 new capital.&rdquo;
           </p>
 
-          <div className="mt-6 flex flex-wrap items-center justify-center gap-2.5">
+          {voiceAllowance.warningMessage && (
+            <div className="mt-3 max-w-[460px] rounded-[10px] border border-[var(--warning)]/35 bg-[var(--warning-bg)] px-3.5 py-2.5 text-left text-[12px] leading-[18px] text-[var(--warning)]">
+              <strong className="font-semibold">Plan reminder: </strong>
+              {voiceAllowance.warningMessage}
+            </div>
+          )}
+
+          <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
             <Button
               type="button"
               variant="secondary"
@@ -693,7 +740,7 @@ export function VoiceNoteModal({
                 onChange={(e) => setAutoSaveEnabled(e.target.checked)}
                 className="h-4 w-4 accent-[var(--accent)] cursor-pointer"
               />
-              <span>Auto-save complete records</span>
+              <span>Auto-save without confirming (off by default so you check first)</span>
             </label>
           )}
         </div>
@@ -706,7 +753,7 @@ export function VoiceNoteModal({
             <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-[var(--danger)]" />
             <span>Listening live</span>
             <span className="tabular-nums text-[var(--text-primary)]">
-              {formatTimer(seconds)} / 10:00
+              {formatTimer(seconds)} / {maxTimerLabel}
             </span>
           </div>
 
@@ -901,6 +948,11 @@ export function VoiceNoteModal({
             </div>
           ) : (
             <div className="space-y-3">
+              {drafts.some((d) => !d.saved && d.entry.type !== 'question') && (
+                <div className="rounded-[10px] border border-[var(--accent)]/30 bg-[var(--accent-pale)] px-3.5 py-2.5 text-[12px] text-[var(--text-primary)]">
+                  <strong>Is this exactly what you said?</strong> Check every amount, bucket, and description below. Edit anything wrong, then tap Save.
+                </div>
+              )}
               {drafts.map((item) => {
                 const { entry } = item;
                 const destLabel =
@@ -912,6 +964,8 @@ export function VoiceNoteModal({
                     ? 'Stock Loss'
                     : entry.type === 'purchase'
                     ? 'Receive Stock'
+                    : entry.type === 'money_entry'
+                    ? 'Money & Capital'
                     : 'Assistant Question';
 
                 return (
@@ -1117,6 +1171,43 @@ export function VoiceNoteModal({
                             <option value="Other">Other</option>
                           </select>
                         </div>
+                        <div className="sm:col-span-6">
+                          <label className="mb-1 block text-[11px] text-[var(--text-secondary)]">Taken from (bucket)</label>
+                          <select
+                            value={entry.fundingSource ?? ''}
+                            onChange={(e) =>
+                              updateDraft(item.id, (prev) =>
+                                prev.type === 'expense'
+                                  ? {
+                                      ...prev,
+                                      fundingSource: (e.target.value || undefined) as PurchaseFundingSource | undefined,
+                                    }
+                                  : prev
+                              )
+                            }
+                            className="min-h-[44px] w-full rounded-[8px] border border-[var(--border)] bg-[var(--app-bg)] px-2.5 text-[14px] sm:min-h-[38px] sm:text-[12px]"
+                          >
+                            <option value="">General shop cash</option>
+                            <option value="profit">From shop profit</option>
+                            <option value="goods_capital">From goods capital</option>
+                            <option value="owner_capital">Owner personal money</option>
+                          </select>
+                        </div>
+                        <div className="sm:col-span-6">
+                          <label className="mb-1 block text-[11px] text-[var(--text-secondary)]">Paid to (optional)</label>
+                          <input
+                            value={entry.counterparty ?? ''}
+                            placeholder="e.g. Mechanic, NEPA"
+                            onChange={(e) =>
+                              updateDraft(item.id, (prev) =>
+                                prev.type === 'expense'
+                                  ? { ...prev, counterparty: e.target.value }
+                                  : prev
+                              )
+                            }
+                            className="min-h-[44px] w-full rounded-[8px] border border-[var(--border)] bg-[var(--app-bg)] px-2.5 text-[14px] sm:min-h-[38px] sm:text-[12px]"
+                          />
+                        </div>
                       </div>
                     )}
 
@@ -1254,6 +1345,93 @@ export function VoiceNoteModal({
                       </div>
                     )}
 
+                    {entry.type === 'money_entry' && !item.saved && (
+                      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-12">
+                        <div className="sm:col-span-4">
+                          <label className="mb-1 block text-[11px] text-[var(--text-secondary)]">Record type</label>
+                          <select
+                            value={entry.entryType}
+                            onChange={(e) =>
+                              updateDraft(item.id, (prev) =>
+                                prev.type === 'money_entry'
+                                  ? { ...prev, entryType: e.target.value as MoneyEntryType }
+                                  : prev
+                              )
+                            }
+                            className="min-h-[44px] w-full rounded-[8px] border border-[var(--border)] bg-[var(--app-bg)] px-2.5 text-[14px] sm:min-h-[38px] sm:text-[12px]"
+                          >
+                            {(Object.keys(MONEY_ENTRY_LABELS) as MoneyEntryType[]).map((k) => (
+                              <option key={k} value={k}>{MONEY_ENTRY_LABELS[k]}</option>
+                            ))}
+                          </select>
+                        </div>
+                        <div className="sm:col-span-4">
+                          <label className="mb-1 block text-[11px] text-[var(--text-secondary)]">Amount</label>
+                          <input
+                            type="number"
+                            min="1"
+                            value={entry.amount ?? ''}
+                            onChange={(e) =>
+                              updateDraft(item.id, (prev) =>
+                                prev.type === 'money_entry'
+                                  ? { ...prev, amount: e.target.value ? Number(e.target.value) : null }
+                                  : prev
+                              )
+                            }
+                            className="min-h-[44px] w-full rounded-[8px] border border-[var(--border)] bg-[var(--app-bg)] px-2.5 text-[14px] sm:min-h-[38px] sm:text-[12px] tabular-nums"
+                          />
+                        </div>
+                        <div className="sm:col-span-4">
+                          <label className="mb-1 block text-[11px] text-[var(--text-secondary)]">Channel</label>
+                          <select
+                            value={entry.channel}
+                            onChange={(e) =>
+                              updateDraft(item.id, (prev) =>
+                                prev.type === 'money_entry'
+                                  ? { ...prev, channel: e.target.value as MoneyChannel }
+                                  : prev
+                              )
+                            }
+                            className="min-h-[44px] w-full rounded-[8px] border border-[var(--border)] bg-[var(--app-bg)] px-2.5 text-[14px] sm:min-h-[38px] sm:text-[12px]"
+                          >
+                            <option value="Cash">Cash at hand</option>
+                            <option value="Transfer">Bank transfer</option>
+                            <option value="POS">POS</option>
+                            <option value="Other">Other</option>
+                          </select>
+                        </div>
+                        <div className="sm:col-span-6">
+                          <label className="mb-1 block text-[11px] text-[var(--text-secondary)]">Reason / description</label>
+                          <input
+                            value={entry.reason}
+                            onChange={(e) =>
+                              updateDraft(item.id, (prev) =>
+                                prev.type === 'money_entry'
+                                  ? { ...prev, reason: e.target.value }
+                                  : prev
+                              )
+                            }
+                            className="min-h-[44px] w-full rounded-[8px] border border-[var(--border)] bg-[var(--app-bg)] px-2.5 text-[14px] sm:min-h-[38px] sm:text-[12px]"
+                          />
+                        </div>
+                        <div className="sm:col-span-6">
+                          <label className="mb-1 block text-[11px] text-[var(--text-secondary)]">From / paid to (optional)</label>
+                          <input
+                            value={entry.counterparty ?? ''}
+                            placeholder="e.g. Owner, Brother, Family"
+                            onChange={(e) =>
+                              updateDraft(item.id, (prev) =>
+                                prev.type === 'money_entry'
+                                  ? { ...prev, counterparty: e.target.value }
+                                  : prev
+                              )
+                            }
+                            className="min-h-[44px] w-full rounded-[8px] border border-[var(--border)] bg-[var(--app-bg)] px-2.5 text-[14px] sm:min-h-[38px] sm:text-[12px]"
+                          />
+                        </div>
+                      </div>
+                    )}
+
                     {entry.type === 'question' && (
                       <div className="flex flex-wrap items-center justify-between gap-2 text-[12px]">
                         <span className="text-[var(--text-primary)]">&ldquo;{entry.prompt}&rdquo;</span>
@@ -1283,7 +1461,8 @@ export function VoiceNoteModal({
                       (entry.type === 'sale' ||
                         entry.type === 'expense' ||
                         entry.type === 'stock_loss' ||
-                        entry.type === 'purchase') && (
+                        entry.type === 'purchase' ||
+                        entry.type === 'money_entry') && (
                         <div className="mt-2.5 flex justify-end">
                           <Button
                             size="sm"

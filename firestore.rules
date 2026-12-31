@@ -1370,6 +1370,16 @@ service cloud.firestore {
         allow delete: if false;
       }
 
+      match /app_money_entries/{docId} {
+        allow get: if isValidId(docId)
+          && hasAnyPermission(merchantId, 'finance.view', 'reports.view');
+        allow list: if hasAnyPermission(merchantId, 'finance.view', 'reports.view');
+        allow create, update: if isValidAppRecordBase(incoming(), merchantId, docId)
+          && hasWritableSubscription(merchantId)
+          && hasAnyPermission(merchantId, 'finance.view', 'expenses.manage');
+        allow delete: if false;
+      }
+
       match /app_refunds/{docId} {
         allow get: if isValidId(docId)
           && hasAnyPermission(merchantId, 'sale.view', 'sales.view');

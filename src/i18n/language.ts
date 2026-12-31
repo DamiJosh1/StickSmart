@@ -60,6 +60,7 @@ export type TranslationKey =
   | 'nav.inventory'
   | 'nav.sales'
   | 'nav.expenses'
+  | 'nav.money'
   | 'nav.purchases'
   | 'nav.stockMovements'
   | 'nav.stocktake'
@@ -237,6 +238,7 @@ const TRANSLATIONS: Record<AppLanguage, Record<TranslationKey, string>> = {
     'nav.inventory': 'Inventory',
     'nav.sales': 'Sales',
     'nav.expenses': 'Expenses',
+    'nav.money': 'Money & Capital',
     'nav.purchases': 'Purchases',
     'nav.stockMovements': 'Stock movements',
     'nav.stocktake': 'Stocktake',
@@ -406,6 +408,7 @@ const TRANSLATIONS: Record<AppLanguage, Record<TranslationKey, string>> = {
     'nav.inventory': 'My Goods',
     'nav.sales': 'Sales',
     'nav.expenses': 'Money Spent',
+    'nav.money': 'Money & Capital',
     'nav.purchases': 'Buy Goods',
     'nav.stockMovements': 'Goods History',
     'nav.stocktake': 'Count Goods',
@@ -575,6 +578,7 @@ const TRANSLATIONS: Record<AppLanguage, Record<TranslationKey, string>> = {
     'nav.inventory': 'My Goods',
     'nav.sales': 'Sales',
     'nav.expenses': 'Money Wey Go',
+    'nav.money': 'Money & Capital',
     'nav.purchases': 'Buy Goods',
     'nav.stockMovements': 'Goods History',
     'nav.stocktake': 'Count Goods',

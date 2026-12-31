@@ -83,6 +83,14 @@ export const PURCHASE_FUNDING_SOURCES = [
   'owner_capital',
 ] as const;
 
+export const MONEY_ENTRY_TYPES = [
+  'opening_capital',
+  'capital_added',
+  'capital_withdrawn',
+  'personal_withdrawal',
+  'reinvested_allocation',
+] as const;
+
 export const VoiceAnalyzeInputSchema = z.object({
   merchantId: z.string().max(160).optional(),
   audioBase64: z.string().min(16).max(Math.ceil((MAX_AUDIO_BYTES * 4) / 3) + 256),
@@ -205,6 +213,8 @@ export const VoiceExpenseEntrySchema = z.object({
   description: z.string().min(1),
   amount: z.number().positive().nullable(),
   paymentMethod: z.enum(['Cash', 'Transfer', 'POS', 'Other']).default('Cash'),
+  fundingSource: z.enum(PURCHASE_FUNDING_SOURCES).optional(),
+  counterparty: z.string().nullable().optional(),
   note: z.string().default(''),
 });
 
@@ -231,6 +241,18 @@ export const VoicePurchaseEntrySchema = z.object({
   note: z.string().default(''),
 });
 
+export const VoiceMoneyEntrySchema = z.object({
+  type: z.literal('money_entry'),
+  entryType: z.enum(MONEY_ENTRY_TYPES).default('personal_withdrawal'),
+  amount: z.number().positive().nullable(),
+  channel: z.enum(['Cash', 'Transfer', 'POS', 'Other']).default('Cash'),
+  reason: z.string().min(1),
+  counterparty: z.string().nullable().optional(),
+  fundingSource: z.enum(PURCHASE_FUNDING_SOURCES).optional(),
+  accountCredited: z.boolean().optional(),
+  note: z.string().default(''),
+});
+
 export const VoiceQuestionEntrySchema = z.object({
   type: z.literal('question'),
   prompt: z.string().min(1),
@@ -242,6 +264,7 @@ export const VoiceEntrySchema = z.discriminatedUnion('type', [
   VoiceExpenseEntrySchema,
   VoiceStockLossEntrySchema,
   VoicePurchaseEntrySchema,
+  VoiceMoneyEntrySchema,
   VoiceQuestionEntrySchema,
 ]);
 
@@ -370,22 +393,29 @@ WHEN CLEAR SPEECH IS PRESENT:
 2. Translate or clarify into plain English ("englishMeaning").
 3. Detect EVERY distinct shop event or question spoken and place it into "entries":
    - "sale": goods sold to a customer. Match "productId" and "productName" against the merchant product catalogue if there is a clear match (otherwise set productId to null and keep the spoken item name). Understand Yoruba number words (okan/mokan=1, meji=2, meta=3, merin=4, marun=5, mefa=6, meje=7, mejo=8, mesan=9, mewa=10, ogorun=100, egberun=1000). Set isEstimated=true for approximate words. Do NOT invent a quantity or amount that was not spoken. Use paymentMethod "Transfer" for bank transfer/alert, "POS" for POS/card, "Credit / unpaid" for unpaid/credit/owing, otherwise "Cash".
-   - "expense": money spent running the shop (fuel, transport, electricity, packaging, rent, staff costs, repairs, or other). Pick the closest category from the enum and ALWAYS extract the numeric amount into "amount" when mentioned. Do NOT classify stock restocking as an expense.
+   - "expense": money spent running the shop (fuel, transport, electricity, packaging, rent, staff costs, repairs, emergency shop payment, or other). Pick the closest category from the enum, extract the numeric amount into "amount", set "fundingSource" ("profit" if spent from shop profit, "owner_capital" if paid from owner personal pocket, or "goods_capital" if paid from goods capital/sales money) when mentioned, and extract "counterparty" (who was paid) when mentioned. Do NOT classify stock restocking or personal family withdrawals as an expense.
    - "stock_loss": goods damaged, spoiled, expired, missing/stolen, or used internally. Match productId if clearly in the catalogue.
    - "purchase": new goods bought from a supplier to restock the shop. Match "productId" and "productName" against the merchant product catalogue if there is a clear match (otherwise set productId to null and keep the spoken item name). Always extract total cost into "totalCost" when mentioned, set "paymentMethod" ("Cash" for cash in hand, "Transfer" for bank transfer, "POS", or "Credit / unpaid" if bought on credit) when mentioned, and set "fundingSource" ("profit" if bought from shop profit, "owner_capital" if paid from personal money / own pocket / new capital added / borrowed, or "goods_capital" if bought from sales money / business goods capital / reinvested) when mentioned.
+   - "money_entry": owner capital and personal money records that are NOT sales or shop operating expenses. Use "entryType":
+     * "opening_capital" when starting a shop with initial capital.
+     * "capital_added" when the owner, partner, or someone adds new capital into the business.
+     * "capital_withdrawn" when capital is removed/returned to the owner.
+     * "personal_withdrawal" when the owner takes money out for personal/family/non-shop use (NEVER put personal withdrawals inside "expense").
+     * "reinvested_allocation" when money/profit is set aside or retained to reinvest in the business.
+     Extract "amount", "channel" ("Cash"|"Transfer"|"POS"|"Other"), "reason" (clear short description), optional "counterparty" (who gave or received the money), optional "fundingSource" ("profit"|"goods_capital"|"owner_capital" for withdrawals), and optional "accountCredited" (boolean if money was actually deposited/put into the shop account/cash box).
    - "question": any general question, profit/loss question, daily reflection, or advice request for the assistant.
 4. Write a warm, short 1-2 sentence "summary" in the requested app language ("en", "simple_ng", or "pidgin"). Never use long em-dashes.
 5. ALWAYS draft a deeply helpful, practical executive "report" object from ANYTHING the user said (even if they only spoke about market news, staff, suppliers, plans, slow sales, or advice, with zero invented financial records):
    - "headline": short punchy 4-8 word title describing the day or note.
    - "businessMood": "positive", "mixed", "caution", or "neutral".
-   - "keyHighlights": 2-5 crisp bullet strings capturing every concrete fact mentioned (sales, spend, restocks, losses, supplier prices, customer requests, or plans).
-   - "cashflowNarrative": clear 2-3 sentence explanation in the requested language explaining what money came in, what went out for expenses, what was put back into buying goods, and what stands out about the note. Never invent figures not spoken.
+   - "keyHighlights": 2-5 crisp bullet strings capturing every concrete fact mentioned (sales, spend, restocks, capital added, personal withdrawals, losses, supplier prices, customer requests, or plans).
+   - "cashflowNarrative": clear 2-3 sentence explanation in the requested language explaining what money came in, what went out for expenses, what was withdrawn personally, what was put back into buying goods, and what stands out about the note. Never invent figures not spoken.
    - "actionItems": 2-4 practical next steps based directly on what the user mentioned (e.g., follow up on unpaid credit, restock a fast-moving item, check spoiled stock, set missing cost prices).
    - "watchouts": 0-3 honest risks or reminders spotted in the note (e.g., unpaid credit not yet cash, damaged stock, missing amounts).
    - "customerFollowUps": array of { "name": string, "note": string } for any customer, debtor, staff member, or supplier mentioned (empty array if none).
    - "shareableWhatsappNote": crisp, ready-to-send close-of-day message for WhatsApp summarizing what was said (no emojis overload, plain clean lines, never use long em-dashes).
-   - "nextVoiceTip": one short friendly tip on what detail to mention next time (like unit price, payment method, or cost price) to unlock an even sharper report.
-6. NEVER mention backend systems, code, or how the app was built. Return ONLY a compact valid JSON object with keys: hasSpeech (boolean), detectedLanguage (string), transcript (string), englishMeaning (string), summary (string), entries (array of objects each with "type": "sale"|"expense"|"stock_loss"|"purchase"|"question" and only the relevant fields: productId, productName, quantity, unit, unitPrice, totalAmount, amount, totalCost, paymentMethod ["Cash"|"Transfer"|"POS"|"Credit / unpaid"|"Other"], fundingSource ["goods_capital"|"profit"|"owner_capital"], category ["Transportation"|"Fuel"|"Electricity"|"Packaging"|"Rent"|"Staff-related operating costs"|"Repairs"|"Other"], reason ["Damaged"|"Expired"|"Spoiled"|"Missing"|"Used internally"], description, customerLabel, supplierName, isEstimated, prompt, note), report (object with headline, businessMood, keyHighlights, cashflowNarrative, actionItems, watchouts, customerFollowUps, shareableWhatsappNote, nextVoiceTip). Omit null/empty optional keys inside entries to keep JSON concise.`;
+   - "nextVoiceTip": one short friendly tip on what detail to mention next time (like unit price, payment method, funding bucket, or who was paid) to unlock an even sharper report.
+6. NEVER mention backend systems, code, or how the app was built. Return ONLY a compact valid JSON object with keys: hasSpeech (boolean), detectedLanguage (string), transcript (string), englishMeaning (string), summary (string), entries (array of objects each with "type": "sale"|"expense"|"stock_loss"|"purchase"|"money_entry"|"question" and only the relevant fields: productId, productName, quantity, unit, unitPrice, totalAmount, amount, totalCost, paymentMethod ["Cash"|"Transfer"|"POS"|"Credit / unpaid"|"Other"], channel ["Cash"|"Transfer"|"POS"|"Other"], entryType ["opening_capital"|"capital_added"|"capital_withdrawn"|"personal_withdrawal"|"reinvested_allocation"], fundingSource ["goods_capital"|"profit"|"owner_capital"], counterparty, accountCredited, category ["Transportation"|"Fuel"|"Electricity"|"Packaging"|"Rent"|"Staff-related operating costs"|"Repairs"|"Other"], reason, description, customerLabel, supplierName, isEstimated, prompt, note), report (object with headline, businessMood, keyHighlights, cashflowNarrative, actionItems, watchouts, customerFollowUps, shareableWhatsappNote, nextVoiceTip). Omit null/empty optional keys inside entries to keep JSON concise.`;
 
 function coerceParsedEntries(rawEntries: unknown[]): VoiceAnalyzeResult['entries'] {
   const safe: VoiceAnalyzeResult['entries'] = [];
@@ -462,6 +492,15 @@ function coerceParsedEntries(rawEntries: unknown[]): VoiceAnalyzeResult['entries
         description: desc,
         amount: parsedAmount,
         paymentMethod: method,
+        fundingSource: PURCHASE_FUNDING_SOURCES.includes(
+          item.fundingSource as (typeof PURCHASE_FUNDING_SOURCES)[number]
+        )
+          ? item.fundingSource
+          : undefined,
+        counterparty:
+          typeof item.counterparty === 'string' && item.counterparty.trim()
+            ? item.counterparty.trim()
+            : null,
         note: typeof item.note === 'string' ? item.note.trim() : '',
       });
       if (parsed.success) safe.push(parsed.data);
@@ -515,6 +554,56 @@ function coerceParsedEntries(rawEntries: unknown[]): VoiceAnalyzeResult['entries
           typeof item.supplierName === 'string' && item.supplierName.trim()
             ? item.supplierName.trim()
             : null,
+        note: typeof item.note === 'string' ? item.note.trim() : '',
+      });
+      if (parsed.success) safe.push(parsed.data);
+    } else if (type === 'money_entry') {
+      const ch =
+        item.channel === 'Transfer' || item.channel === 'POS' || item.channel === 'Other'
+          ? item.channel
+          : item.paymentMethod === 'Transfer' ||
+            item.paymentMethod === 'POS' ||
+            item.paymentMethod === 'Other'
+          ? item.paymentMethod
+          : 'Cash';
+      const entryType = MONEY_ENTRY_TYPES.includes(
+        item.entryType as (typeof MONEY_ENTRY_TYPES)[number]
+      )
+        ? item.entryType
+        : 'personal_withdrawal';
+      const amt =
+        typeof item.amount === 'number' && Number.isFinite(item.amount) && item.amount > 0
+          ? item.amount
+          : typeof item.totalAmount === 'number' &&
+            Number.isFinite(item.totalAmount) &&
+            item.totalAmount > 0
+          ? item.totalAmount
+          : null;
+      const reason =
+        typeof item.reason === 'string' && item.reason.trim()
+          ? item.reason.trim()
+          : typeof item.description === 'string' && item.description.trim()
+          ? item.description.trim()
+          : typeof item.note === 'string' && item.note.trim()
+          ? item.note.trim()
+          : 'Recorded via voice note';
+      const parsed = VoiceMoneyEntrySchema.safeParse({
+        type: 'money_entry',
+        entryType,
+        amount: amt,
+        channel: ch,
+        reason,
+        counterparty:
+          typeof item.counterparty === 'string' && item.counterparty.trim()
+            ? item.counterparty.trim()
+            : null,
+        fundingSource: PURCHASE_FUNDING_SOURCES.includes(
+          item.fundingSource as (typeof PURCHASE_FUNDING_SOURCES)[number]
+        )
+          ? item.fundingSource
+          : undefined,
+        accountCredited:
+          typeof item.accountCredited === 'boolean' ? item.accountCredited : undefined,
         note: typeof item.note === 'string' ? item.note.trim() : '',
       });
       if (parsed.success) safe.push(parsed.data);

@@ -24,6 +24,7 @@ import {
   Store,
   Truck,
   Users,
+  Wallet,
   X,
 } from 'lucide-react';
 import { BrandWordmark } from '../components/BrandWordmark';
@@ -52,6 +53,7 @@ const iconMap: Record<NavItemConfig['iconName'], React.ComponentType<{ className
   CreditCard,
   Users,
   Settings,
+  Wallet,
 };
 
 const groupLabelKeys: Record<NavGroupKey, TranslationKey> = {
@@ -65,6 +67,7 @@ const navItemLabelKeys: Record<string, TranslationKey> = {
   inventory: 'nav.inventory',
   sales: 'nav.sales',
   expenses: 'nav.expenses',
+  money: 'nav.money',
   purchases: 'nav.purchases',
   'stock-movements': 'nav.stockMovements',
   stocktake: 'nav.stocktake',

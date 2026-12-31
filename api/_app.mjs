@@ -24,7 +24,7 @@ import {
   normalizeEmail,
   okResponse,
   parseStrictInput
-} from "./_chunk-VG6AR2OL.mjs";
+} from "./_chunk-4BUUCPDP.mjs";
 
 // server.ts
 import express from "express";
@@ -1555,14 +1555,14 @@ import { GoogleGenAI as GoogleGenAI2 } from "@google/genai";
 import { z } from "zod";
 var VOICE_MODELS = ["gemini-3.5-flash-lite", "gemini-helium"];
 var TRANSCRIBE_MODEL = "gemini-3.5-transcribe";
-var VOICE_TRANSCRIBE_TIMEOUT_MS = 18e3;
+var VOICE_TRANSCRIBE_TIMEOUT_MS = 35e3;
 var VOICE_HEDGE_DELAY_MS = 6500;
 var VOICE_MODEL_TIMEOUT_MS = {
   "gemini-3.5-flash-lite": 18e3,
   "gemini-helium": 26e3
 };
-var VOICE_TOTAL_BUDGET_MS = 55e3;
-var MAX_AUDIO_BYTES = 8 * 1024 * 1024;
+var VOICE_TOTAL_BUDGET_MS = 75e3;
+var MAX_AUDIO_BYTES = 10 * 1024 * 1024;
 var RATE_LIMIT_WINDOW_MS2 = 6e4;
 var RATE_LIMIT_MAX_REQUESTS2 = 25;
 var cachedApiKey = "";
@@ -1619,6 +1619,18 @@ var PAYMENT_METHODS = [
   "POS",
   "Credit / unpaid",
   "Other"
+];
+var PURCHASE_FUNDING_SOURCES = [
+  "goods_capital",
+  "profit",
+  "owner_capital"
+];
+var MONEY_ENTRY_TYPES = [
+  "opening_capital",
+  "capital_added",
+  "capital_withdrawn",
+  "personal_withdrawal",
+  "reinvested_allocation"
 ];
 var VoiceAnalyzeInputSchema = z.object({
   merchantId: z.string().max(160).optional(),
@@ -1709,6 +1721,8 @@ var VoiceExpenseEntrySchema = z.object({
   description: z.string().min(1),
   amount: z.number().positive().nullable(),
   paymentMethod: z.enum(["Cash", "Transfer", "POS", "Other"]).default("Cash"),
+  fundingSource: z.enum(PURCHASE_FUNDING_SOURCES).optional(),
+  counterparty: z.string().nullable().optional(),
   note: z.string().default("")
 });
 var VoiceStockLossEntrySchema = z.object({
@@ -1722,11 +1736,25 @@ var VoiceStockLossEntrySchema = z.object({
 });
 var VoicePurchaseEntrySchema = z.object({
   type: z.literal("purchase"),
+  productId: z.string().nullable().optional(),
   productName: z.string(),
   quantity: z.number().positive().nullable(),
   unit: z.string().default("piece"),
   totalCost: z.number().nonnegative().nullable(),
+  paymentMethod: z.enum(PAYMENT_METHODS).optional(),
+  fundingSource: z.enum(PURCHASE_FUNDING_SOURCES).optional(),
   supplierName: z.string().nullable().optional(),
+  note: z.string().default("")
+});
+var VoiceMoneyEntrySchema = z.object({
+  type: z.literal("money_entry"),
+  entryType: z.enum(MONEY_ENTRY_TYPES).default("personal_withdrawal"),
+  amount: z.number().positive().nullable(),
+  channel: z.enum(["Cash", "Transfer", "POS", "Other"]).default("Cash"),
+  reason: z.string().min(1),
+  counterparty: z.string().nullable().optional(),
+  fundingSource: z.enum(PURCHASE_FUNDING_SOURCES).optional(),
+  accountCredited: z.boolean().optional(),
   note: z.string().default("")
 });
 var VoiceQuestionEntrySchema = z.object({
@@ -1739,15 +1767,32 @@ var VoiceEntrySchema = z.discriminatedUnion("type", [
   VoiceExpenseEntrySchema,
   VoiceStockLossEntrySchema,
   VoicePurchaseEntrySchema,
+  VoiceMoneyEntrySchema,
   VoiceQuestionEntrySchema
 ]);
+var VoiceCustomerFollowUpSchema = z.object({
+  name: z.string().min(1),
+  note: z.string().min(1)
+});
+var VoiceReportSchema = z.object({
+  headline: z.string().default(""),
+  businessMood: z.enum(["positive", "mixed", "caution", "neutral"]).default("neutral"),
+  keyHighlights: z.array(z.string()).max(6).default([]),
+  cashflowNarrative: z.string().default(""),
+  actionItems: z.array(z.string()).max(5).default([]),
+  watchouts: z.array(z.string()).max(4).default([]),
+  customerFollowUps: z.array(VoiceCustomerFollowUpSchema).max(6).default([]),
+  shareableWhatsappNote: z.string().default(""),
+  nextVoiceTip: z.string().default("")
+});
 var VoiceAnalyzeResultSchema = z.object({
   hasSpeech: z.boolean(),
   detectedLanguage: z.string().default("English"),
   transcript: z.string().default(""),
   englishMeaning: z.string().default(""),
   summary: z.string().default(""),
-  entries: z.array(VoiceEntrySchema).max(20).default([])
+  entries: z.array(VoiceEntrySchema).max(20).default([]),
+  report: VoiceReportSchema.optional()
 });
 function inferMimeFromFileName(fileName) {
   if (!fileName) return "";
@@ -1829,12 +1874,29 @@ WHEN CLEAR SPEECH IS PRESENT:
 2. Translate or clarify into plain English ("englishMeaning").
 3. Detect EVERY distinct shop event or question spoken and place it into "entries":
    - "sale": goods sold to a customer. Match "productId" and "productName" against the merchant product catalogue if there is a clear match (otherwise set productId to null and keep the spoken item name). Understand Yoruba number words (okan/mokan=1, meji=2, meta=3, merin=4, marun=5, mefa=6, meje=7, mejo=8, mesan=9, mewa=10, ogorun=100, egberun=1000). Set isEstimated=true for approximate words. Do NOT invent a quantity or amount that was not spoken. Use paymentMethod "Transfer" for bank transfer/alert, "POS" for POS/card, "Credit / unpaid" for unpaid/credit/owing, otherwise "Cash".
-   - "expense": money spent running the shop (fuel, transport, electricity, packaging, rent, staff costs, repairs, or other). Pick the closest category from the enum and ALWAYS extract the numeric amount into "amount" when mentioned. Do NOT classify stock restocking as an expense.
+   - "expense": money spent running the shop (fuel, transport, electricity, packaging, rent, staff costs, repairs, emergency shop payment, or other). Pick the closest category from the enum, extract the numeric amount into "amount", set "fundingSource" ("profit" if spent from shop profit, "owner_capital" if paid from owner personal pocket, or "goods_capital" if paid from goods capital/sales money) when mentioned, and extract "counterparty" (who was paid) when mentioned. Do NOT classify stock restocking or personal family withdrawals as an expense.
    - "stock_loss": goods damaged, spoiled, expired, missing/stolen, or used internally. Match productId if clearly in the catalogue.
-   - "purchase": new goods bought from a supplier to restock the shop. Always extract total cost into "totalCost" when mentioned.
+   - "purchase": new goods bought from a supplier to restock the shop. Match "productId" and "productName" against the merchant product catalogue if there is a clear match (otherwise set productId to null and keep the spoken item name). Always extract total cost into "totalCost" when mentioned, set "paymentMethod" ("Cash" for cash in hand, "Transfer" for bank transfer, "POS", or "Credit / unpaid" if bought on credit) when mentioned, and set "fundingSource" ("profit" if bought from shop profit, "owner_capital" if paid from personal money / own pocket / new capital added / borrowed, or "goods_capital" if bought from sales money / business goods capital / reinvested) when mentioned.
+   - "money_entry": owner capital and personal money records that are NOT sales or shop operating expenses. Use "entryType":
+     * "opening_capital" when starting a shop with initial capital.
+     * "capital_added" when the owner, partner, or someone adds new capital into the business.
+     * "capital_withdrawn" when capital is removed/returned to the owner.
+     * "personal_withdrawal" when the owner takes money out for personal/family/non-shop use (NEVER put personal withdrawals inside "expense").
+     * "reinvested_allocation" when money/profit is set aside or retained to reinvest in the business.
+     Extract "amount", "channel" ("Cash"|"Transfer"|"POS"|"Other"), "reason" (clear short description), optional "counterparty" (who gave or received the money), optional "fundingSource" ("profit"|"goods_capital"|"owner_capital" for withdrawals), and optional "accountCredited" (boolean if money was actually deposited/put into the shop account/cash box).
    - "question": any general question, profit/loss question, daily reflection, or advice request for the assistant.
 4. Write a warm, short 1-2 sentence "summary" in the requested app language ("en", "simple_ng", or "pidgin"). Never use long em-dashes.
-5. NEVER mention backend systems, code, or how the app was built. Return ONLY a compact valid JSON object with keys: hasSpeech (boolean), detectedLanguage (string), transcript (string), englishMeaning (string), summary (string), entries (array of objects each with "type": "sale"|"expense"|"stock_loss"|"purchase"|"question" and only the relevant fields: productId, productName, quantity, unit, unitPrice, totalAmount, amount, totalCost, paymentMethod ["Cash"|"Transfer"|"POS"|"Credit / unpaid"|"Other"], category ["Transportation"|"Fuel"|"Electricity"|"Packaging"|"Rent"|"Staff-related operating costs"|"Repairs"|"Other"], reason ["Damaged"|"Expired"|"Spoiled"|"Missing"|"Used internally"], description, customerLabel, supplierName, isEstimated, prompt, note). Omit null/empty optional keys to keep JSON concise.`;
+5. ALWAYS draft a deeply helpful, practical executive "report" object from ANYTHING the user said (even if they only spoke about market news, staff, suppliers, plans, slow sales, or advice, with zero invented financial records):
+   - "headline": short punchy 4-8 word title describing the day or note.
+   - "businessMood": "positive", "mixed", "caution", or "neutral".
+   - "keyHighlights": 2-5 crisp bullet strings capturing every concrete fact mentioned (sales, spend, restocks, capital added, personal withdrawals, losses, supplier prices, customer requests, or plans).
+   - "cashflowNarrative": clear 2-3 sentence explanation in the requested language explaining what money came in, what went out for expenses, what was withdrawn personally, what was put back into buying goods, and what stands out about the note. Never invent figures not spoken.
+   - "actionItems": 2-4 practical next steps based directly on what the user mentioned (e.g., follow up on unpaid credit, restock a fast-moving item, check spoiled stock, set missing cost prices).
+   - "watchouts": 0-3 honest risks or reminders spotted in the note (e.g., unpaid credit not yet cash, damaged stock, missing amounts).
+   - "customerFollowUps": array of { "name": string, "note": string } for any customer, debtor, staff member, or supplier mentioned (empty array if none).
+   - "shareableWhatsappNote": crisp, ready-to-send close-of-day message for WhatsApp summarizing what was said (no emojis overload, plain clean lines, never use long em-dashes).
+   - "nextVoiceTip": one short friendly tip on what detail to mention next time (like unit price, payment method, funding bucket, or who was paid) to unlock an even sharper report.
+6. NEVER mention backend systems, code, or how the app was built. Return ONLY a compact valid JSON object with keys: hasSpeech (boolean), detectedLanguage (string), transcript (string), englishMeaning (string), summary (string), entries (array of objects each with "type": "sale"|"expense"|"stock_loss"|"purchase"|"money_entry"|"question" and only the relevant fields: productId, productName, quantity, unit, unitPrice, totalAmount, amount, totalCost, paymentMethod ["Cash"|"Transfer"|"POS"|"Credit / unpaid"|"Other"], channel ["Cash"|"Transfer"|"POS"|"Other"], entryType ["opening_capital"|"capital_added"|"capital_withdrawn"|"personal_withdrawal"|"reinvested_allocation"], fundingSource ["goods_capital"|"profit"|"owner_capital"], counterparty, accountCredited, category ["Transportation"|"Fuel"|"Electricity"|"Packaging"|"Rent"|"Staff-related operating costs"|"Repairs"|"Other"], reason, description, customerLabel, supplierName, isEstimated, prompt, note), report (object with headline, businessMood, keyHighlights, cashflowNarrative, actionItems, watchouts, customerFollowUps, shareableWhatsappNote, nextVoiceTip). Omit null/empty optional keys inside entries to keep JSON concise.`;
 function coerceParsedEntries(rawEntries) {
   const safe = [];
   for (const raw of rawEntries) {
@@ -1869,6 +1931,10 @@ function coerceParsedEntries(rawEntries) {
         description: desc,
         amount: parsedAmount,
         paymentMethod: method,
+        fundingSource: PURCHASE_FUNDING_SOURCES.includes(
+          item.fundingSource
+        ) ? item.fundingSource : void 0,
+        counterparty: typeof item.counterparty === "string" && item.counterparty.trim() ? item.counterparty.trim() : null,
         note: typeof item.note === "string" ? item.note.trim() : ""
       });
       if (parsed.success) safe.push(parsed.data);
@@ -1886,11 +1952,37 @@ function coerceParsedEntries(rawEntries) {
     } else if (type === "purchase") {
       const parsed = VoicePurchaseEntrySchema.safeParse({
         type: "purchase",
+        productId: typeof item.productId === "string" && item.productId.trim() ? item.productId.trim() : null,
         productName: typeof item.productName === "string" && item.productName.trim() ? item.productName.trim() : "Restocked goods",
         quantity: typeof item.quantity === "number" && Number.isFinite(item.quantity) && item.quantity > 0 ? item.quantity : null,
         unit: typeof item.unit === "string" && item.unit.trim() ? item.unit.trim() : "piece",
         totalCost: typeof item.totalCost === "number" && Number.isFinite(item.totalCost) && item.totalCost >= 0 ? item.totalCost : typeof item.amount === "number" && Number.isFinite(item.amount) && item.amount >= 0 ? item.amount : null,
+        paymentMethod: PAYMENT_METHODS.includes(item.paymentMethod) ? item.paymentMethod : void 0,
+        fundingSource: PURCHASE_FUNDING_SOURCES.includes(
+          item.fundingSource
+        ) ? item.fundingSource : void 0,
         supplierName: typeof item.supplierName === "string" && item.supplierName.trim() ? item.supplierName.trim() : null,
+        note: typeof item.note === "string" ? item.note.trim() : ""
+      });
+      if (parsed.success) safe.push(parsed.data);
+    } else if (type === "money_entry") {
+      const ch = item.channel === "Transfer" || item.channel === "POS" || item.channel === "Other" ? item.channel : item.paymentMethod === "Transfer" || item.paymentMethod === "POS" || item.paymentMethod === "Other" ? item.paymentMethod : "Cash";
+      const entryType = MONEY_ENTRY_TYPES.includes(
+        item.entryType
+      ) ? item.entryType : "personal_withdrawal";
+      const amt = typeof item.amount === "number" && Number.isFinite(item.amount) && item.amount > 0 ? item.amount : typeof item.totalAmount === "number" && Number.isFinite(item.totalAmount) && item.totalAmount > 0 ? item.totalAmount : null;
+      const reason = typeof item.reason === "string" && item.reason.trim() ? item.reason.trim() : typeof item.description === "string" && item.description.trim() ? item.description.trim() : typeof item.note === "string" && item.note.trim() ? item.note.trim() : "Recorded via voice note";
+      const parsed = VoiceMoneyEntrySchema.safeParse({
+        type: "money_entry",
+        entryType,
+        amount: amt,
+        channel: ch,
+        reason,
+        counterparty: typeof item.counterparty === "string" && item.counterparty.trim() ? item.counterparty.trim() : null,
+        fundingSource: PURCHASE_FUNDING_SOURCES.includes(
+          item.fundingSource
+        ) ? item.fundingSource : void 0,
+        accountCredited: typeof item.accountCredited === "boolean" ? item.accountCredited : void 0,
         note: typeof item.note === "string" ? item.note.trim() : ""
       });
       if (parsed.success) safe.push(parsed.data);
@@ -1906,6 +1998,45 @@ function coerceParsedEntries(rawEntries) {
     }
   }
   return safe.slice(0, 20);
+}
+function cleanNoEmDash(raw) {
+  return typeof raw === "string" ? raw.replace(/\u2014/g, ", ").trim() : "";
+}
+function cleanStringList(raw, max) {
+  if (!Array.isArray(raw)) return [];
+  return raw.map((item) => cleanNoEmDash(item)).filter((s) => s.length > 0).slice(0, max);
+}
+function coerceVoiceReport(rawReport) {
+  if (!rawReport || typeof rawReport !== "object") return void 0;
+  const r = rawReport;
+  const moodRaw = typeof r.businessMood === "string" ? r.businessMood.trim().toLowerCase() : "neutral";
+  const businessMood = moodRaw === "positive" || moodRaw === "mixed" || moodRaw === "caution" || moodRaw === "neutral" ? moodRaw : "neutral";
+  const followUps = [];
+  if (Array.isArray(r.customerFollowUps)) {
+    for (const item of r.customerFollowUps) {
+      if (!item || typeof item !== "object") continue;
+      const obj = item;
+      const name = cleanNoEmDash(obj.name);
+      const note = cleanNoEmDash(obj.note);
+      if (name && note) {
+        followUps.push({ name, note });
+      }
+      if (followUps.length >= 6) break;
+    }
+  }
+  const report = {
+    headline: cleanNoEmDash(r.headline),
+    businessMood,
+    keyHighlights: cleanStringList(r.keyHighlights, 6),
+    cashflowNarrative: cleanNoEmDash(r.cashflowNarrative),
+    actionItems: cleanStringList(r.actionItems, 5),
+    watchouts: cleanStringList(r.watchouts, 4),
+    customerFollowUps: followUps,
+    shareableWhatsappNote: cleanNoEmDash(r.shareableWhatsappNote),
+    nextVoiceTip: cleanNoEmDash(r.nextVoiceTip)
+  };
+  const hasContent = Boolean(report.headline) || Boolean(report.cashflowNarrative) || report.keyHighlights.length > 0 || report.actionItems.length > 0 || report.watchouts.length > 0 || report.customerFollowUps.length > 0 || Boolean(report.shareableWhatsappNote);
+  return hasContent ? report : void 0;
 }
 var VoiceNoteService = class {
   constructor() {
@@ -1929,7 +2060,7 @@ var VoiceNoteService = class {
       console.warn("[VoiceNoteService] Validation failed:", parsedInput.error.issues.slice(0, 3));
       throw new AppDomainError(
         "VALIDATION_ERROR",
-        "Voice note audio data is invalid or too large. Please keep recordings under 2 minutes."
+        "Voice note audio data is invalid or too large. Please keep recordings under 10 minutes."
       );
     }
     const input = parsedInput.data;
@@ -1951,7 +2082,7 @@ var VoiceNoteService = class {
     if (decodedBytes.length > MAX_AUDIO_BYTES) {
       throw new AppDomainError(
         "VALIDATION_ERROR",
-        "Voice note file is too large (max 8 MB). Please record a shorter clip."
+        "Voice note file is too large (max 10 MB). Please record a shorter clip."
       );
     }
     this.assertRateLimit(input.merchantId || callerUid, Date.now());
@@ -2139,14 +2270,16 @@ ${compactCatalogue}`,
       }
       const parsedRaw = extractJsonObject(rawJsonText);
       const entries = Array.isArray(parsedRaw.entries) ? coerceParsedEntries(parsedRaw.entries) : [];
-      const cleanSummary = typeof parsedRaw.summary === "string" ? parsedRaw.summary.replace(/\u2014/g, ", ").trim() : "";
+      const cleanSummary = cleanNoEmDash(parsedRaw.summary);
+      const report = coerceVoiceReport(parsedRaw.report);
       return {
         hasSpeech: Boolean(parsedRaw.hasSpeech),
         detectedLanguage: typeof parsedRaw.detectedLanguage === "string" && parsedRaw.detectedLanguage.trim() ? parsedRaw.detectedLanguage.trim() : "English",
         transcript: typeof parsedRaw.transcript === "string" ? parsedRaw.transcript.trim() : "",
         englishMeaning: typeof parsedRaw.englishMeaning === "string" ? parsedRaw.englishMeaning.trim() : "",
         summary: cleanSummary,
-        entries
+        entries,
+        ...report ? { report } : {}
       };
     };
     const [primaryModel, fallbackModel] = VOICE_MODELS;
@@ -2362,7 +2495,7 @@ function createApp(billingService = defaultPaystackBillingService) {
     if (!operationsServicePromise) {
       operationsServicePromise = Promise.all([
         import("./_chunk-NFM6XCBG.mjs"),
-        import("./_chunk-KI42CQ7K.mjs")
+        import("./_chunk-SID4XGQD.mjs")
       ]).then(
         ([{ createFirestoreAdminOperationsRepository }, { StickSmartOperationsService }]) => new StickSmartOperationsService(createFirestoreAdminOperationsRepository())
       );

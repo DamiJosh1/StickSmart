@@ -1,4 +1,10 @@
-import type { EntryType, Expense, ExpenseCategory, PaymentMethod } from '../types';
+import type {
+  EntryType,
+  Expense,
+  ExpenseCategory,
+  PaymentMethod,
+  PurchaseFundingSource,
+} from '../types';
 import { toBusinessDate } from '../utils/money';
 import { billingService } from './billingService';
 import { getStoreState, setStoreState, simulateDelay } from './dataStore';
@@ -27,6 +33,8 @@ export interface CreateExpenseInput {
   paymentMethod: Exclude<PaymentMethod, 'Credit / unpaid'>;
   businessDate?: string;
   entryType?: EntryType;
+  fundingSource?: PurchaseFundingSource;
+  counterparty?: string;
   receiptAttachmentName?: string;
   receiptPreviewUrl?: string;
   isMonthlyRentAllocation?: boolean;
@@ -104,6 +112,8 @@ export const expenseService = {
       recordStatus: isOffline ? 'Pending sync' : 'Confirmed',
       syncState: isOffline ? 'Pending sync' : 'Synced',
       idempotencyKey: key,
+      ...(input.fundingSource ? { fundingSource: input.fundingSource } : {}),
+      ...(input.counterparty?.trim() ? { counterparty: input.counterparty.trim() } : {}),
       receiptAttachmentName: input.receiptAttachmentName,
       receiptPreviewUrl: input.receiptPreviewUrl,
       isMonthlyRentAllocation: input.isMonthlyRentAllocation,
@@ -146,6 +156,8 @@ export const expenseService = {
       description: string;
       amount: number;
       paymentMethod: Exclude<PaymentMethod, 'Credit / unpaid'>;
+      fundingSource?: PurchaseFundingSource;
+      counterparty?: string;
       reason: string;
     }
   ): Promise<Expense> {
@@ -201,6 +213,16 @@ export const expenseService = {
       recordStatus: state.connectionStatus === 'Offline' ? 'Pending sync' : 'Confirmed',
       syncState: state.connectionStatus === 'Offline' ? 'Pending sync' : 'Synced',
       idempotencyKey: `edit_${orig.id}_${Date.now()}`,
+      ...(replacement.fundingSource
+        ? { fundingSource: replacement.fundingSource }
+        : orig.fundingSource
+        ? { fundingSource: orig.fundingSource }
+        : {}),
+      ...(replacement.counterparty?.trim()
+        ? { counterparty: replacement.counterparty.trim() }
+        : orig.counterparty
+        ? { counterparty: orig.counterparty }
+        : {}),
       editedFromId: orig.id,
       amendedAfterClose: isClosedDay || undefined,
     };

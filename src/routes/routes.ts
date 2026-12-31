@@ -26,6 +26,7 @@ export const ROUTES = {
   SALES_DETAIL: '/sales/:saleId',
   CUSTOMER_CREDIT: '/credit',
   EXPENSES: '/expenses',
+  MONEY: '/money',
   PURCHASES: '/purchases',
   PURCHASES_NEW: '/purchases/new',
   PURCHASES_DETAIL: '/purchases/:purchaseId',
@@ -91,7 +92,8 @@ export interface NavItemConfig {
     | 'Building2'
     | 'CreditCard'
     | 'Users'
-    | 'Settings';
+    | 'Settings'
+    | 'Wallet';
   allowedRoles: UserRole[];
 }
 
@@ -135,6 +137,14 @@ export const SIDEBAR_NAV_ITEMS: NavItemConfig[] = [
     group: 'main',
     iconName: 'Receipt',
     allowedRoles: ['Owner', 'Manager', 'Staff'],
+  },
+  {
+    id: 'money',
+    label: 'Money & Capital',
+    path: ROUTES.MONEY,
+    group: 'main',
+    iconName: 'Wallet',
+    allowedRoles: ['Owner', 'Manager'],
   },
   {
     id: 'purchases',
@@ -231,6 +241,7 @@ export const ROUTE_TITLES: Record<string, string> = {
   [ROUTES.SALES_CATCH_UP]: 'Catch up on sales',
   [ROUTES.CUSTOMER_CREDIT]: 'Customer credit',
   [ROUTES.EXPENSES]: 'Operating expenses',
+  [ROUTES.MONEY]: 'Money & Capital',
   [ROUTES.PURCHASES]: 'Purchases',
   [ROUTES.PURCHASES_NEW]: 'Receive stock',
   [ROUTES.STOCK_MOVEMENTS]: 'Stock movements',
