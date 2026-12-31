@@ -14,6 +14,7 @@ import {
 import { useToast } from '../app/ToastContext';
 import { useAppStore } from '../hooks/useAppStore';
 import { ROUTES } from '../routes/routes';
+import { getStoreState } from '../services/dataStore';
 import {
   analyzeVoiceAudio,
   enrichVoiceEntriesWithProducts,
@@ -50,7 +51,8 @@ const STOCK_LOSS_REASONS: StockLossReason[] = [
 ];
 
 const PAYMENT_METHODS: PaymentMethod[] = ['Cash', 'Transfer', 'POS', 'Credit / unpaid', 'Other'];
-const MAX_RECORD_SECONDS = 120;
+const MAX_RECORD_SECONDS = 600;
+const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
 const AUTOSAVE_STORAGE_KEY = 'sticksmart_voice_autosave';
 
 interface DraftEntryState {
@@ -210,24 +212,58 @@ export function VoiceNoteModal({
       onTranscriptReady?.(enrichedResult);
 
       if (autoSaveEnabled && mode === 'smart_route' && initialDrafts.length > 0) {
-        const ready = initialDrafts.filter((d) =>
-          isVoiceEntryReadyToAutoSave(d.entry, merchantProducts)
+        setAutoSavingNow(true);
+        let savedCount = 0;
+        const savedIds = new Set<string>();
+        const getLatestProducts = () =>
+          getStoreState().products.filter((p) => p.merchantId === activeMerchant.id);
+
+        const purchaseDrafts = initialDrafts.filter(
+          (d) =>
+            d.entry.type === 'purchase' &&
+            isVoiceEntryReadyToAutoSave(d.entry, getLatestProducts())
         );
-        if (ready.length > 0) {
-          setAutoSavingNow(true);
-          let savedCount = 0;
-          for (const item of ready) {
-            const ok = await saveSingleDraft(item, enrichedResult, true);
-            if (ok) savedCount += 1;
+        for (const item of purchaseDrafts) {
+          const ok = await saveSingleDraft(item, enrichedResult, true, getLatestProducts());
+          if (ok) {
+            savedCount += 1;
+            savedIds.add(item.id);
           }
-          setAutoSavingNow(false);
-          if (savedCount > 0) {
-            showToast({
-              variant: 'success',
-              title: `${savedCount} record${savedCount === 1 ? '' : 's'} saved automatically`,
-              description: 'Balances, profit, expenses, and shelf stock are updated.',
-            });
-          }
+        }
+
+        const freshProducts = getLatestProducts();
+        const reEnrichedEntries = enrichVoiceEntriesWithProducts(
+          initialDrafts.map((d) => d.entry),
+          freshProducts
+        );
+        const updatedDrafts: DraftEntryState[] = initialDrafts.map((d, idx) => ({
+          ...d,
+          entry: savedIds.has(d.id) ? d.entry : reEnrichedEntries[idx],
+        }));
+
+        setDrafts((prev) =>
+          prev.map((d) => {
+            if (d.saved || savedIds.has(d.id)) return d;
+            const match = updatedDrafts.find((u) => u.id === d.id);
+            return match ? { ...d, entry: match.entry } : d;
+          })
+        );
+
+        const remainingReady = updatedDrafts.filter(
+          (d) => !savedIds.has(d.id) && isVoiceEntryReadyToAutoSave(d.entry, freshProducts)
+        );
+        for (const item of remainingReady) {
+          const ok = await saveSingleDraft(item, enrichedResult, true, getLatestProducts());
+          if (ok) savedCount += 1;
+        }
+
+        setAutoSavingNow(false);
+        if (savedCount > 0) {
+          showToast({
+            variant: 'success',
+            title: `${savedCount} record${savedCount === 1 ? '' : 's'} saved automatically`,
+            description: 'Balances, profit, expenses, and shelf stock are updated.',
+          });
         }
       }
     } catch (err) {
@@ -281,8 +317,8 @@ export function VoiceNoteModal({
       let recorder: MediaRecorder;
       try {
         recorder = preferredMime
-          ? new MediaRecorder(stream, { mimeType: preferredMime, audioBitsPerSecond: 32000 })
-          : new MediaRecorder(stream, { audioBitsPerSecond: 32000 });
+          ? new MediaRecorder(stream, { mimeType: preferredMime, audioBitsPerSecond: 24000 })
+          : new MediaRecorder(stream, { audioBitsPerSecond: 24000 });
       } catch {
         try {
           recorder = preferredMime
@@ -417,8 +453,8 @@ export function VoiceNoteModal({
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
-    if (file.size > 8 * 1024 * 1024) {
-      setError('Audio file is too large (max 8 MB). Please choose a shorter recording.');
+    if (file.size > MAX_UPLOAD_BYTES) {
+      setError('Audio file is too large (max 10 MB). Please choose a shorter recording.');
       return;
     }
     void processBlob(file, file.type || '', file.name);
@@ -437,7 +473,8 @@ export function VoiceNoteModal({
   const saveSingleDraft = async (
     item: DraftEntryState,
     resultOverride?: VoiceAnalyzeResponse | null,
-    isAutoSave = false
+    isAutoSave = false,
+    productsOverride?: typeof merchantProducts
   ): Promise<boolean> => {
     if (item.saved || item.saving) return item.saved;
 
@@ -446,11 +483,13 @@ export function VoiceNoteModal({
     );
 
     const activeResult = resultOverride ?? result;
+    const activeProducts =
+      productsOverride ?? getStoreState().products.filter((p) => p.merchantId === activeMerchant.id);
     try {
       const outcome = await saveVoiceEntryToRecords({
         merchantId: activeMerchant.id,
         timezone: activeMerchant.timezone,
-        products: merchantProducts,
+        products: activeProducts,
         entry: item.entry,
         detectedLanguage: activeResult?.detectedLanguage,
         transcript: activeResult?.transcript,
@@ -667,7 +706,7 @@ export function VoiceNoteModal({
             <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-[var(--danger)]" />
             <span>Listening live</span>
             <span className="tabular-nums text-[var(--text-primary)]">
-              {formatTimer(seconds)}
+              {formatTimer(seconds)} / 10:00
             </span>
           </div>
 

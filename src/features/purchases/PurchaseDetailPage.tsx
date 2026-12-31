@@ -103,10 +103,37 @@ export function PurchaseDetailPage() {
             </Badge>
             <TransactionSyncBadge syncState={purchase.syncState} />
           </div>
-          <span className="text-[12px] text-[var(--text-secondary)]">
-            Invoice ref: {purchase.invoiceReference || 'None'}
-          </span>
+          <div className="flex flex-wrap items-center gap-3 text-[12px] text-[var(--text-secondary)]">
+            {purchase.paidFrom && (
+              <span>
+                Paid via:{' '}
+                <strong className="text-[var(--text-primary)]">
+                  {purchase.paidFrom === 'Cash' ? 'Cash in hand' : purchase.paidFrom}
+                </strong>
+              </span>
+            )}
+            {purchase.fundingSource && (
+              <span>
+                Money bucket:{' '}
+                <strong className="text-[var(--text-primary)]">
+                  {purchase.fundingSource === 'profit'
+                    ? 'From profit'
+                    : purchase.fundingSource === 'owner_capital'
+                    ? 'New capital added'
+                    : 'Goods capital (sales money)'}
+                </strong>
+              </span>
+            )}
+            <span>Invoice ref: {purchase.invoiceReference || 'None'}</span>
+          </div>
         </div>
+
+        {purchase.paymentNote && (
+          <div className="mb-4 rounded-[8px] border border-[var(--border)] bg-[var(--app-bg)] px-3.5 py-2.5 text-[12px] text-[var(--text-secondary)]">
+            <strong className="text-[var(--text-primary)]">Payment note:</strong>{' '}
+            {purchase.paymentNote}
+          </div>
+        )}
 
         {purchase.status === 'Awaiting delivery' && (
           <div className="mb-4 rounded-[8px] border border-[var(--info)]/30 bg-[var(--info-bg)] px-3.5 py-2.5 text-[12px] text-[var(--info)]">

@@ -18,6 +18,7 @@ import {
   ROUTES,
 } from '../../routes/routes';
 import { formatQuantity, formatRelativeDate } from '../../utils/formatters';
+import { nairaToKobo } from '../../utils/money';
 import { computeStockValuation, formatMaybeMaskedKobo } from '../../utils/stockValuation';
 import type { Product } from '../../types';
 
@@ -160,6 +161,32 @@ export function InventoryListPage() {
       header: t(language, 'inv.colUnit'),
       render: (row) => <span className="text-[var(--text-secondary)]">{row.baseUnit}</span>,
     },
+    ...(canViewCost
+      ? [
+          {
+            key: 'shelfValue',
+            header: 'Shelf value',
+            align: 'right' as const,
+            render: (row: Product) => {
+              if (row.expectedQuantity === null) {
+                return <span className="text-[12px] text-[var(--text-tertiary)]">—</span>;
+              }
+              if (row.currentCost === null || row.currentCost === undefined) {
+                return <span className="text-[12px] text-[var(--text-tertiary)]">Set cost</span>;
+              }
+              return (
+                <span className="font-medium text-[var(--text-primary)] tabular-nums">
+                  {formatMaybeMaskedKobo(
+                    nairaToKobo(row.expectedQuantity * row.currentCost),
+                    activeMerchant.currency,
+                    balancesHidden
+                  )}
+                </span>
+              );
+            },
+          },
+        ]
+      : []),
     {
       key: 'status',
       header: t(language, 'inv.colStatus'),

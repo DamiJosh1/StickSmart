@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { AlertTriangle, Plus, Trash2 } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Loader2, Plus, Trash2 } from 'lucide-react';
 import { PageHeader } from '../../components/PageHeader';
 import { Card } from '../../components/Card';
 import { Button } from '../../components/Button';
@@ -10,11 +10,12 @@ import { Select } from '../../components/Select';
 import { Badge } from '../../components/Badge';
 import { useAppStore } from '../../hooks/useAppStore';
 import { purchaseService } from '../../services/purchaseService';
+import { analyzeTextNote, matchProductForVoiceEntry } from '../../services/voiceService';
 import { setStoreState } from '../../services/dataStore';
 import { buildPurchaseDetailRoute, ROUTES } from '../../routes/routes';
 import { formatCurrency } from '../../utils/formatters';
 import { useToast } from '../../app/ToastContext';
-import type { PurchaseLineOutcome } from '../../types';
+import type { PaymentMethod, PurchaseFundingSource, PurchaseLineOutcome } from '../../types';
 
 interface DraftPurchaseLine {
   id: string;
@@ -65,7 +66,7 @@ export function ReceiveStockPage() {
   const navigate = useNavigate();
   const location = useLocation();
   const { showToast } = useToast();
-  const { activeMerchant, products, suppliers, purchases, draftInvoicePurchase } = useAppStore();
+  const { activeMerchant, products, suppliers, purchases, draftInvoicePurchase, language } = useAppStore();
 
   const merchantProducts = useMemo(
     () => products.filter((p) => p.merchantId === activeMerchant.id),
@@ -87,6 +88,12 @@ export function ReceiveStockPage() {
   const [supplierId, setSupplierId] = useState<string>('');
   const [purchaseDate, setPurchaseDate] = useState<string>(new Date().toISOString().slice(0, 10));
   const [invoiceReference, setInvoiceReference] = useState('');
+  const [paidFrom, setPaidFrom] = useState<PaymentMethod>('Cash');
+  const [fundingSource, setFundingSource] = useState<PurchaseFundingSource>('goods_capital');
+  const [paymentNote, setPaymentNote] = useState('');
+  const [aiNote, setAiNote] = useState('');
+  const [aiLoading, setAiLoading] = useState(false);
+  const [aiSummary, setAiSummary] = useState('');
   const [lines, setLines] = useState<DraftPurchaseLine[]>([]);
   const [reviewStep, setReviewStep] = useState(false);
   const [error, setError] = useState('');
@@ -296,6 +303,158 @@ export function ReceiveStockPage() {
     return true;
   };
 
+  const inferPaymentSourceFromText = (raw: string, fallback?: PaymentMethod): PaymentMethod => {
+    const lower = raw.toLowerCase();
+    if (/(credit|owe|unpaid|pay later|supplier credit)/.test(lower)) return 'Credit / unpaid';
+    if (/(transfer|bank|opay|moniepoint|palmpay|kuda|alert)/.test(lower)) return 'Transfer';
+    if (/\bpos\b|card|atm/.test(lower)) return 'POS';
+    if (/(cash|hand|drawer|change)/.test(lower)) return 'Cash';
+    return fallback ?? paidFrom;
+  };
+
+  const inferFundingSourceFromText = (
+    raw: string,
+    fallback?: PurchaseFundingSource
+  ): PurchaseFundingSource => {
+    const lower = raw.toLowerCase();
+    if (/(from profit|my profit|profit money|out of profit|use profit)/.test(lower)) {
+      return 'profit';
+    }
+    if (/(personal|own pocket|my pocket|added capital|new capital|top up|top-up|borrow|loan)/.test(lower)) {
+      return 'owner_capital';
+    }
+    if (/(goods money|capital|sales money|reinvest|replace)/.test(lower)) {
+      return 'goods_capital';
+    }
+    return fallback ?? fundingSource;
+  };
+
+  const formatFundingBucketLabel = (bucket: PurchaseFundingSource): string => {
+    if (bucket === 'profit') return 'From profit';
+    if (bucket === 'owner_capital') return 'New capital added';
+    return 'Goods capital (sales money)';
+  };
+
+  const handleAnalyzeRestockNote = async () => {
+    const noteText = aiNote.trim();
+    if (noteText.length < 3) {
+      setError('Write a short explanation of what you bought and how you paid first.');
+      return;
+    }
+    setError('');
+    setAiSummary('');
+    setAiLoading(true);
+    try {
+      const analyzed = await analyzeTextNote({
+        merchantId: activeMerchant.id,
+        text: noteText,
+        language,
+        products: merchantProducts,
+      });
+
+      const purchaseEntries = analyzed.entries.filter(
+        (e) => e.type === 'purchase' || e.type === 'sale' || e.type === 'expense'
+      );
+      const preferredPurchase = analyzed.entries.filter((e) => e.type === 'purchase');
+      const sourceEntries = preferredPurchase.length > 0 ? preferredPurchase : purchaseEntries;
+
+      if (sourceEntries.length === 0) {
+        const inferredMethod = inferPaymentSourceFromText(noteText);
+        const inferredBucket = inferFundingSourceFromText(noteText);
+        setPaidFrom(inferredMethod);
+        setFundingSource(inferredBucket);
+        setPaymentNote(noteText);
+        setAiSummary(
+          `Saved your explanation as the payment note. Set Paid via to ${
+            inferredMethod === 'Cash' ? 'Cash in hand' : inferredMethod
+          } and Money bucket to ${formatFundingBucketLabel(inferredBucket)}.`
+        );
+        return;
+      }
+
+      const detectedMethod = inferPaymentSourceFromText(
+        noteText,
+        preferredPurchase[0]?.paymentMethod
+      );
+      const detectedBucket = inferFundingSourceFromText(
+        noteText,
+        preferredPurchase[0]?.fundingSource
+      );
+      setPaidFrom(detectedMethod);
+      setFundingSource(detectedBucket);
+      setPaymentNote(noteText);
+
+      const newDraftLines: DraftPurchaseLine[] = [];
+      for (const entry of sourceEntries) {
+        if (entry.type === 'purchase') {
+          const matched = matchProductForVoiceEntry(merchantProducts, entry.productId, entry.productName);
+          const qty = entry.quantity && entry.quantity > 0 ? entry.quantity : 1;
+          const unitCost =
+            entry.totalCost != null && qty > 0
+              ? String(Math.round((entry.totalCost / qty) * 100) / 100)
+              : matched?.currentCost != null
+              ? String(matched.currentCost)
+              : '';
+          newDraftLines.push({
+            id: `pl_ai_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+            productId: matched?.id ?? null,
+            createNewName: matched ? '' : entry.productName || '',
+            isCreatingNew: !matched,
+            orderedQuantity: String(qty),
+            receivedQuantity: String(qty),
+            damagedQuantity: '0',
+            unit: matched?.baseUnit ?? entry.unit ?? 'pieces',
+            conversionToBase: '',
+            rememberConversion: true,
+            costPerUnit: unitCost,
+            outcome: 'Fully received',
+            substituteProductId: '',
+            notes: entry.note || '',
+          });
+        } else if (entry.type === 'sale') {
+          const matched = matchProductForVoiceEntry(merchantProducts, entry.productId, entry.productName);
+          const qty = entry.quantity && entry.quantity > 0 ? entry.quantity : 1;
+          const total = entry.totalAmount ?? (entry.unitPrice != null ? entry.unitPrice * qty : null);
+          const unitCost =
+            total != null && qty > 0
+              ? String(Math.round((total / qty) * 100) / 100)
+              : matched?.currentCost != null
+              ? String(matched.currentCost)
+              : '';
+          newDraftLines.push({
+            id: `pl_ai_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+            productId: matched?.id ?? null,
+            createNewName: matched ? '' : entry.productName || '',
+            isCreatingNew: !matched,
+            orderedQuantity: String(qty),
+            receivedQuantity: String(qty),
+            damagedQuantity: '0',
+            unit: matched?.baseUnit ?? entry.unit ?? 'pieces',
+            conversionToBase: '',
+            rememberConversion: true,
+            costPerUnit: unitCost,
+            outcome: 'Fully received',
+            substituteProductId: '',
+            notes: entry.note || '',
+          });
+        }
+      }
+
+      if (newDraftLines.length > 0) {
+        setLines(newDraftLines);
+      }
+      setAiSummary(
+        `Filled ${newDraftLines.length} item(s). Paid via: ${
+          detectedMethod === 'Cash' ? 'Cash in hand' : detectedMethod
+        }. Money bucket: ${formatFundingBucketLabel(detectedBucket)}. Please review before confirming.`
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not analyze that note right now.');
+    } finally {
+      setAiLoading(false);
+    }
+  };
+
   const handleConfirmReceipt = async () => {
     if (!validateLines()) return;
     setSubmitting(true);
@@ -306,6 +465,9 @@ export function ReceiveStockPage() {
         invoiceReference,
         purchaseDate,
         existingPurchaseId,
+        paidFrom,
+        fundingSource,
+        paymentNote: paymentNote.trim() || undefined,
         items: lines.map((l) => {
           const { multiplier } = getMultiplier(l);
           return {
@@ -364,10 +526,43 @@ export function ReceiveStockPage() {
       {!reviewStep ? (
         <div className="flex flex-col gap-6">
           <Card>
+            <h2 className="text-[16px] font-semibold text-[var(--text-primary)]">
+              Explain this restock (optional)
+            </h2>
+            <p className="mt-0.5 text-[12px] text-[var(--text-secondary)]">
+              Describe what you bought back and which money you used (e.g. &ldquo;I used 450,000 cash in my hand to buy back 1 iPhone 13&rdquo;). We will fill the form for you to confirm.
+            </p>
+            <div className="mt-3 flex flex-col gap-2.5 sm:flex-row sm:items-start">
+              <textarea
+                rows={2}
+                value={aiNote}
+                onChange={(e) => setAiNote(e.target.value)}
+                placeholder="Example: Bought back 2 cartons of Indomie using cash in hand for 18,000..."
+                className="w-full rounded-[8px] border border-[var(--border)] bg-[var(--app-bg)] px-3 py-2 text-[13px] text-[var(--text-primary)] placeholder:text-[var(--text-secondary)]/70 focus:border-[var(--accent)] focus:outline-none"
+              />
+              <Button
+                type="button"
+                variant="secondary"
+                loading={aiLoading}
+                onClick={() => void handleAnalyzeRestockNote()}
+                className="sm:shrink-0"
+              >
+                {aiLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Analyze & fill'}
+              </Button>
+            </div>
+            {aiSummary && (
+              <p className="mt-2.5 flex items-center gap-1.5 text-[12px] font-medium text-emerald-700">
+                <CheckCircle2 className="h-4 w-4 shrink-0" />
+                <span>{aiSummary}</span>
+              </p>
+            )}
+          </Card>
+
+          <Card>
             <h2 className="mb-4 text-[16px] font-semibold text-[var(--text-primary)]">
               Delivery details
             </h2>
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
               <Select
                 label="Supplier"
                 value={supplierId}
@@ -375,6 +570,28 @@ export function ReceiveStockPage() {
                 options={[
                   { value: '', label: 'Open market / unspecified' },
                   ...merchantSuppliers.map((s) => ({ value: s.id, label: s.name })),
+                ]}
+              />
+              <Select
+                label="Paid via (channel)"
+                value={paidFrom}
+                onChange={(e) => setPaidFrom(e.target.value as PaymentMethod)}
+                options={[
+                  { value: 'Cash', label: 'Cash in hand (drawer)' },
+                  { value: 'Transfer', label: 'Bank transfer' },
+                  { value: 'POS', label: 'POS / Card' },
+                  { value: 'Credit / unpaid', label: 'Supplier credit (unpaid)' },
+                  { value: 'Other', label: 'Other' },
+                ]}
+              />
+              <Select
+                label="Money bucket (funding source)"
+                value={fundingSource}
+                onChange={(e) => setFundingSource(e.target.value as PurchaseFundingSource)}
+                options={[
+                  { value: 'goods_capital', label: 'Goods capital (sales money)' },
+                  { value: 'profit', label: 'From shop profit' },
+                  { value: 'owner_capital', label: 'New capital added (personal)' },
                 ]}
               />
               <Input
@@ -388,6 +605,14 @@ export function ReceiveStockPage() {
                 label="Invoice reference"
                 value={invoiceReference}
                 onChange={(e) => setInvoiceReference(e.target.value)}
+              />
+            </div>
+            <div className="mt-4">
+              <Input
+                label="Payment note (optional)"
+                placeholder="e.g. Took money from today's cash change to replace sold phone"
+                value={paymentNote}
+                onChange={(e) => setPaymentNote(e.target.value)}
               />
             </div>
           </Card>
@@ -815,12 +1040,24 @@ export function ReceiveStockPage() {
             </div>
           )}
 
-          <dl className="mt-4 grid grid-cols-1 gap-3 rounded-[8px] bg-[var(--app-bg)] p-4 text-[13px] sm:grid-cols-3">
+          <dl className="mt-4 grid grid-cols-1 gap-3 rounded-[8px] bg-[var(--app-bg)] p-4 text-[13px] sm:grid-cols-2 lg:grid-cols-5">
             <div>
               <dt className="text-[var(--text-secondary)]">Supplier</dt>
               <dd className="font-medium text-[var(--text-primary)]">
                 {merchantSuppliers.find((s) => s.id === supplierId)?.name ??
                   'Open market / unspecified'}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-[var(--text-secondary)]">Paid via</dt>
+              <dd className="font-medium text-[var(--text-primary)]">
+                {paidFrom === 'Cash' ? 'Cash in hand (drawer)' : paidFrom}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-[var(--text-secondary)]">Money bucket</dt>
+              <dd className="font-medium text-[var(--text-primary)]">
+                {formatFundingBucketLabel(fundingSource)}
               </dd>
             </div>
             <div>
@@ -834,6 +1071,11 @@ export function ReceiveStockPage() {
               </dd>
             </div>
           </dl>
+          {paymentNote.trim() && (
+            <p className="mt-2.5 text-[12px] text-[var(--text-secondary)]">
+              <strong className="text-[var(--text-primary)]">Payment note:</strong> {paymentNote.trim()}
+            </p>
+          )}
 
           <div className="mt-4 divide-y divide-[var(--border-subtle)]">
             {lines.map((line) => {

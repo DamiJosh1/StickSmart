@@ -1,6 +1,6 @@
 import { AppDomainError } from '../shared';
 import type { AppLanguage } from '../i18n/language';
-import type { ExpenseCategory, PaymentMethod, Product, StockLossReason } from '../types';
+import type { ExpenseCategory, PaymentMethod, Product, PurchaseFundingSource, StockLossReason } from '../types';
 import { getAuthIdToken } from './authService';
 import { billingService } from './billingService';
 import { getStoreState } from './dataStore';
@@ -51,6 +51,8 @@ export type VoiceEntryPurchase = {
   quantity: number | null;
   unit: string;
   totalCost: number | null;
+  paymentMethod?: PaymentMethod;
+  fundingSource?: PurchaseFundingSource;
   supplierName?: string | null;
   note?: string;
 };
@@ -645,6 +647,9 @@ export async function saveVoiceEntryToRecords(params: {
       merchantId,
       supplierName: entry.supplierName?.trim() || 'Open market / unspecified',
       purchaseDate: todayDate,
+      ...(entry.paymentMethod ? { paidFrom: entry.paymentMethod } : {}),
+      ...(entry.fundingSource ? { fundingSource: entry.fundingSource } : {}),
+      paymentNote: entry.note || (params.transcript ? `From voice note: ${params.transcript}`.slice(0, 240) : undefined),
       items: [
         {
           productId: matched?.id ?? null,
@@ -658,6 +663,18 @@ export async function saveVoiceEntryToRecords(params: {
       ],
     });
 
+    const paidFromText = entry.paymentMethod
+      ? ` Paid via ${entry.paymentMethod === 'Cash' ? 'Cash in hand' : entry.paymentMethod}.`
+      : '';
+    const bucketText =
+      entry.fundingSource === 'profit'
+        ? ' Bucket: From profit.'
+        : entry.fundingSource === 'owner_capital'
+        ? ' Bucket: New capital added.'
+        : entry.fundingSource === 'goods_capital'
+        ? ' Bucket: Goods capital.'
+        : '';
+
     return {
       kind: 'purchase',
       reference: purchase.reference,
@@ -666,8 +683,8 @@ export async function saveVoiceEntryToRecords(params: {
       unit,
       label: `${entry.quantity} ${unit} ${matched?.name ?? entry.productName}`,
       whereItWent: matched
-        ? `Added +${entry.quantity} ${unit} to shelf stock & recorded under Purchases (Goods bought).`
-        : `Created "${entry.productName}" with +${entry.quantity} ${unit} on shelf & recorded under Purchases.`,
+        ? `Added +${entry.quantity} ${unit} to shelf stock & recorded under Purchases (Goods bought).${paidFromText}${bucketText}`
+        : `Created "${entry.productName}" with +${entry.quantity} ${unit} on shelf & recorded under Purchases.${paidFromText}${bucketText}`,
       autoSaved,
     };
   }

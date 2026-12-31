@@ -416,6 +416,8 @@ export function calculateDailyBusiness(input: CalculateDailyBusinessInput): Dail
 
   // 5. Recorded operating expenses in range (NEVER purchases!)
   let recordedExpensesKobo = 0;
+  let cashExpensesKobo = 0;
+  let nonCashExpensesKobo = 0;
   for (const exp of merchantExpenses) {
     const bDate = exp.businessDate ?? toBusinessDate(exp.recordedAt, tz);
     if (!isInDateRange(bDate, resolvedRange.startDate, resolvedRange.endDate)) continue;
@@ -435,13 +437,25 @@ export function calculateDailyBusiness(input: CalculateDailyBusinessInput): Dail
     }
 
     includedExpensesCount += 1;
-    recordedExpensesKobo += nairaToKobo(exp.amount);
+    const expKobo = nairaToKobo(exp.amount);
+    recordedExpensesKobo += expKobo;
+    if (exp.paymentMethod === 'Cash') {
+      cashExpensesKobo += expKobo;
+    } else {
+      nonCashExpensesKobo += expKobo;
+    }
     supportingIds.recordedExpenses.push(exp.id);
     supportingIds.estimatedOperatingResult.push(exp.id);
   }
 
   // 6. Goods bought (Confirmed received deliveries ONLY — never Awaiting delivery, never in Expenses!)
   let goodsBoughtConfirmedKobo = 0;
+  let cashRestocksKobo = 0;
+  let nonCashRestocksKobo = 0;
+  let supplierCreditRestocksKobo = 0;
+  let profitRestocksKobo = 0;
+  let ownerCapitalAddedKobo = 0;
+  let goodsCapitalRestocksKobo = 0;
   for (const pur of merchantPurchases) {
     const bDate = pur.businessDate ?? toBusinessDate(pur.purchaseDate || pur.recordedAt, tz);
     if (!isInDateRange(bDate, resolvedRange.startDate, resolvedRange.endDate)) continue;
@@ -503,8 +517,30 @@ export function calculateDailyBusiness(input: CalculateDailyBusinessInput): Dail
         });
       }
     }
-    goodsBoughtConfirmedKobo +=
+    const purCostKobo =
       pur.totalCost != null ? nairaToKobo(pur.totalCost) : purComputedCostKobo;
+    goodsBoughtConfirmedKobo += purCostKobo;
+    if (purCostKobo > 0) {
+      if (pur.paidFrom === 'Cash') {
+        cashRestocksKobo += purCostKobo;
+      } else if (
+        pur.paidFrom === 'Transfer' ||
+        pur.paidFrom === 'POS' ||
+        pur.paidFrom === 'Other'
+      ) {
+        nonCashRestocksKobo += purCostKobo;
+      } else if (pur.paidFrom === 'Credit / unpaid') {
+        supplierCreditRestocksKobo += purCostKobo;
+      }
+
+      if (pur.fundingSource === 'profit') {
+        profitRestocksKobo += purCostKobo;
+      } else if (pur.fundingSource === 'owner_capital') {
+        ownerCapitalAddedKobo += purCostKobo;
+      } else if (pur.paidFrom !== 'Credit / unpaid') {
+        goodsCapitalRestocksKobo += purCostKobo;
+      }
+    }
   }
 
   // 7. Stock losses in range (Tracked separately, NOT inside operating expenses)
@@ -799,6 +835,26 @@ export function calculateDailyBusiness(input: CalculateDailyBusinessInput): Dail
     cardOtherCollectedKobo,
     refundPayoutsCashKobo,
     refundPayoutsNonCashKobo,
+    cashExpensesKobo,
+    cashRestocksKobo,
+    netCashInHandKobo:
+      cashCollectedKobo - refundPayoutsCashKobo - cashExpensesKobo - cashRestocksKobo,
+    nonCashExpensesKobo,
+    nonCashRestocksKobo,
+    netDigitalBalanceKobo:
+      transferCollectedKobo +
+      cardOtherCollectedKobo -
+      refundPayoutsNonCashKobo -
+      nonCashExpensesKobo -
+      nonCashRestocksKobo,
+    profitRestocksKobo,
+    remainingProfitBalanceKobo:
+      estimatedOperatingResultKobo !== null
+        ? estimatedOperatingResultKobo - profitRestocksKobo
+        : null,
+    goodsCapitalRestocksKobo,
+    ownerCapitalAddedKobo,
+    supplierCreditRestocksKobo,
     repaymentsOnEarlierSalesKobo,
     partialPaymentSalesCount,
 

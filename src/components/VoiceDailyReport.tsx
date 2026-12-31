@@ -274,8 +274,8 @@ export function VoiceDailyReport({
     <div className="overflow-hidden rounded-[14px] border border-[var(--accent)]/30 bg-[var(--surface)] shadow-sm">
       {/* Executive Header */}
       <div className="border-b border-[var(--border)] bg-[var(--accent-pale)]/45 p-5 sm:p-6">
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="min-w-0 flex-1">
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+          <div className="w-full min-w-0 sm:flex-1">
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--accent)]">
                 Daily shop report
@@ -307,7 +307,7 @@ export function VoiceDailyReport({
             )}
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 sm:shrink-0">
             <button
               type="button"
               onClick={() => void handleCopy(whatsappText, 'whatsapp')}

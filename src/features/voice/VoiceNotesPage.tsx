@@ -22,6 +22,7 @@ import { Button } from '../../components/Button';
 import { VoiceDailyReport } from '../../components/VoiceDailyReport';
 import { useAppStore } from '../../hooks/useAppStore';
 import { ROUTES } from '../../routes/routes';
+import { getStoreState } from '../../services/dataStore';
 import {
   analyzeTextNote,
   analyzeVoiceAudio,
@@ -56,8 +57,8 @@ const STOCK_LOSS_REASONS: StockLossReason[] = [
 ];
 
 const PAYMENT_METHODS: PaymentMethod[] = ['Cash', 'Transfer', 'POS', 'Credit / unpaid', 'Other'];
-const MAX_RECORD_SECONDS = 120;
-const MAX_UPLOAD_BYTES = 8 * 1024 * 1024;
+const MAX_RECORD_SECONDS = 600;
+const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
 
 const AUTOSAVE_STORAGE_KEY = 'sticksmart_voice_autosave';
 
@@ -179,24 +180,63 @@ export function VoiceNotesPage() {
     setStage('review');
 
     if (autoSaveEnabled && !voiceBlocked && initialDrafts.length > 0) {
-      const ready = initialDrafts.filter((d) =>
-        isVoiceEntryReadyToAutoSave(d.entry, merchantProducts)
+      setAutoSavingNow(true);
+      let savedCount = 0;
+      const savedIds = new Set<string>();
+
+      const getLatestProducts = () =>
+        getStoreState().products.filter((p) => p.merchantId === activeMerchant.id);
+
+      // Phase 1: Save restocks/purchases FIRST so any newly created products exist on the shelf
+      // before sales and stock losses try to match them.
+      const purchaseDrafts = initialDrafts.filter(
+        (d) =>
+          d.entry.type === 'purchase' &&
+          isVoiceEntryReadyToAutoSave(d.entry, getLatestProducts())
       );
-      if (ready.length > 0) {
-        setAutoSavingNow(true);
-        let savedCount = 0;
-        for (const item of ready) {
-          const ok = await saveSingleDraft(item, enrichedResult, true);
-          if (ok) savedCount += 1;
+      for (const item of purchaseDrafts) {
+        const ok = await saveSingleDraft(item, enrichedResult, true, getLatestProducts());
+        if (ok) {
+          savedCount += 1;
+          savedIds.add(item.id);
         }
-        setAutoSavingNow(false);
-        if (savedCount > 0) {
-          showToast({
-            variant: 'success',
-            title: `${savedCount} record${savedCount === 1 ? '' : 's'} saved automatically`,
-            description: 'Your balances, profit, expenses, and shelf stock are updated.',
-          });
-        }
+      }
+
+      // Phase 2: Re-enrich remaining entries against fresh store products (includes newly created items).
+      const freshProducts = getLatestProducts();
+      const reEnrichedEntries = enrichVoiceEntriesWithProducts(
+        initialDrafts.map((d) => d.entry),
+        freshProducts
+      );
+      const updatedDrafts: DraftEntryState[] = initialDrafts.map((d, idx) => ({
+        ...d,
+        entry: savedIds.has(d.id) ? d.entry : reEnrichedEntries[idx],
+      }));
+
+      setDrafts((prev) =>
+        prev.map((d) => {
+          if (d.saved || savedIds.has(d.id)) return d;
+          const match = updatedDrafts.find((u) => u.id === d.id);
+          return match ? { ...d, entry: match.entry } : d;
+        })
+      );
+
+      // Phase 3: Auto-save remaining complete entries (sales, stock losses, expenses).
+      const remainingReady = updatedDrafts.filter(
+        (d) => !savedIds.has(d.id) && isVoiceEntryReadyToAutoSave(d.entry, freshProducts)
+      );
+      for (const item of remainingReady) {
+        const ok = await saveSingleDraft(item, enrichedResult, true, getLatestProducts());
+        if (ok) savedCount += 1;
+      }
+
+      setAutoSavingNow(false);
+      if (savedCount > 0) {
+        showToast({
+          variant: 'success',
+          title: `${savedCount} record${savedCount === 1 ? '' : 's'} saved automatically`,
+          description: 'Your balances, profit, expenses, and shelf stock are updated.',
+        });
       }
     }
   };
@@ -298,8 +338,8 @@ export function VoiceNotesPage() {
       let recorder: MediaRecorder;
       try {
         recorder = preferredMime
-          ? new MediaRecorder(stream, { mimeType: preferredMime, audioBitsPerSecond: 32000 })
-          : new MediaRecorder(stream, { audioBitsPerSecond: 32000 });
+          ? new MediaRecorder(stream, { mimeType: preferredMime, audioBitsPerSecond: 24000 })
+          : new MediaRecorder(stream, { audioBitsPerSecond: 24000 });
       } catch {
         try {
           recorder = preferredMime
@@ -443,7 +483,7 @@ export function VoiceNotesPage() {
     e.target.value = '';
     if (!file) return;
     if (file.size > MAX_UPLOAD_BYTES) {
-      setError('Audio file is too large (max 8 MB). Please choose a shorter recording.');
+      setError('Audio file is too large (max 10 MB). Please choose a shorter recording.');
       return;
     }
     void processBlob(file, file.type || '', file.name);
@@ -462,7 +502,8 @@ export function VoiceNotesPage() {
   const saveSingleDraft = async (
     item: DraftEntryState,
     resultOverride?: VoiceAnalyzeResponse | null,
-    isAutoSave = false
+    isAutoSave = false,
+    productsOverride?: typeof merchantProducts
   ): Promise<boolean> => {
     if (item.saved || item.saving) return item.saved;
 
@@ -471,11 +512,13 @@ export function VoiceNotesPage() {
     );
 
     const activeResult = resultOverride ?? result;
+    const activeProducts =
+      productsOverride ?? getStoreState().products.filter((p) => p.merchantId === activeMerchant.id);
     try {
       const outcome = await saveVoiceEntryToRecords({
         merchantId: activeMerchant.id,
         timezone: activeMerchant.timezone,
-        products: merchantProducts,
+        products: activeProducts,
         entry: item.entry,
         detectedLanguage: activeResult?.detectedLanguage,
         transcript: activeResult?.transcript,
@@ -762,7 +805,7 @@ export function VoiceNotesPage() {
               </Button>
             </div>
             <p className="mt-4 text-[12px] text-[var(--text-secondary)]">
-              Supports MP3, M4A, WAV, OGG, WebM, 3GP, and AMR files up to 8 MB (max 2 min recording).
+              Supports MP3, M4A, WAV, OGG, WebM, 3GP, and AMR files up to 10 MB (max 10 min recording).
             </p>
           </div>
         )}
@@ -813,7 +856,7 @@ export function VoiceNotesPage() {
               Listening now
             </p>
             <p className="mt-1 text-[34px] font-semibold tabular-nums text-[var(--text-primary)]">
-              {formatTimer(seconds)}
+              {formatTimer(seconds)} <span className="text-[18px] font-normal text-[var(--text-secondary)]">/ 10:00</span>
             </p>
             <div className="my-7 flex h-16 items-center justify-center gap-1.5" aria-hidden="true">
               {levels.map((lvl, idx) => (

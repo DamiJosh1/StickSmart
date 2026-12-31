@@ -42,10 +42,27 @@ export function PurchasesListPage() {
     },
     {
       key: 'invoice',
-      header: 'Invoice ref',
-      render: (row) => (
-        <span className="text-[var(--text-secondary)]">{row.invoiceReference || '—'}</span>
-      ),
+      header: 'Money source',
+      render: (row) => {
+        if (!row.paidFrom && !row.fundingSource) {
+          return <span className="text-[12px] text-[var(--text-tertiary)]">—</span>;
+        }
+        const channel =
+          row.paidFrom === 'Cash' ? 'Cash in hand' : row.paidFrom || '';
+        const bucket =
+          row.fundingSource === 'profit'
+            ? 'Profit'
+            : row.fundingSource === 'owner_capital'
+            ? 'New capital'
+            : row.fundingSource === 'goods_capital'
+            ? 'Goods capital'
+            : '';
+        return (
+          <span className="text-[12px] text-[var(--text-secondary)]">
+            {[channel, bucket].filter(Boolean).join(' · ')}
+          </span>
+        );
+      },
     },
     {
       key: 'date',

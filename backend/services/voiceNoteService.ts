@@ -4,14 +4,14 @@ import { AppDomainError } from '../../src/shared';
 
 const VOICE_MODELS = ['gemini-3.5-flash-lite', 'gemini-helium'] as const;
 const TRANSCRIBE_MODEL = 'gemini-3.5-transcribe';
-const VOICE_TRANSCRIBE_TIMEOUT_MS = 18_000;
+const VOICE_TRANSCRIBE_TIMEOUT_MS = 35_000;
 const VOICE_HEDGE_DELAY_MS = 6_500;
 const VOICE_MODEL_TIMEOUT_MS: Record<(typeof VOICE_MODELS)[number], number> = {
   'gemini-3.5-flash-lite': 18_000,
   'gemini-helium': 26_000,
 };
-const VOICE_TOTAL_BUDGET_MS = 55_000;
-const MAX_AUDIO_BYTES = 8 * 1024 * 1024; // 8 MB decoded audio max (~5-8 min compressed)
+const VOICE_TOTAL_BUDGET_MS = 75_000;
+const MAX_AUDIO_BYTES = 10 * 1024 * 1024; // 10 MB decoded audio max (~10 min+ speech at 24-32 kbps)
 const RATE_LIMIT_WINDOW_MS = 60_000;
 const RATE_LIMIT_MAX_REQUESTS = 25;
 
@@ -75,6 +75,12 @@ export const PAYMENT_METHODS = [
   'POS',
   'Credit / unpaid',
   'Other',
+] as const;
+
+export const PURCHASE_FUNDING_SOURCES = [
+  'goods_capital',
+  'profit',
+  'owner_capital',
 ] as const;
 
 export const VoiceAnalyzeInputSchema = z.object({
@@ -219,6 +225,8 @@ export const VoicePurchaseEntrySchema = z.object({
   quantity: z.number().positive().nullable(),
   unit: z.string().default('piece'),
   totalCost: z.number().nonnegative().nullable(),
+  paymentMethod: z.enum(PAYMENT_METHODS).optional(),
+  fundingSource: z.enum(PURCHASE_FUNDING_SOURCES).optional(),
   supplierName: z.string().nullable().optional(),
   note: z.string().default(''),
 });
@@ -364,7 +372,7 @@ WHEN CLEAR SPEECH IS PRESENT:
    - "sale": goods sold to a customer. Match "productId" and "productName" against the merchant product catalogue if there is a clear match (otherwise set productId to null and keep the spoken item name). Understand Yoruba number words (okan/mokan=1, meji=2, meta=3, merin=4, marun=5, mefa=6, meje=7, mejo=8, mesan=9, mewa=10, ogorun=100, egberun=1000). Set isEstimated=true for approximate words. Do NOT invent a quantity or amount that was not spoken. Use paymentMethod "Transfer" for bank transfer/alert, "POS" for POS/card, "Credit / unpaid" for unpaid/credit/owing, otherwise "Cash".
    - "expense": money spent running the shop (fuel, transport, electricity, packaging, rent, staff costs, repairs, or other). Pick the closest category from the enum and ALWAYS extract the numeric amount into "amount" when mentioned. Do NOT classify stock restocking as an expense.
    - "stock_loss": goods damaged, spoiled, expired, missing/stolen, or used internally. Match productId if clearly in the catalogue.
-   - "purchase": new goods bought from a supplier to restock the shop. Match "productId" and "productName" against the merchant product catalogue if there is a clear match (otherwise set productId to null and keep the spoken item name). Always extract total cost into "totalCost" when mentioned.
+   - "purchase": new goods bought from a supplier to restock the shop. Match "productId" and "productName" against the merchant product catalogue if there is a clear match (otherwise set productId to null and keep the spoken item name). Always extract total cost into "totalCost" when mentioned, set "paymentMethod" ("Cash" for cash in hand, "Transfer" for bank transfer, "POS", or "Credit / unpaid" if bought on credit) when mentioned, and set "fundingSource" ("profit" if bought from shop profit, "owner_capital" if paid from personal money / own pocket / new capital added / borrowed, or "goods_capital" if bought from sales money / business goods capital / reinvested) when mentioned.
    - "question": any general question, profit/loss question, daily reflection, or advice request for the assistant.
 4. Write a warm, short 1-2 sentence "summary" in the requested app language ("en", "simple_ng", or "pidgin"). Never use long em-dashes.
 5. ALWAYS draft a deeply helpful, practical executive "report" object from ANYTHING the user said (even if they only spoke about market news, staff, suppliers, plans, slow sales, or advice, with zero invented financial records):
@@ -377,7 +385,7 @@ WHEN CLEAR SPEECH IS PRESENT:
    - "customerFollowUps": array of { "name": string, "note": string } for any customer, debtor, staff member, or supplier mentioned (empty array if none).
    - "shareableWhatsappNote": crisp, ready-to-send close-of-day message for WhatsApp summarizing what was said (no emojis overload, plain clean lines, never use long em-dashes).
    - "nextVoiceTip": one short friendly tip on what detail to mention next time (like unit price, payment method, or cost price) to unlock an even sharper report.
-6. NEVER mention backend systems, code, or how the app was built. Return ONLY a compact valid JSON object with keys: hasSpeech (boolean), detectedLanguage (string), transcript (string), englishMeaning (string), summary (string), entries (array of objects each with "type": "sale"|"expense"|"stock_loss"|"purchase"|"question" and only the relevant fields: productId, productName, quantity, unit, unitPrice, totalAmount, amount, totalCost, paymentMethod ["Cash"|"Transfer"|"POS"|"Credit / unpaid"|"Other"], category ["Transportation"|"Fuel"|"Electricity"|"Packaging"|"Rent"|"Staff-related operating costs"|"Repairs"|"Other"], reason ["Damaged"|"Expired"|"Spoiled"|"Missing"|"Used internally"], description, customerLabel, supplierName, isEstimated, prompt, note), report (object with headline, businessMood, keyHighlights, cashflowNarrative, actionItems, watchouts, customerFollowUps, shareableWhatsappNote, nextVoiceTip). Omit null/empty optional keys inside entries to keep JSON concise.`;
+6. NEVER mention backend systems, code, or how the app was built. Return ONLY a compact valid JSON object with keys: hasSpeech (boolean), detectedLanguage (string), transcript (string), englishMeaning (string), summary (string), entries (array of objects each with "type": "sale"|"expense"|"stock_loss"|"purchase"|"question" and only the relevant fields: productId, productName, quantity, unit, unitPrice, totalAmount, amount, totalCost, paymentMethod ["Cash"|"Transfer"|"POS"|"Credit / unpaid"|"Other"], fundingSource ["goods_capital"|"profit"|"owner_capital"], category ["Transportation"|"Fuel"|"Electricity"|"Packaging"|"Rent"|"Staff-related operating costs"|"Repairs"|"Other"], reason ["Damaged"|"Expired"|"Spoiled"|"Missing"|"Used internally"], description, customerLabel, supplierName, isEstimated, prompt, note), report (object with headline, businessMood, keyHighlights, cashflowNarrative, actionItems, watchouts, customerFollowUps, shareableWhatsappNote, nextVoiceTip). Omit null/empty optional keys inside entries to keep JSON concise.`;
 
 function coerceParsedEntries(rawEntries: unknown[]): VoiceAnalyzeResult['entries'] {
   const safe: VoiceAnalyzeResult['entries'] = [];
@@ -495,6 +503,14 @@ function coerceParsedEntries(rawEntries: unknown[]): VoiceAnalyzeResult['entries
             : typeof item.amount === 'number' && Number.isFinite(item.amount) && item.amount >= 0
             ? item.amount
             : null,
+        paymentMethod: PAYMENT_METHODS.includes(item.paymentMethod as (typeof PAYMENT_METHODS)[number])
+          ? item.paymentMethod
+          : undefined,
+        fundingSource: PURCHASE_FUNDING_SOURCES.includes(
+          item.fundingSource as (typeof PURCHASE_FUNDING_SOURCES)[number]
+        )
+          ? item.fundingSource
+          : undefined,
         supplierName:
           typeof item.supplierName === 'string' && item.supplierName.trim()
             ? item.supplierName.trim()
@@ -598,7 +614,7 @@ export class VoiceNoteService {
       console.warn('[VoiceNoteService] Validation failed:', parsedInput.error.issues.slice(0, 3));
       throw new AppDomainError(
         'VALIDATION_ERROR',
-        'Voice note audio data is invalid or too large. Please keep recordings under 2 minutes.'
+        'Voice note audio data is invalid or too large. Please keep recordings under 10 minutes.'
       );
     }
 
@@ -622,7 +638,7 @@ export class VoiceNoteService {
     if (decodedBytes.length > MAX_AUDIO_BYTES) {
       throw new AppDomainError(
         'VALIDATION_ERROR',
-        'Voice note file is too large (max 8 MB). Please record a shorter clip.'
+        'Voice note file is too large (max 10 MB). Please record a shorter clip.'
       );
     }
 

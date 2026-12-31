@@ -1807,6 +1807,205 @@ export function ReportsPage() {
                 </strong>.
               </p>
             </Card>
+
+            <Card className="xl:col-span-12">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <h2
+                    style={{ fontFamily: "'Outfit', 'Inter', sans-serif" }}
+                    className="text-[17px] font-semibold text-[var(--text-primary)]"
+                  >
+                    Shop Money Split (Balances)
+                  </h2>
+                  <p className="mt-0.5 text-[12px] text-[var(--text-secondary)]">
+                    See where every Naira came from and went across your cash drawer, bank transfer / POS, profit balance, and business capital.
+                  </p>
+                </div>
+              </div>
+
+              <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2">
+                {/* 1. Cash in hand (Drawer) */}
+                <div className="rounded-[12px] border border-[var(--border)] bg-[var(--app-bg)] p-4">
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <p className="text-[12px] font-semibold text-[var(--text-primary)]">
+                        Cash in hand (Drawer)
+                      </p>
+                      <p className="text-[11px] text-[var(--text-secondary)]">
+                        Cash collected minus cash refunds, expenses, and cash restocks
+                      </p>
+                    </div>
+                    <p
+                      className={`text-[18px] font-semibold tabular-nums ${
+                        calculator.netCashInHandKobo >= 0 ? 'text-[var(--accent)]' : 'text-[var(--danger)]'
+                      }`}
+                    >
+                      {formatKobo(calculator.netCashInHandKobo, c)}
+                    </p>
+                  </div>
+                  <div className="mt-3 grid grid-cols-2 gap-2 text-[12px]">
+                    <div className="rounded-[8px] border border-[var(--border-subtle)] bg-[var(--surface)] px-2.5 py-1.5">
+                      <span className="text-[var(--text-secondary)]">Collected</span>
+                      <p className="font-semibold tabular-nums text-emerald-700">
+                        +{formatKobo(calculator.cashCollectedKobo, c)}
+                      </p>
+                    </div>
+                    <div className="rounded-[8px] border border-[var(--border-subtle)] bg-[var(--surface)] px-2.5 py-1.5">
+                      <span className="text-[var(--text-secondary)]">Refunds</span>
+                      <p className="font-semibold tabular-nums text-[var(--danger)]">
+                        −{formatKobo(calculator.refundPayoutsCashKobo, c)}
+                      </p>
+                    </div>
+                    <div className="rounded-[8px] border border-[var(--border-subtle)] bg-[var(--surface)] px-2.5 py-1.5">
+                      <span className="text-[var(--text-secondary)]">Expenses</span>
+                      <p className="font-semibold tabular-nums text-amber-700">
+                        −{formatKobo(calculator.cashExpensesKobo, c)}
+                      </p>
+                    </div>
+                    <div className="rounded-[8px] border border-[var(--border-subtle)] bg-[var(--surface)] px-2.5 py-1.5">
+                      <span className="text-[var(--text-secondary)]">Restocks</span>
+                      <p className="font-semibold tabular-nums text-[var(--accent)]">
+                        −{formatKobo(calculator.cashRestocksKobo, c)}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+
+                {/* 2. Bank Transfer / POS balance */}
+                <div className="rounded-[12px] border border-[var(--border)] bg-[var(--app-bg)] p-4">
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <p className="text-[12px] font-semibold text-[var(--text-primary)]">
+                        Bank Transfer / POS balance
+                      </p>
+                      <p className="text-[11px] text-[var(--text-secondary)]">
+                        Transfer and POS collected minus non-cash refunds, expenses, and restocks
+                      </p>
+                    </div>
+                    <p
+                      className={`text-[18px] font-semibold tabular-nums ${
+                        calculator.netDigitalBalanceKobo >= 0 ? 'text-[var(--accent)]' : 'text-[var(--danger)]'
+                      }`}
+                    >
+                      {formatKobo(calculator.netDigitalBalanceKobo, c)}
+                    </p>
+                  </div>
+                  <div className="mt-3 grid grid-cols-2 gap-2 text-[12px]">
+                    <div className="rounded-[8px] border border-[var(--border-subtle)] bg-[var(--surface)] px-2.5 py-1.5">
+                      <span className="text-[var(--text-secondary)]">Transfer + POS</span>
+                      <p className="font-semibold tabular-nums text-emerald-700">
+                        +{formatKobo(calculator.transferCollectedKobo + calculator.cardOtherCollectedKobo, c)}
+                      </p>
+                    </div>
+                    <div className="rounded-[8px] border border-[var(--border-subtle)] bg-[var(--surface)] px-2.5 py-1.5">
+                      <span className="text-[var(--text-secondary)]">Refunds</span>
+                      <p className="font-semibold tabular-nums text-[var(--danger)]">
+                        −{formatKobo(calculator.refundPayoutsNonCashKobo, c)}
+                      </p>
+                    </div>
+                    <div className="rounded-[8px] border border-[var(--border-subtle)] bg-[var(--surface)] px-2.5 py-1.5">
+                      <span className="text-[var(--text-secondary)]">Expenses</span>
+                      <p className="font-semibold tabular-nums text-amber-700">
+                        −{formatKobo(calculator.nonCashExpensesKobo, c)}
+                      </p>
+                    </div>
+                    <div className="rounded-[8px] border border-[var(--border-subtle)] bg-[var(--surface)] px-2.5 py-1.5">
+                      <span className="text-[var(--text-secondary)]">Restocks</span>
+                      <p className="font-semibold tabular-nums text-[var(--accent)]">
+                        −{formatKobo(calculator.nonCashRestocksKobo, c)}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+
+                {/* 3. Profit balance left */}
+                <div className="rounded-[12px] border border-[var(--border)] bg-[var(--app-bg)] p-4">
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <p className="text-[12px] font-semibold text-[var(--text-primary)]">
+                        Profit balance left
+                      </p>
+                      <p className="text-[11px] text-[var(--text-secondary)]">
+                        Profit kept minus restocks paid from profit
+                      </p>
+                    </div>
+                    <p
+                      className={`text-[18px] font-semibold tabular-nums ${
+                        calculator.remainingProfitBalanceKobo === null
+                          ? 'text-[var(--text-secondary)]'
+                          : calculator.remainingProfitBalanceKobo >= 0
+                          ? 'text-emerald-700'
+                          : 'text-[var(--danger)]'
+                      }`}
+                    >
+                      {calculator.remainingProfitBalanceKobo !== null
+                        ? formatKobo(calculator.remainingProfitBalanceKobo, c)
+                        : 'Set cost prices'}
+                    </p>
+                  </div>
+                  <div className="mt-3 grid grid-cols-2 gap-2 text-[12px]">
+                    <div className="rounded-[8px] border border-[var(--border-subtle)] bg-[var(--surface)] px-2.5 py-1.5">
+                      <span className="text-[var(--text-secondary)]">Operating profit</span>
+                      <p className="font-semibold tabular-nums text-[var(--text-primary)]">
+                        {calculator.estimatedOperatingResultKobo !== null
+                          ? formatKobo(calculator.estimatedOperatingResultKobo, c)
+                          : 'Incomplete'}
+                      </p>
+                    </div>
+                    <div className="rounded-[8px] border border-[var(--border-subtle)] bg-[var(--surface)] px-2.5 py-1.5">
+                      <span className="text-[var(--text-secondary)]">Restocks from profit</span>
+                      <p className="font-semibold tabular-nums text-amber-700">
+                        −{formatKobo(calculator.profitRestocksKobo, c)}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+
+                {/* 4. Goods capital & new money */}
+                <div className="rounded-[12px] border border-[var(--border)] bg-[var(--app-bg)] p-4">
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <p className="text-[12px] font-semibold text-[var(--text-primary)]">
+                        Goods capital &amp; new money
+                      </p>
+                      <p className="text-[11px] text-[var(--text-secondary)]">
+                        How restocks were funded from sales capital, personal top-ups, or credit
+                      </p>
+                    </div>
+                    <p className="text-[18px] font-semibold tabular-nums text-[var(--text-primary)]">
+                      {formatKobo(calculator.goodsCapitalRestocksKobo, c)}
+                    </p>
+                  </div>
+                  <div className="mt-3 grid grid-cols-3 gap-2 text-[12px]">
+                    <div className="rounded-[8px] border border-[var(--border-subtle)] bg-[var(--surface)] px-2.5 py-1.5">
+                      <span className="text-[var(--text-secondary)]">Goods capital</span>
+                      <p className="font-semibold tabular-nums text-[var(--accent)]">
+                        {formatKobo(calculator.goodsCapitalRestocksKobo, c)}
+                      </p>
+                    </div>
+                    <div className="rounded-[8px] border border-[var(--border-subtle)] bg-[var(--surface)] px-2.5 py-1.5">
+                      <span className="text-[var(--text-secondary)]">New capital</span>
+                      <p className="font-semibold tabular-nums text-emerald-700">
+                        +{formatKobo(calculator.ownerCapitalAddedKobo, c)}
+                      </p>
+                    </div>
+                    <div className="rounded-[8px] border border-[var(--border-subtle)] bg-[var(--surface)] px-2.5 py-1.5">
+                      <span className="text-[var(--text-secondary)]">Supplier credit</span>
+                      <p className="font-semibold tabular-nums text-amber-700">
+                        {formatKobo(calculator.supplierCreditRestocksKobo, c)}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {bundle.purchasesConfirmedInRange.some((p) => !p.paidFrom || !p.fundingSource) && (
+                <p className="mt-3 text-[12px] text-[var(--text-secondary)]">
+                  Note: Some earlier restocks do not have both payment channel and money bucket selected yet. Earlier restocks without a bucket count under{' '}
+                  <strong className="text-[var(--text-primary)]">Goods capital</strong> by default (unless unpaid supplier credit).
+                </p>
+              )}
+            </Card>
           </div>
         </div>
       )}

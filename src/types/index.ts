@@ -280,6 +280,8 @@ export type InvoiceLifecycleStatus =
   | 'Partially received'
   | 'Fully received';
 
+export type PurchaseFundingSource = 'goods_capital' | 'profit' | 'owner_capital';
+
 export interface Purchase {
   id: string;
   merchantId: string;
@@ -294,6 +296,9 @@ export interface Purchase {
   status: 'Received' | 'Partial' | 'Awaiting delivery';
   recordStatus?: RecordStatus;
   totalCost: number | null;
+  paidFrom?: PaymentMethod;
+  fundingSource?: PurchaseFundingSource;
+  paymentNote?: string;
   recordedBy: string;
   recordedAt: string;
   idempotencyKey?: string;
@@ -803,6 +808,17 @@ export interface DailyCalculatorResult {
   cardOtherCollectedKobo: Kobo;
   refundPayoutsCashKobo: Kobo;
   refundPayoutsNonCashKobo: Kobo;
+  cashExpensesKobo: Kobo;
+  cashRestocksKobo: Kobo;
+  netCashInHandKobo: Kobo;
+  nonCashExpensesKobo: Kobo;
+  nonCashRestocksKobo: Kobo;
+  netDigitalBalanceKobo: Kobo;
+  profitRestocksKobo: Kobo;
+  remainingProfitBalanceKobo: Kobo | null;
+  goodsCapitalRestocksKobo: Kobo;
+  ownerCapitalAddedKobo: Kobo;
+  supplierCreditRestocksKobo: Kobo;
   repaymentsOnEarlierSalesKobo: Kobo;
   partialPaymentSalesCount: number;
 

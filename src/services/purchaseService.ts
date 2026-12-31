@@ -6,9 +6,11 @@ import { toBusinessDate } from '../utils/money';
 import type {
   DiscrepancyResolution,
   InvoiceLifecycleStatus,
+  PaymentMethod,
   Product,
   ProductUnit,
   Purchase,
+  PurchaseFundingSource,
   PurchaseItem,
   PurchaseLineOutcome,
   StockLossRecord,
@@ -41,6 +43,9 @@ export interface CreatePurchaseInput {
   purchaseDate: string;
   awaitingDelivery?: boolean;
   existingPurchaseId?: string;
+  paidFrom?: PaymentMethod;
+  fundingSource?: PurchaseFundingSource;
+  paymentNote?: string;
   items: CreatePurchaseItemInput[];
 }
 
@@ -520,6 +525,9 @@ export const purchaseService = {
       status: isPartial ? 'Partial' : 'Received',
       recordStatus: isOffline ? 'Pending sync' : 'Confirmed',
       totalCost,
+      ...(input.paidFrom ? { paidFrom: input.paidFrom } : {}),
+      ...(input.fundingSource ? { fundingSource: input.fundingSource } : {}),
+      ...(input.paymentNote?.trim() ? { paymentNote: input.paymentNote.trim() } : {}),
       recordedBy,
       recordedAt: now,
       idempotencyKey: `idem_pur_${purchaseId}`,
