@@ -23,7 +23,9 @@
       property="og:description"
       content="Track daily sales, stock, expenses, and real profit with voice notes in English, Pidgin, or Yoruba. Start your free 7-day trial with Sticksmartix today."
     />
-    <meta property="og:image" content="/brand/sticksmartix-og-share.jpg" />
+    <link rel="canonical" href="https://sticksmartix.app/" />
+    <meta property="og:url" content="https://sticksmartix.app/" />
+    <meta property="og:image" content="https://sticksmartix.app/brand/sticksmartix-og-share.jpg" />
     <meta property="og:image:alt" content="Sticksmartix: Track sales, know your real profit." />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="Sticksmartix | Sales, Stock &amp; Profit Tracker for Shops" />
@@ -31,7 +33,8 @@
       name="twitter:description"
       content="Track daily sales, stock, expenses, and real profit with voice notes in English, Pidgin, or Yoruba. Start your free 7-day trial with Sticksmartix today."
     />
-    <meta name="twitter:image" content="/brand/sticksmartix-og-share.jpg" />
+    <meta name="twitter:image" content="https://sticksmartix.app/brand/sticksmartix-og-share.jpg" />
+    <link rel="shortcut icon" href="/favicon.ico" />
     <link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48" />
     <link rel="icon" type="image/png" sizes="48x48" href="/brand/favicon-48x48.png" />
     <link rel="icon" type="image/png" sizes="192x192" href="/brand/icon-192x192.png" />
@@ -49,30 +52,53 @@
     />
     <script>
       (function () {
-        var canonicalUrl = window.location.origin + window.location.pathname;
-        var link = document.createElement('link');
-        link.rel = 'canonical';
-        link.href = canonicalUrl;
-        document.head.appendChild(link);
-        var ogUrl = document.createElement('meta');
-        ogUrl.setAttribute('property', 'og:url');
-        ogUrl.content = canonicalUrl;
-        document.head.appendChild(ogUrl);
-        var ogImg = document.querySelector('meta[property="og:image"]');
-        if (ogImg && ogImg.content && ogImg.content.charAt(0) === '/') {
-          ogImg.content = window.location.origin + ogImg.content;
+        var host = window.location.hostname;
+        var origin =
+          host === 'sticksmartix.app' || host === 'www.sticksmartix.app'
+            ? 'https://sticksmartix.app'
+            : window.location.origin;
+        var canonicalUrl = origin + window.location.pathname;
+        var link = document.querySelector('link[rel="canonical"]');
+        if (link) {
+          link.href = canonicalUrl;
         }
-        var twImg = document.querySelector('meta[name="twitter:image"]');
-        if (twImg && twImg.content && twImg.content.charAt(0) === '/') {
-          twImg.content = window.location.origin + twImg.content;
+        var ogUrl = document.querySelector('meta[property="og:url"]');
+        if (ogUrl) {
+          ogUrl.content = canonicalUrl;
         }
       })();
     </script>
     <script type="application/ld+json">
       {
         "@context": "https://schema.org",
+        "@type": "Organization",
+        "name": "Sticksmartix",
+        "url": "https://sticksmartix.app/",
+        "logo": {
+          "@type": "ImageObject",
+          "url": "https://sticksmartix.app/brand/icon-512x512.png",
+          "width": 512,
+          "height": 512
+        },
+        "description": "Track daily sales, stock, expenses, credit, and real profit with voice notes in English, Nigerian Pidgin, or Yoruba."
+      }
+    </script>
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "WebSite",
+        "name": "Sticksmartix",
+        "alternateName": "sticksmartix.app",
+        "url": "https://sticksmartix.app/"
+      }
+    </script>
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
         "@type": "WebApplication",
         "name": "Sticksmartix",
+        "url": "https://sticksmartix.app/",
+        "image": "https://sticksmartix.app/brand/sticksmartix-og-share.jpg",
         "applicationCategory": "BusinessApplication",
         "operatingSystem": "All",
         "inLanguage": ["en", "yo", "pcm"],
