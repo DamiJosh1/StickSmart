@@ -5,21 +5,10 @@ interface BeforeInstallPromptEvent extends Event {
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed'; platform: string }>;
 }
 
-export type BrowserInstallKind =
-  | 'ios-safari'
-  | 'ios-other'
-  | 'android-firefox'
-  | 'android-chromium'
-  | 'desktop-safari'
-  | 'desktop-firefox'
-  | 'desktop-chromium'
-  | 'other';
-
 type Listener = () => void;
 
 let deferredPromptRef: BeforeInstallPromptEvent | null = null;
 let installedState = false;
-let guideModalOpen = false;
 let listenersInitialized = false;
 const subscribers = new Set<Listener>();
 
@@ -37,31 +26,6 @@ function detectIsInstalled(): boolean {
   );
 }
 
-export function detectBrowserInstallKind(): BrowserInstallKind {
-  if (typeof window === 'undefined') return 'other';
-  const ua = window.navigator.userAgent;
-  const lower = ua.toLowerCase();
-  const isIOS =
-    /iphone|ipad|ipod/.test(lower) ||
-    (lower.includes('macintosh') && window.navigator.maxTouchPoints > 1);
-  const isAndroid = /android/.test(lower);
-  const isFirefox = /firefox|fxios/.test(lower);
-  const isEdge = /edg|edga|edgios/.test(lower);
-  const isChromeLike = /chrome|crios|brave|opr|opera|samsungbrowser/.test(lower) || isEdge;
-  const isSafari = /safari/.test(lower) && !isChromeLike && !isFirefox;
-
-  if (isIOS) {
-    return isSafari ? 'ios-safari' : 'ios-other';
-  }
-  if (isAndroid) {
-    return isFirefox ? 'android-firefox' : 'android-chromium';
-  }
-  if (isSafari) return 'desktop-safari';
-  if (isFirefox) return 'desktop-firefox';
-  if (isChromeLike) return 'desktop-chromium';
-  return 'other';
-}
-
 function ensureGlobalListeners() {
   if (typeof window === 'undefined' || listenersInitialized) return;
   listenersInitialized = true;
@@ -76,7 +40,6 @@ function ensureGlobalListeners() {
   window.addEventListener('appinstalled', () => {
     installedState = true;
     deferredPromptRef = null;
-    guideModalOpen = false;
     notify();
   });
 
@@ -85,54 +48,34 @@ function ensureGlobalListeners() {
     if (ev.matches) {
       installedState = true;
       deferredPromptRef = null;
-      guideModalOpen = false;
       notify();
     }
   });
 }
 
-// Capture beforeinstallprompt immediately at module evaluation time so fast navigation never drops it.
+// Capture beforeinstallprompt immediately so fast navigation never drops it.
 ensureGlobalListeners();
 
-export function openPWAInstallGuide() {
-  guideModalOpen = true;
-  notify();
-}
-
-export function closePWAInstallGuide() {
-  guideModalOpen = false;
-  notify();
-}
-
-export async function triggerPWAInstall(): Promise<'accepted' | 'dismissed' | 'guide'> {
+export async function triggerPWAInstall(): Promise<'accepted' | 'dismissed' | 'unavailable'> {
   ensureGlobalListeners();
-  if (installedState) return 'dismissed';
+  if (installedState || !deferredPromptRef) return 'unavailable';
 
-  if (deferredPromptRef) {
-    const promptEvent = deferredPromptRef;
-    try {
-      await promptEvent.prompt();
-      const { outcome } = await promptEvent.userChoice;
-      if (outcome === 'accepted') {
-        installedState = true;
-        deferredPromptRef = null;
-      } else {
-        // Keep deferredPromptRef null once consumed; Chromium prevents re-calling prompt() on it.
-        deferredPromptRef = null;
-      }
-      notify();
-      return outcome;
-    } catch {
-      deferredPromptRef = null;
-      guideModalOpen = true;
-      notify();
-      return 'guide';
-    }
-  }
-
-  guideModalOpen = true;
+  const promptEvent = deferredPromptRef;
+  deferredPromptRef = null;
   notify();
-  return 'guide';
+
+  try {
+    await promptEvent.prompt();
+    const { outcome } = await promptEvent.userChoice;
+    if (outcome === 'accepted') {
+      installedState = true;
+    }
+    notify();
+    return outcome;
+  } catch {
+    notify();
+    return 'unavailable';
+  }
 }
 
 export function usePWAInstall() {
@@ -142,7 +85,6 @@ export function usePWAInstall() {
     ensureGlobalListeners();
     const onChange = () => setTick((n) => n + 1);
     subscribers.add(onChange);
-    // Sync standalone state after mount in case environment changed.
     const latestInstalled = detectIsInstalled();
     if (latestInstalled !== installedState) {
       installedState = latestInstalled;
@@ -153,16 +95,9 @@ export function usePWAInstall() {
     };
   }, []);
 
-  const browserKind = detectBrowserInstallKind();
-
   return {
     isInstallable: Boolean(deferredPromptRef),
     isInstalled: installedState,
-    isIOS: browserKind === 'ios-safari' || browserKind === 'ios-other',
-    browserKind,
-    guideOpen: guideModalOpen,
     install: triggerPWAInstall,
-    openGuide: openPWAInstallGuide,
-    closeGuide: closePWAInstallGuide,
   };
 }
