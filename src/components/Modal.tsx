@@ -1,4 +1,5 @@
 import React, { useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import { IconButton } from './IconButton';
 
@@ -23,13 +24,15 @@ export function Modal({
 }: ModalProps) {
   const previousFocusRef = useRef<HTMLElement | null>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
 
   useEffect(() => {
     if (!open) return;
     previousFocusRef.current = document.activeElement as HTMLElement | null;
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
-        onClose();
+        onCloseRef.current();
       }
     };
     window.addEventListener('keydown', handleKeyDown);
@@ -37,18 +40,18 @@ export function Modal({
       window.removeEventListener('keydown', handleKeyDown);
       previousFocusRef.current?.focus();
     };
-  }, [open, onClose]);
+  }, [open]);
 
   if (!open) return null;
 
-  return (
+  const modalNode = (
     <div
-      className="animate-overlay-in fixed inset-0 z-50 flex items-end justify-center bg-[#17212F]/30 p-0 sm:items-center sm:p-4"
+      className="animate-overlay-in fixed inset-0 z-[70] flex items-end justify-center bg-[#17212F]/35 p-0 sm:items-center sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="modal-title"
       onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
+        if (e.target === e.currentTarget) onCloseRef.current();
       }}
     >
       <div
@@ -69,7 +72,7 @@ export function Modal({
               </p>
             )}
           </div>
-          <IconButton label="Close dialog" variant="subtle" onClick={onClose}>
+          <IconButton label="Close dialog" variant="subtle" onClick={() => onCloseRef.current()}>
             <X className="h-[18px] w-[18px]" aria-hidden="true" />
           </IconButton>
         </div>
@@ -82,4 +85,9 @@ export function Modal({
       </div>
     </div>
   );
+
+  if (typeof document !== 'undefined') {
+    return createPortal(modalNode, document.body);
+  }
+  return modalNode;
 }

@@ -12,6 +12,7 @@ import {
   X,
 } from 'lucide-react';
 import { BrandWordmark } from '../../components/BrandWordmark';
+import { PWAInstallButton } from '../../components/PWAInstallButton';
 import { SiteFooter } from '../../components/SiteFooter';
 import { TestimonialsMarquee } from '../../components/TestimonialsMarquee';
 import { useAppStore } from '../../hooks/useAppStore';
@@ -164,7 +165,8 @@ export function LandingPage() {
             ))}
           </nav>
 
-          <div className="hidden items-center gap-3 md:flex">
+          <div className="hidden items-center gap-2.5 md:flex">
+            <PWAInstallButton variant="header" />
             {user ? (
               <Link
                 to={canPreviewDesign ? ROUTES.ADMIN : ROUTES.DASHBOARD}
@@ -297,6 +299,10 @@ export function LandingPage() {
                     </Link>
                   </>
                 )}
+                <PWAInstallButton
+                  variant="drawer"
+                  onBeforeOpen={() => setMobileMenuOpen(false)}
+                />
               </motion.div>
             </motion.aside>
           </div>

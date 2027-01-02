@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { BrandWordmark } from '../components/BrandWordmark';
 import { IconButton } from '../components/IconButton';
+import { PWAInstallButton } from '../components/PWAInstallButton';
 import { QuickStockLookupModal } from '../components/QuickStockLookupModal';
 import { UserAvatar } from '../components/UserAvatar';
 import { ConnectionStatusIndicator } from '../components/StatusIndicator';
@@ -855,6 +856,10 @@ export function Topbar({ onOpenDrawer }: TopbarProps) {
                 </button>
               )}
               <div className="my-1 border-t border-[var(--border-subtle)]" />
+              <PWAInstallButton
+                variant="menu-item"
+                onBeforeOpen={() => setAccountOpen(false)}
+              />
               <button
                 type="button"
                 onClick={handleSignOut}

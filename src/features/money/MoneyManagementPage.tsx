@@ -80,9 +80,9 @@ const CHANNEL_OPTIONS: Array<{ value: MoneyChannel; label: string }> = [
 ];
 
 const MONEY_FUNDING_OPTIONS: Array<{ value: '' | PurchaseFundingSource; label: string }> = [
-  { value: '', label: 'Not specified' },
-  { value: 'profit', label: 'From shop profit' },
-  { value: 'goods_capital', label: 'From goods capital' },
+  { value: '', label: 'Not specified (uses profit bucket)' },
+  { value: 'profit', label: 'From shop profit (reduces profit left)' },
+  { value: 'goods_capital', label: 'From goods capital (deducts from Capital)' },
   { value: 'owner_capital', label: 'From owner personal money' },
 ];
 
@@ -344,7 +344,7 @@ export function MoneyManagementPage() {
           </p>
           <p className="mt-1 text-[11px] text-[var(--text-secondary)] tabular-nums">
             {continuous.hasRecordedCapital
-              ? `Added ${formatMaybeMaskedKobo(continuous.openingCapitalKobo + continuous.capitalAddedKobo, currency, balancesHidden, { compact: true })} · Out ${formatMaybeMaskedKobo(continuous.capitalWithdrawnKobo, currency, balancesHidden, { compact: true })}`
+              ? `In ${formatMaybeMaskedKobo(continuous.totalCapitalInKobo, currency, balancesHidden, { compact: true })} · Out ${formatMaybeMaskedKobo(continuous.totalCapitalOutKobo, currency, balancesHidden, { compact: true })}`
               : 'Add starting capital below'}
           </p>
         </Card>
@@ -596,6 +596,74 @@ export function MoneyManagementPage() {
                 {formatMaybeMaskedKobo(continuous.reinvestedAllocationsKobo, currency, balancesHidden)}
               </span>
             </div>
+            <div className="space-y-1.5 border-t border-[var(--border-subtle)] pt-2">
+              <p className="font-semibold text-[var(--text-primary)]">How sales split (Capital vs Profit)</p>
+              <div className="flex items-center justify-between">
+                <span className="text-[var(--text-secondary)]">Total sales made</span>
+                <span className="font-semibold tabular-nums text-[var(--text-primary)]">
+                  {formatMaybeMaskedKobo(continuous.netSalesRevenueKobo, currency, balancesHidden)}
+                </span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-[var(--text-secondary)]">Capital back from sold goods (cost)</span>
+                <span className="font-semibold tabular-nums text-[var(--text-primary)]">
+                  {formatMaybeMaskedKobo(continuous.knownCogsKobo, currency, balancesHidden)}
+                </span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-[var(--text-secondary)]">Profit made from sales (gain)</span>
+                <span className="font-semibold tabular-nums text-emerald-700">
+                  {continuous.grossProfitKobo !== null
+                    ? formatMaybeMaskedKobo(continuous.grossProfitKobo, currency, balancesHidden)
+                    : 'Set cost prices'}
+                </span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-[var(--text-secondary)]">Profit bucket left to spend</span>
+                <span className="font-semibold tabular-nums text-[var(--accent)]">
+                  {continuous.profitRetainedKobo !== null
+                    ? formatMaybeMaskedKobo(continuous.profitRetainedKobo, currency, balancesHidden)
+                    : 'Set cost prices'}
+                </span>
+              </div>
+            </div>
+            {(continuous.totalCapitalOutKobo > 0 || continuous.capitalAddedFromRestocksKobo > 0) && (
+              <div className="space-y-1.5 border-t border-[var(--border-subtle)] pt-2">
+                <p className="font-semibold text-[var(--text-primary)]">Direct changes to Capital</p>
+                {continuous.capitalAddedFromRestocksKobo > 0 && (
+                  <div className="flex items-center justify-between">
+                    <span className="text-[var(--text-secondary)]">New goods paid by owner money (+)</span>
+                    <span className="font-semibold tabular-nums text-emerald-700">
+                      +{formatMaybeMaskedKobo(continuous.capitalAddedFromRestocksKobo, currency, balancesHidden)}
+                    </span>
+                  </div>
+                )}
+                {continuous.capitalWithdrawnKobo > 0 && (
+                  <div className="flex items-center justify-between">
+                    <span className="text-[var(--text-secondary)]">Capital withdrawn by owner (−)</span>
+                    <span className="font-semibold tabular-nums text-[var(--danger)]">
+                      −{formatMaybeMaskedKobo(continuous.capitalWithdrawnKobo, currency, balancesHidden)}
+                    </span>
+                  </div>
+                )}
+                {continuous.capitalOutFromExpensesKobo > 0 && (
+                  <div className="flex items-center justify-between">
+                    <span className="text-[var(--text-secondary)]">Expenses paid from capital (−)</span>
+                    <span className="font-semibold tabular-nums text-[var(--danger)]">
+                      −{formatMaybeMaskedKobo(continuous.capitalOutFromExpensesKobo, currency, balancesHidden)}
+                    </span>
+                  </div>
+                )}
+                {continuous.capitalOutFromWithdrawalsKobo > 0 && (
+                  <div className="flex items-center justify-between">
+                    <span className="text-[var(--text-secondary)]">Personal withdrawals from capital (−)</span>
+                    <span className="font-semibold tabular-nums text-[var(--danger)]">
+                      −{formatMaybeMaskedKobo(continuous.capitalOutFromWithdrawalsKobo, currency, balancesHidden)}
+                    </span>
+                  </div>
+                )}
+              </div>
+            )}
             {(continuous.expensesFromProfitKobo > 0 ||
               continuous.expensesFromCapitalKobo > 0 ||
               continuous.expensesFromOwnerCapitalKobo > 0) && (

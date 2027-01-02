@@ -672,7 +672,7 @@ export function DashboardPage() {
             </p>
             <p className="mt-1 truncate text-[12px] font-medium text-[var(--text-secondary)] tabular-nums">
               {continuous.hasRecordedCapital
-                ? `Added ${formatMaybeMaskedKobo(continuous.openingCapitalKobo + continuous.capitalAddedKobo, activeMerchant.currency, balancesHidden, { compact: true })} · Withdrawn ${formatMaybeMaskedKobo(continuous.capitalWithdrawnKobo, activeMerchant.currency, balancesHidden, { compact: true })}`
+                ? `In ${formatMaybeMaskedKobo(continuous.totalCapitalInKobo, activeMerchant.currency, balancesHidden, { compact: true })} · Out ${formatMaybeMaskedKobo(continuous.totalCapitalOutKobo, activeMerchant.currency, balancesHidden, { compact: true })}`
                 : 'Tap to record starting capital'}
             </p>
           </div>

@@ -7,6 +7,7 @@ import { useEffect, useState } from 'react';
 import { ToastProvider } from './app/ToastContext';
 import { AppRouter } from './app/AppRouter';
 import { ToastViewport } from './components/Toast';
+import { PWAInstallGuideModal } from './components/PWAInstallButton';
 import { Preloader } from './components/Preloader';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { useAppStore } from './hooks/useAppStore';
@@ -47,6 +48,7 @@ export default function App() {
     <ErrorBoundary>
       <ToastProvider>
         <AppRouter />
+        <PWAInstallGuideModal />
         <ToastViewport />
       </ToastProvider>
     </ErrorBoundary>

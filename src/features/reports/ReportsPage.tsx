@@ -986,15 +986,25 @@ export function ReportsPage() {
                 Sell value: {formatKobo(continuous.stockValuation.retailValueKobo, c, { incompleteLabel: 'Not set' })}
               </p>
             </div>
-            <div className="min-w-0 rounded-[12px] border border-[var(--border)] bg-[var(--surface)] p-3 sm:p-3.5">
+            <button
+              type="button"
+              onClick={() => navigate(ROUTES.MONEY)}
+              className="min-w-0 rounded-[12px] border border-[var(--border)] bg-[var(--surface)] p-3 text-left transition-colors hover:border-[var(--border-strong)] sm:p-3.5 cursor-pointer"
+            >
               <p className="text-[11px] font-medium text-[var(--text-secondary)]">Capital remaining</p>
-              <p className="mt-1 truncate text-[16px] font-semibold tabular-nums text-[var(--text-primary)]">
-                {continuous.hasRecordedCapital ? formatKobo(continuous.remainingCapitalKobo, c) : 'Not set'}
+              <p
+                className={`mt-1 truncate text-[16px] font-semibold tabular-nums ${
+                  continuous.hasRecordedCapital ? 'text-[var(--text-primary)]' : 'text-[var(--accent)]'
+                }`}
+              >
+                {continuous.hasRecordedCapital ? formatKobo(continuous.remainingCapitalKobo, c) : 'Tap to set'}
               </p>
-              <p className="mt-0.5 truncate text-[11px] text-[var(--text-tertiary)]">
-                Running balance (never resets)
+              <p className="mt-0.5 truncate text-[11px] text-[var(--text-tertiary)] tabular-nums">
+                {continuous.hasRecordedCapital
+                  ? `In ${formatKobo(continuous.totalCapitalInKobo, c)} · Out ${formatKobo(continuous.totalCapitalOutKobo, c)}`
+                  : 'Open Money Management'}
               </p>
-            </div>
+            </button>
             <div className="min-w-0 rounded-[12px] border border-[var(--border)] bg-[var(--surface)] p-3 sm:p-3.5">
               <p className="text-[11px] font-medium text-[var(--text-secondary)]">Total accumulated profit</p>
               <p
@@ -1404,6 +1414,24 @@ export function ReportsPage() {
               </p>
               <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
                 <div className="rounded-[10px] border border-[var(--border-subtle)] bg-[var(--app-bg)] p-3">
+                  <p className="text-[11px] text-[var(--text-secondary)]">Capital back from sales</p>
+                  <p className="mt-1 text-[15px] font-semibold tabular-nums text-[var(--text-primary)]">
+                    {formatKobo(continuous.knownCogsKobo, c)}
+                  </p>
+                </div>
+                <div className="rounded-[10px] border border-[var(--border-subtle)] bg-[var(--app-bg)] p-3">
+                  <p className="text-[11px] text-[var(--text-secondary)]">Expenses from capital</p>
+                  <p className="mt-1 text-[15px] font-semibold tabular-nums text-[var(--danger)]">
+                    −{formatKobo(continuous.capitalOutFromExpensesKobo, c)}
+                  </p>
+                </div>
+                <div className="rounded-[10px] border border-[var(--border-subtle)] bg-[var(--app-bg)] p-3">
+                  <p className="text-[11px] text-[var(--text-secondary)]">New goods (owner money)</p>
+                  <p className="mt-1 text-[15px] font-semibold tabular-nums text-emerald-700">
+                    +{formatKobo(continuous.capitalAddedFromRestocksKobo, c)}
+                  </p>
+                </div>
+                <div className="rounded-[10px] border border-[var(--border-subtle)] bg-[var(--app-bg)] p-3">
                   <p className="text-[11px] text-[var(--text-secondary)]">Expenses from profit</p>
                   <p className="mt-1 text-[15px] font-semibold tabular-nums text-[var(--text-primary)]">
                     {formatKobo(continuous.expensesFromProfitKobo, c)}
@@ -1422,9 +1450,15 @@ export function ReportsPage() {
                   </p>
                 </div>
                 <div className="rounded-[10px] border border-[var(--border-subtle)] bg-[var(--app-bg)] p-3">
-                  <p className="text-[11px] text-[var(--text-secondary)]">Profit retained</p>
+                  <p className="text-[11px] text-[var(--text-secondary)]">Profit bucket left</p>
                   <p className="mt-1 text-[15px] font-semibold tabular-nums text-[var(--success)]">
                     {formatKobo(continuous.profitRetainedKobo, c, { incompleteLabel: 'Add costs' })}
+                  </p>
+                </div>
+                <div className="rounded-[10px] border border-[var(--border-subtle)] bg-[var(--app-bg)] p-3">
+                  <p className="text-[11px] text-[var(--text-secondary)]">Capital withdrawn total</p>
+                  <p className="mt-1 text-[15px] font-semibold tabular-nums text-[var(--danger)]">
+                    −{formatKobo(continuous.totalCapitalOutKobo, c)}
                   </p>
                 </div>
               </div>

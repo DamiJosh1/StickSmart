@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { motion } from 'motion/react';
 import { ArrowRight, Mail, ShieldCheck } from 'lucide-react';
 import { BrandWordmark } from './BrandWordmark';
+import { PWAInstallButton } from './PWAInstallButton';
 import { ROUTES } from '../routes/routes';
 
 interface SiteFooterProps {
@@ -58,6 +59,7 @@ export function SiteFooter({ onSectionNavigate }: SiteFooterProps) {
               >
                 Open dashboard
               </Link>
+              <PWAInstallButton variant="header" label="Install app" className="py-3.5 px-5 text-[14px]" />
             </div>
           </motion.div>
 
@@ -172,6 +174,9 @@ export function SiteFooter({ onSectionNavigate }: SiteFooterProps) {
                 >
                   Reset password
                 </Link>
+              </li>
+              <li>
+                <PWAInstallButton variant="footer-link" label="Install as app" />
               </li>
             </ul>
           </div>

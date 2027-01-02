@@ -29,6 +29,7 @@ import {
 } from 'lucide-react';
 import { BrandWordmark } from '../components/BrandWordmark';
 import { IconButton } from '../components/IconButton';
+import { PWAInstallButton } from '../components/PWAInstallButton';
 import { UserAvatar } from '../components/UserAvatar';
 import { ROUTES, SIDEBAR_NAV_ITEMS, type NavGroupKey, type NavItemConfig } from '../routes/routes';
 import { useAppStore } from '../hooks/useAppStore';
@@ -418,6 +419,11 @@ export function Sidebar({
               </div>
             )}
 
+            <PWAInstallButton
+              variant="sidebar"
+              onBeforeOpen={isMobileDrawer ? onCloseDrawer : undefined}
+            />
+
             <button
               type="button"
               onClick={() => {
@@ -449,7 +455,8 @@ export function Sidebar({
 
         {/* Bottom expand control when collapsed on desktop */}
         {!isMobileDrawer && isCollapsed && (
-          <div className="border-t border-[var(--border-subtle)] p-2 flex justify-center">
+          <div className="border-t border-[var(--border-subtle)] p-2 flex flex-col items-center gap-2">
+            <PWAInstallButton variant="sidebar-collapsed" />
             <button
               type="button"
               onClick={onToggleCollapse}

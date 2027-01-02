@@ -77,7 +77,7 @@
 }
 
 .animate-route-enter {
-  animation: routeEnter 160ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: routeEnter 160ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
 }
 
 .animate-overlay-in {

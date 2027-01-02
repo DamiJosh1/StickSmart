@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Link, NavLink, useLocation } from 'react-router-dom';
 import {
   AlertTriangle,
+  BarChart3,
   CalendarCheck2,
   ClipboardCheck,
   Clock,
@@ -304,45 +305,56 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         {/* Mobile bottom quick-action bar (360px+ touch targets) */}
         <nav
           aria-label="Mobile quick actions"
-          className="print-hide fixed inset-x-0 bottom-0 z-20 flex items-center justify-around border-t border-[var(--border)] bg-[var(--surface)] px-2 py-1.5 pb-[calc(0.375rem+env(safe-area-inset-bottom))] md:hidden"
+          className="print-hide fixed inset-x-0 bottom-0 z-20 flex items-center justify-around border-t border-[var(--border)] bg-[var(--surface)] px-1 py-1.5 pb-[calc(0.375rem+env(safe-area-inset-bottom))] md:hidden"
         >
           <NavLink
             to={ROUTES.DASHBOARD}
             className={({ isActive }) =>
-              `flex min-h-[44px] flex-col items-center justify-center rounded-[8px] px-2.5 text-[11px] font-medium ${
+              `flex min-h-[44px] flex-1 flex-col items-center justify-center rounded-[8px] px-1 text-[10.5px] font-medium ${
                 isActive ? 'text-[var(--accent)]' : 'text-[var(--text-secondary)]'
               }`
             }
           >
             <LayoutDashboard className="h-[18px] w-[18px]" aria-hidden="true" />
-            <span className="mt-0.5">{t(language, 'mobile.today')}</span>
+            <span className="mt-0.5 truncate">{t(language, 'mobile.today')}</span>
           </NavLink>
           <NavLink
             to={ROUTES.SALES_NEW}
             className={({ isActive }) =>
-              `flex min-h-[44px] flex-col items-center justify-center rounded-[8px] px-2.5 text-[11px] font-medium ${
+              `flex min-h-[44px] flex-1 flex-col items-center justify-center rounded-[8px] px-1 text-[10.5px] font-medium ${
                 isActive ? 'text-[var(--accent)]' : 'text-[var(--text-secondary)]'
               }`
             }
           >
             <ShoppingBag className="h-[18px] w-[18px]" aria-hidden="true" />
-            <span className="mt-0.5">{t(language, 'mobile.sale')}</span>
+            <span className="mt-0.5 truncate">{t(language, 'mobile.sale')}</span>
           </NavLink>
           <NavLink
             to={ROUTES.PURCHASES_NEW}
             className={({ isActive }) =>
-              `flex min-h-[44px] flex-col items-center justify-center rounded-[8px] px-2.5 text-[11px] font-medium ${
+              `flex min-h-[44px] flex-1 flex-col items-center justify-center rounded-[8px] px-1 text-[10.5px] font-medium ${
                 isActive ? 'text-[var(--accent)]' : 'text-[var(--text-secondary)]'
               }`
             }
           >
             <Truck className="h-[18px] w-[18px]" aria-hidden="true" />
-            <span className="mt-0.5">{t(language, 'mobile.receive')}</span>
+            <span className="mt-0.5 truncate">{t(language, 'mobile.receive')}</span>
+          </NavLink>
+          <NavLink
+            to={ROUTES.REPORTS}
+            className={({ isActive }) =>
+              `flex min-h-[44px] flex-1 flex-col items-center justify-center rounded-[8px] px-1 text-[10.5px] font-medium ${
+                isActive ? 'text-[var(--accent)]' : 'text-[var(--text-secondary)]'
+              }`
+            }
+          >
+            <BarChart3 className="h-[18px] w-[18px]" aria-hidden="true" />
+            <span className="mt-0.5 truncate">Analysis</span>
           </NavLink>
           <NavLink
             to={canCloseDay ? ROUTES.CLOSEOUT : ROUTES.RECONCILIATION}
             className={({ isActive }) =>
-              `flex min-h-[44px] flex-col items-center justify-center rounded-[8px] px-2.5 text-[11px] font-medium ${
+              `flex min-h-[44px] flex-1 flex-col items-center justify-center rounded-[8px] px-1 text-[10.5px] font-medium ${
                 isActive ? 'text-[var(--accent)]' : 'text-[var(--text-secondary)]'
               }`
             }
@@ -352,7 +364,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             ) : (
               <ClipboardCheck className="h-[18px] w-[18px]" aria-hidden="true" />
             )}
-            <span className="mt-0.5">
+            <span className="mt-0.5 truncate">
               {canCloseDay ? t(language, 'mobile.closeout') : t(language, 'mobile.check')}
             </span>
           </NavLink>

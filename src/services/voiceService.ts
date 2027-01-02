@@ -622,11 +622,11 @@ export async function saveVoiceEntryToRecords(params: {
 
     const bucketNote =
       expense.fundingSource === 'profit'
-        ? ' Bucket: From profit.'
+        ? ' Bucket: From profit (reduces Profit left).'
         : expense.fundingSource === 'goods_capital'
-        ? ' Bucket: Goods capital.'
+        ? ' Bucket: Goods capital (deducted from Capital Remaining).'
         : expense.fundingSource === 'owner_capital'
-        ? ' Bucket: Owner money.'
+        ? ' Bucket: Owner personal pocket (outside shop cash).'
         : '';
     const payeeNote = expense.counterparty ? ` Paid to: ${expense.counterparty}.` : '';
 

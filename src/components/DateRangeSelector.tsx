@@ -122,8 +122,21 @@ export function DateRangeSelector({
               id="calc-custom-start"
               type="date"
               value={startDraft}
-              onChange={(e) => setStartDraft(e.target.value)}
-              className="mt-1.5 min-h-[42px] w-full rounded-[8px] border border-[var(--border)] bg-[var(--surface)] px-3 text-[14px] text-[var(--text-primary)]"
+              onClick={(e) => {
+                try {
+                  (e.currentTarget as HTMLInputElement & { showPicker?: () => void }).showPicker?.();
+                } catch {
+                  // Native fallback handles focus
+                }
+              }}
+              onChange={(e) => {
+                const nextStart = e.target.value;
+                setStartDraft(nextStart);
+                if (nextStart && endDraft && nextStart > endDraft) {
+                  setEndDraft(nextStart);
+                }
+              }}
+              className="mt-1.5 min-h-[42px] w-full cursor-pointer rounded-[8px] border border-[var(--border)] bg-[var(--surface)] px-3 text-[14px] text-[var(--text-primary)]"
             />
           </div>
           <div>
@@ -134,8 +147,16 @@ export function DateRangeSelector({
               id="calc-custom-end"
               type="date"
               value={endDraft}
+              min={startDraft || undefined}
+              onClick={(e) => {
+                try {
+                  (e.currentTarget as HTMLInputElement & { showPicker?: () => void }).showPicker?.();
+                } catch {
+                  // Native fallback handles focus
+                }
+              }}
               onChange={(e) => setEndDraft(e.target.value)}
-              className="mt-1.5 min-h-[42px] w-full rounded-[8px] border border-[var(--border)] bg-[var(--surface)] px-3 text-[14px] text-[var(--text-primary)]"
+              className="mt-1.5 min-h-[42px] w-full cursor-pointer rounded-[8px] border border-[var(--border)] bg-[var(--surface)] px-3 text-[14px] text-[var(--text-primary)]"
             />
           </div>
         </div>

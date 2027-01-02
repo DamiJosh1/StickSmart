@@ -44,9 +44,9 @@ const EXPENSE_PAYMENT_METHODS: Exclude<PaymentMethod, 'Credit / unpaid'>[] = [
 
 const EXPENSE_FUNDING_OPTIONS: Array<{ value: '' | PurchaseFundingSource; label: string }> = [
   { value: '', label: 'General shop cash (default)' },
-  { value: 'profit', label: 'From shop profit' },
-  { value: 'goods_capital', label: 'From goods capital' },
-  { value: 'owner_capital', label: 'From owner personal money' },
+  { value: 'profit', label: 'From shop profit (reduces profit left)' },
+  { value: 'goods_capital', label: 'From goods capital (deducts from Capital)' },
+  { value: 'owner_capital', label: 'From owner personal pocket (outside shop cash)' },
 ];
 
 function formatExpenseFundingLabel(source?: PurchaseFundingSource): string | null {
@@ -337,6 +337,16 @@ export function ExpensesPage() {
                   onChange={(e) => setCounterparty(e.target.value)}
                 />
               </div>
+              {fundingSource === 'goods_capital' && (
+                <p className="rounded-[8px] bg-[var(--app-bg)] px-3 py-2 text-[11px] text-[var(--text-secondary)]">
+                  This deducts directly from <strong>Capital Remaining</strong> and leaves your profit bucket untouched.
+                </p>
+              )}
+              {fundingSource === 'owner_capital' && (
+                <p className="rounded-[8px] bg-[var(--app-bg)] px-3 py-2 text-[11px] text-[var(--text-secondary)]">
+                  Paid from your personal pocket outside the shop, so shop cash drawer is not reduced.
+                </p>
+              )}
 
               <Input
                 label="Business date"

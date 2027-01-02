@@ -10,6 +10,7 @@ import { Modal } from '../../components/Modal';
 import { Select } from '../../components/Select';
 import { Button } from '../../components/Button';
 import { PermissionDenied } from '../../components/PermissionDenied';
+import { PWAInstallButton } from '../../components/PWAInstallButton';
 import { UserAvatar } from '../../components/UserAvatar';
 import { useAppStore } from '../../hooks/useAppStore';
 import { settingsService } from '../../services/settingsService';
@@ -443,6 +444,8 @@ export function SettingsPage() {
           </div>
         }
       />
+
+      <PWAInstallButton variant="card" />
 
       <div className="flex flex-col gap-6">
         {/* 1. Business profile */}
