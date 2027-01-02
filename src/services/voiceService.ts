@@ -749,7 +749,10 @@ export async function saveVoiceEntryToRecords(params: {
       businessDate: todayDate,
     });
 
-    const isInflow = created.type === 'opening_capital' || created.type === 'capital_added';
+    const isInflow =
+      created.type === 'opening_capital' ||
+      created.type === 'capital_added' ||
+      created.type === 'profit_added';
     return {
       kind: 'money_entry',
       reference: created.reference,
@@ -761,6 +764,8 @@ export async function saveVoiceEntryToRecords(params: {
           ? `Saved under Money & Capital (Personal withdrawal). Deducted from ${created.channel}. NOT counted as operating expense.`
           : created.type === 'reinvested_allocation'
           ? 'Saved under Money & Capital (Reinvested funds). No cash double-count.'
+          : created.type === 'profit_added'
+          ? `Added to Profit bucket${created.accountCredited === false ? '' : ` & ${created.channel}`} under Money & Capital.`
           : isInflow
           ? `Added to Capital & ${created.channel} under Money & Capital.`
           : `Deducted from Capital & ${created.channel} under Money & Capital.`,

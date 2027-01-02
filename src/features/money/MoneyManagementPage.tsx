@@ -46,24 +46,29 @@ const PERIOD_OPTIONS: Array<{ id: ReportPeriodKey; label: string }> = [
 
 const ENTRY_TYPE_OPTIONS: Array<{ value: MoneyEntryType; label: string; hint: string }> = [
   {
-    value: 'opening_capital',
-    label: 'Starting capital',
-    hint: 'The money you first put into the shop (adds to Capital & Cash).',
+    value: 'personal_withdrawal',
+    label: 'Personal spend / withdrawal (school fees, party, family)',
+    hint: 'For school fees, parties, clothes, bags, shoes, or family needs. Deducts from Cash and either Profit or Capital (never mixed into shop expenses).',
+  },
+  {
+    value: 'profit_added',
+    label: 'Extra money / Gift (add to Profit)',
+    hint: 'For cash gifts (like party spray/gift money) you want added to your Profit bucket instead of sales or Capital.',
   },
   {
     value: 'capital_added',
-    label: 'Add new capital',
-    hint: 'Fresh owner money brought into the business (adds to Capital & Cash).',
+    label: 'Add to Capital (new money / gift)',
+    hint: 'Fresh owner money or cash gift you want put into your business Capital.',
+  },
+  {
+    value: 'opening_capital',
+    label: 'Starting capital',
+    hint: 'Optional: enter the cash you started the shop with (overrides auto-tracked goods capital).',
   },
   {
     value: 'capital_withdrawn',
     label: 'Withdraw capital',
-    hint: 'Capital taken back by the owner (deducts from Capital & Cash).',
-  },
-  {
-    value: 'personal_withdrawal',
-    label: 'Personal withdrawal (not expense)',
-    hint: 'Owner personal use money (deducts from Cash, never counted as operating expense).',
+    hint: 'Capital permanently taken back by the owner (deducts from Capital & Cash).',
   },
   {
     value: 'reinvested_allocation',
@@ -212,7 +217,9 @@ export function MoneyManagementPage() {
         counterparty: counterparty.trim() || undefined,
         fundingSource: fundingSource || undefined,
         accountCredited:
-          entryType === 'opening_capital' || entryType === 'capital_added'
+          entryType === 'opening_capital' ||
+          entryType === 'capital_added' ||
+          entryType === 'profit_added'
             ? accountCredited
             : undefined,
         note: note.trim() || undefined,
@@ -344,8 +351,10 @@ export function MoneyManagementPage() {
           </p>
           <p className="mt-1 text-[11px] text-[var(--text-secondary)] tabular-nums">
             {continuous.hasRecordedCapital
-              ? `In ${formatMaybeMaskedKobo(continuous.totalCapitalInKobo, currency, balancesHidden, { compact: true })} · Out ${formatMaybeMaskedKobo(continuous.totalCapitalOutKobo, currency, balancesHidden, { compact: true })}`
-              : 'Add starting capital below'}
+              ? continuous.capitalIsAutoTracked
+                ? `Auto from goods · Out ${formatMaybeMaskedKobo(continuous.totalCapitalOutKobo, currency, balancesHidden, { compact: true })}`
+                : `In ${formatMaybeMaskedKobo(continuous.totalCapitalInKobo, currency, balancesHidden, { compact: true })} · Out ${formatMaybeMaskedKobo(continuous.totalCapitalOutKobo, currency, balancesHidden, { compact: true })}`
+              : 'Auto-tracks when you buy goods'}
           </p>
         </Card>
 
@@ -397,8 +406,55 @@ export function MoneyManagementPage() {
             </h2>
           </div>
           <p className="mt-1 text-[12px] text-[var(--text-secondary)]">
-            Personal withdrawals deduct from available cash and never mix into operating expenses.
+            Record school fees, party spending (aso ebi, clothes, bag, shoes), gifts received, or capital changes.
           </p>
+
+          <div className="mt-3 flex flex-wrap gap-1.5">
+            <button
+              type="button"
+              onClick={() => {
+                setEntryType('personal_withdrawal');
+                setFundingSource('profit');
+                if (!reason.trim()) setReason("Children's school fees");
+              }}
+              className="rounded-[8px] border border-[var(--border)] bg-[var(--app-bg)] px-2.5 py-1.5 text-[11.5px] font-medium text-[var(--text-primary)] hover:border-[var(--accent)] hover:text-[var(--accent)] cursor-pointer"
+            >
+              School fees / Family
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setEntryType('personal_withdrawal');
+                setFundingSource('profit');
+                if (!reason.trim()) setReason('Party / event (clothes, bag, shoes)');
+              }}
+              className="rounded-[8px] border border-[var(--border)] bg-[var(--app-bg)] px-2.5 py-1.5 text-[11.5px] font-medium text-[var(--text-primary)] hover:border-[var(--accent)] hover:text-[var(--accent)] cursor-pointer"
+            >
+              Party / Event
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setEntryType('profit_added');
+                setAccountCredited(true);
+                if (!reason.trim()) setReason('Gift / money received at party');
+              }}
+              className="rounded-[8px] border border-[var(--border)] bg-[var(--app-bg)] px-2.5 py-1.5 text-[11.5px] font-medium text-[var(--text-primary)] hover:border-[var(--accent)] hover:text-[var(--accent)] cursor-pointer"
+            >
+              Gift → Profit
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setEntryType('capital_added');
+                setAccountCredited(true);
+                if (!reason.trim()) setReason('Gift / money received at party');
+              }}
+              className="rounded-[8px] border border-[var(--border)] bg-[var(--app-bg)] px-2.5 py-1.5 text-[11.5px] font-medium text-[var(--text-primary)] hover:border-[var(--accent)] hover:text-[var(--accent)] cursor-pointer"
+            >
+              Gift → Capital
+            </button>
+          </div>
 
           {error && (
             <div
@@ -454,9 +510,11 @@ export function MoneyManagementPage() {
                 label="Reason"
                 placeholder={
                   entryType === 'personal_withdrawal'
-                    ? 'e.g. School fees / family upkeep'
+                    ? 'e.g. School fees, party clothes, bag, shoes'
+                    : entryType === 'profit_added'
+                    ? 'e.g. Cash gift at wedding party'
                     : entryType === 'capital_added' || entryType === 'opening_capital'
-                    ? 'e.g. Initial shop funds'
+                    ? 'e.g. Initial shop funds or gift for capital'
                     : 'e.g. Set aside for December restock'
                 }
                 value={reason}
@@ -468,14 +526,18 @@ export function MoneyManagementPage() {
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <Input
                 label={
-                  entryType === 'opening_capital' || entryType === 'capital_added'
+                  entryType === 'opening_capital' ||
+                  entryType === 'capital_added' ||
+                  entryType === 'profit_added'
                     ? 'Received from (optional)'
-                    : 'Paid to (optional)'
+                    : 'Paid to / Event (optional)'
                 }
                 placeholder={
-                  entryType === 'opening_capital' || entryType === 'capital_added'
-                    ? 'e.g. Owner, Brother, Partner'
-                    : 'e.g. Family, Landlord, Self'
+                  entryType === 'opening_capital' ||
+                  entryType === 'capital_added' ||
+                  entryType === 'profit_added'
+                    ? 'e.g. Uncle, Friend at party, Partner'
+                    : 'e.g. School, Tailor, Sister wedding'
                 }
                 value={counterparty}
                 onChange={(e) => setCounterparty(e.target.value)}
@@ -490,14 +552,16 @@ export function MoneyManagementPage() {
               ) : (
                 <Input
                   label="Extra note (optional)"
-                  placeholder="Optional reference or details"
+                  placeholder="Optional details (e.g. bag ₦15k, shoe ₦20k)"
                   value={note}
                   onChange={(e) => setNote(e.target.value)}
                 />
               )}
             </div>
 
-            {(entryType === 'opening_capital' || entryType === 'capital_added') && (
+            {(entryType === 'opening_capital' ||
+              entryType === 'capital_added' ||
+              entryType === 'profit_added') && (
               <label className="flex items-center gap-2 rounded-[8px] border border-[var(--border-subtle)] bg-[var(--app-bg)] px-3 py-2 text-[12px] text-[var(--text-primary)] cursor-pointer">
                 <input
                   type="checkbox"
@@ -618,6 +682,14 @@ export function MoneyManagementPage() {
                     : 'Set cost prices'}
                 </span>
               </div>
+              {continuous.profitAddedKobo > 0 && (
+                <div className="flex items-center justify-between">
+                  <span className="text-[var(--text-secondary)]">Extra money / gifts added to Profit (+)</span>
+                  <span className="font-semibold tabular-nums text-emerald-700">
+                    +{formatMaybeMaskedKobo(continuous.profitAddedKobo, currency, balancesHidden)}
+                  </span>
+                </div>
+              )}
               <div className="flex items-center justify-between">
                 <span className="text-[var(--text-secondary)]">Profit bucket left to spend</span>
                 <span className="font-semibold tabular-nums text-[var(--accent)]">
@@ -627,9 +699,19 @@ export function MoneyManagementPage() {
                 </span>
               </div>
             </div>
-            {(continuous.totalCapitalOutKobo > 0 || continuous.capitalAddedFromRestocksKobo > 0) && (
+            {(continuous.totalCapitalOutKobo > 0 ||
+              continuous.capitalAddedFromRestocksKobo > 0 ||
+              continuous.autoCapitalFromPurchasesKobo > 0) && (
               <div className="space-y-1.5 border-t border-[var(--border-subtle)] pt-2">
                 <p className="font-semibold text-[var(--text-primary)]">Direct changes to Capital</p>
+                {continuous.autoCapitalFromPurchasesKobo > 0 && (
+                  <div className="flex items-center justify-between">
+                    <span className="text-[var(--text-secondary)]">Auto capital from goods bought (+)</span>
+                    <span className="font-semibold tabular-nums text-emerald-700">
+                      +{formatMaybeMaskedKobo(continuous.autoCapitalFromPurchasesKobo, currency, balancesHidden)}
+                    </span>
+                  </div>
+                )}
                 {continuous.capitalAddedFromRestocksKobo > 0 && (
                   <div className="flex items-center justify-between">
                     <span className="text-[var(--text-secondary)]">New goods paid by owner money (+)</span>
@@ -834,7 +916,8 @@ export function MoneyManagementPage() {
               [
                 { value: 'all', label: 'All' },
                 { value: 'opening_capital', label: 'Starting' },
-                { value: 'capital_added', label: 'Added' },
+                { value: 'capital_added', label: 'Cap. in' },
+                { value: 'profit_added', label: 'Gifts → Profit' },
                 { value: 'capital_withdrawn', label: 'Cap. out' },
                 { value: 'personal_withdrawal', label: 'Personal' },
                 { value: 'reinvested_allocation', label: 'Reinvested' },
@@ -880,7 +963,10 @@ export function MoneyManagementPage() {
               </thead>
               <tbody className="divide-y divide-[var(--border-subtle)]">
                 {filteredEntries.map((item) => {
-                  const isInflow = item.type === 'opening_capital' || item.type === 'capital_added';
+                  const isInflow =
+                    item.type === 'opening_capital' ||
+                    item.type === 'capital_added' ||
+                    item.type === 'profit_added';
                   const isReinvested = item.type === 'reinvested_allocation';
                   const isReversed = item.recordStatus === 'Reversed' || Boolean(item.reversalOf);
                   return (

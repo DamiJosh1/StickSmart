@@ -26,6 +26,7 @@ export interface CreateMoneyEntryInput {
 const REFERENCE_PREFIX: Record<MoneyEntryType, string> = {
   opening_capital: 'CAP0',
   capital_added: 'CAP+',
+  profit_added: 'PRF+',
   capital_withdrawn: 'CAP-',
   personal_withdrawal: 'WDR',
   reinvested_allocation: 'RINV',
@@ -34,6 +35,7 @@ const REFERENCE_PREFIX: Record<MoneyEntryType, string> = {
 export const MONEY_ENTRY_LABELS: Record<MoneyEntryType, string> = {
   opening_capital: 'Starting capital',
   capital_added: 'Capital added',
+  profit_added: 'Extra money / Gift (Profit)',
   capital_withdrawn: 'Capital withdrawn',
   personal_withdrawal: 'Personal withdrawal',
   reinvested_allocation: 'Reinvested in business',

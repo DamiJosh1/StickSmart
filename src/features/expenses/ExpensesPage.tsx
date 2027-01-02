@@ -43,9 +43,9 @@ const EXPENSE_PAYMENT_METHODS: Exclude<PaymentMethod, 'Credit / unpaid'>[] = [
 ];
 
 const EXPENSE_FUNDING_OPTIONS: Array<{ value: '' | PurchaseFundingSource; label: string }> = [
-  { value: '', label: 'General shop cash (default)' },
-  { value: 'profit', label: 'From shop profit (reduces profit left)' },
-  { value: 'goods_capital', label: 'From goods capital (deducts from Capital)' },
+  { value: '', label: 'Shop cash (reduces Cash & Profit)' },
+  { value: 'profit', label: 'From shop profit (reduces Cash & Profit left)' },
+  { value: 'goods_capital', label: 'From goods capital (reduces Cash & Capital)' },
   { value: 'owner_capital', label: 'From owner personal pocket (outside shop cash)' },
 ];
 
@@ -337,9 +337,19 @@ export function ExpensesPage() {
                   onChange={(e) => setCounterparty(e.target.value)}
                 />
               </div>
+              {fundingSource === '' && (
+                <p className="rounded-[8px] bg-[var(--app-bg)] px-3 py-2 text-[11px] text-[var(--text-secondary)]">
+                  Deducts from your <strong>Cash Available</strong> (chosen payment method) and reduces your <strong>Profit</strong>. Does not touch Capital.
+                </p>
+              )}
+              {fundingSource === 'profit' && (
+                <p className="rounded-[8px] bg-[var(--app-bg)] px-3 py-2 text-[11px] text-[var(--text-secondary)]">
+                  Deducts from your <strong>Cash Available</strong> and reduces the <strong>Profit bucket</strong> left to spend.
+                </p>
+              )}
               {fundingSource === 'goods_capital' && (
                 <p className="rounded-[8px] bg-[var(--app-bg)] px-3 py-2 text-[11px] text-[var(--text-secondary)]">
-                  This deducts directly from <strong>Capital Remaining</strong> and leaves your profit bucket untouched.
+                  Deducts directly from your <strong>Cash Available</strong> and <strong>Capital Remaining</strong>, leaving your profit bucket untouched.
                 </p>
               )}
               {fundingSource === 'owner_capital' && (

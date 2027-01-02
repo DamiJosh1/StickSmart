@@ -1001,8 +1001,10 @@ export function ReportsPage() {
               </p>
               <p className="mt-0.5 truncate text-[11px] text-[var(--text-tertiary)] tabular-nums">
                 {continuous.hasRecordedCapital
-                  ? `In ${formatKobo(continuous.totalCapitalInKobo, c)} · Out ${formatKobo(continuous.totalCapitalOutKobo, c)}`
-                  : 'Open Money Management'}
+                  ? continuous.capitalIsAutoTracked
+                    ? `Auto from goods · Out ${formatKobo(continuous.totalCapitalOutKobo, c)}`
+                    : `In ${formatKobo(continuous.totalCapitalInKobo, c)} · Out ${formatKobo(continuous.totalCapitalOutKobo, c)}`
+                  : 'Auto-tracks when you buy goods'}
               </p>
             </button>
             <div className="min-w-0 rounded-[12px] border border-[var(--border)] bg-[var(--surface)] p-3 sm:p-3.5">
@@ -1444,9 +1446,21 @@ export function ReportsPage() {
                   </p>
                 </div>
                 <div className="rounded-[10px] border border-[var(--border-subtle)] bg-[var(--app-bg)] p-3">
-                  <p className="text-[11px] text-[var(--text-secondary)]">Personal withdrawals</p>
+                  <p className="text-[11px] text-[var(--text-secondary)]">Personal (from profit)</p>
                   <p className="mt-1 text-[15px] font-semibold tabular-nums text-amber-700">
-                    {formatKobo(continuous.personalWithdrawalsKobo, c)}
+                    {formatKobo(continuous.personalWithdrawalsFromProfitKobo, c)}
+                  </p>
+                </div>
+                <div className="rounded-[10px] border border-[var(--border-subtle)] bg-[var(--app-bg)] p-3">
+                  <p className="text-[11px] text-[var(--text-secondary)]">Personal (from capital)</p>
+                  <p className="mt-1 text-[15px] font-semibold tabular-nums text-[var(--danger)]">
+                    −{formatKobo(continuous.personalWithdrawalsFromCapitalKobo, c)}
+                  </p>
+                </div>
+                <div className="rounded-[10px] border border-[var(--border-subtle)] bg-[var(--app-bg)] p-3">
+                  <p className="text-[11px] text-[var(--text-secondary)]">Gifts / extra → Profit</p>
+                  <p className="mt-1 text-[15px] font-semibold tabular-nums text-emerald-700">
+                    +{formatKobo(continuous.profitAddedKobo, c)}
                   </p>
                 </div>
                 <div className="rounded-[10px] border border-[var(--border-subtle)] bg-[var(--app-bg)] p-3">
@@ -1462,6 +1476,73 @@ export function ReportsPage() {
                   </p>
                 </div>
               </div>
+
+              {(() => {
+                const activity = store.moneyEntries
+                  .filter(
+                    (e) =>
+                      e.merchantId === activeMerchant.id &&
+                      e.recordStatus !== 'Reversed' &&
+                      e.recordStatus !== 'Cancelled' &&
+                      !e.reversalOf &&
+                      (e.type === 'personal_withdrawal' ||
+                        e.type === 'capital_withdrawn' ||
+                        e.type === 'profit_added' ||
+                        e.type === 'capital_added')
+                  )
+                  .slice(0, 6);
+                if (activity.length === 0) return null;
+                return (
+                  <div className="mt-5 border-t border-[var(--border-subtle)] pt-4">
+                    <div className="mb-2.5 flex items-center justify-between gap-2">
+                      <p className="text-[13px] font-semibold text-[var(--text-primary)]">
+                        What you spent or received (Personal &amp; Gifts)
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => navigate(ROUTES.MONEY)}
+                        className="text-[12px] font-medium text-[var(--accent)] hover:underline cursor-pointer"
+                      >
+                        Manage / add →
+                      </button>
+                    </div>
+                    <ul className="divide-y divide-[var(--border-subtle)] text-[12px]">
+                      {activity.map((item) => {
+                        const isIn = item.type === 'capital_added' || item.type === 'profit_added';
+                        const bucketLabel =
+                          item.type === 'profit_added'
+                            ? 'Added to Profit'
+                            : item.type === 'capital_added'
+                            ? 'Added to Capital'
+                            : item.fundingSource === 'goods_capital' || item.type === 'capital_withdrawn'
+                            ? 'From Capital'
+                            : 'From Profit';
+                        return (
+                          <li key={item.id} className="flex items-center justify-between gap-3 py-2">
+                            <div className="min-w-0">
+                              <p className="truncate font-medium text-[var(--text-primary)]">
+                                {item.reason}
+                              </p>
+                              <p className="text-[11px] text-[var(--text-tertiary)]">
+                                {item.businessDate} · {bucketLabel}
+                                {item.counterparty ? ` · ${item.counterparty}` : ''}
+                              </p>
+                            </div>
+                            <span
+                              className={`shrink-0 font-semibold tabular-nums ${
+                                isIn ? 'text-emerald-700' : 'text-[var(--danger)]'
+                              }`}
+                            >
+                              {isIn ? '+' : '−'}
+                              {formatKobo(Math.round(Math.abs(item.amount) * 100), c)}
+                            </span>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </div>
+                );
+              })()}
             </Card>
           </PlanLockCard>
 

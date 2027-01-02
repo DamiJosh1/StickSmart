@@ -243,7 +243,74 @@ function runTests() {
   assert.equal(daily.capitalAddedKobo, 14000000, 'Period capital added should include owner restock');
   assert.equal(daily.capitalWithdrawnKobo, 3500000, 'Period capital out should include goods_capital expense & withdrawal');
 
-  console.log('PASS: continuousBalance tests passed (capital add/deduct, sales split, zero double-counting).');
+  // Test 2: Real-world owner with NO manual opening_capital entry:
+  // Buys 100k goods -> Capital auto-tracks to 100k
+  // Sells half for 100k -> 50k capital back + 50k gross profit
+  // Pays 20k school fees from goods_capital -> Capital drops to 80k
+  // Spends 10k at party (clothes/bag/shoes) from profit -> Profit left drops to 40k
+  // Receives 15k gift at party added to Profit (profit_added) -> Profit left rises to 55k, Sales stay 100k
+  // Receives 25k gift at party added to Capital (capital_added) -> Capital rises to 105k
+  const schoolFeesFromCapital: MoneyEntry = {
+    id: 'me_school',
+    merchantId: 'm_1',
+    reference: 'WDR-010',
+    type: 'personal_withdrawal',
+    amount: 20000,
+    channel: 'Cash',
+    reason: "Children's school fees",
+    fundingSource: 'goods_capital',
+    businessDate: today,
+    recordStatus: 'Confirmed',
+    recordedBy: 'Owner',
+    recordedAt: '2026-12-31T10:00:00.000Z',
+    idempotencyKey: 'k_sch',
+    syncState: 'Synced',
+  };
+  const partyFromProfit: MoneyEntry = {
+    ...schoolFeesFromCapital,
+    id: 'me_party',
+    reason: 'Party aso ebi, bag, shoes',
+    amount: 10000,
+    fundingSource: 'profit',
+    idempotencyKey: 'k_party',
+  };
+  const giftToProfit: MoneyEntry = {
+    ...schoolFeesFromCapital,
+    id: 'me_gift_prof',
+    type: 'profit_added',
+    amount: 15000,
+    reason: 'Gift money at party',
+    fundingSource: undefined,
+    accountCredited: true,
+    idempotencyKey: 'k_gp',
+  };
+  const giftToCapital: MoneyEntry = {
+    ...giftToProfit,
+    id: 'me_gift_cap',
+    type: 'capital_added',
+    amount: 25000,
+    reason: 'Party gift added to capital',
+    idempotencyKey: 'k_gc',
+  };
+
+  const autoSnap = computeContinuousBalance({
+    products: [makeProduct()],
+    sales: [halfSale],
+    purchases: [initialPurchase],
+    expenses: [],
+    moneyEntries: [schoolFeesFromCapital, partyFromProfit, giftToProfit, giftToCapital],
+    nowDate,
+  });
+
+  assert.equal(autoSnap.capitalIsAutoTracked, true, 'Capital should auto-track from goods when no opening_capital exists');
+  assert.equal(autoSnap.autoCapitalFromPurchasesKobo, 10000000, 'Auto capital from 100k purchase should be 100,000');
+  assert.equal(autoSnap.totalCapitalInKobo, 12500000, 'Total capital in should be 100k auto + 25k gift');
+  assert.equal(autoSnap.remainingCapitalKobo, 10500000, 'Remaining capital should be 125k - 20k school fees = 105,000');
+  assert.equal(autoSnap.netSalesRevenueKobo, 10000000, 'Party gift must NOT inflate sales revenue');
+  assert.equal(autoSnap.profitAddedKobo, 1500000, 'Party gift added to profit should be 15,000');
+  assert.equal(autoSnap.profitRetainedKobo, 5500000, 'Profit bucket left should be 50k - 10k party + 15k gift = 55,000');
+
+  console.log('PASS: continuousBalance tests passed (capital add/deduct, auto-capital, gifts to profit/capital, sales split, zero double-counting).');
 }
 
 runTests();

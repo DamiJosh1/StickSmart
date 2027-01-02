@@ -373,6 +373,7 @@ export interface Expense {
 export type MoneyEntryType =
   | 'opening_capital'
   | 'capital_added'
+  | 'profit_added'
   | 'capital_withdrawn'
   | 'personal_withdrawal'
   | 'reinvested_allocation';

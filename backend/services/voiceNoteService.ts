@@ -86,6 +86,7 @@ export const PURCHASE_FUNDING_SOURCES = [
 export const MONEY_ENTRY_TYPES = [
   'opening_capital',
   'capital_added',
+  'profit_added',
   'capital_withdrawn',
   'personal_withdrawal',
   'reinvested_allocation',
@@ -398,9 +399,10 @@ WHEN CLEAR SPEECH IS PRESENT:
    - "purchase": new goods bought from a supplier to restock the shop. Match "productId" and "productName" against the merchant product catalogue if there is a clear match (otherwise set productId to null and keep the spoken item name). Always extract total cost into "totalCost" when mentioned, set "paymentMethod" ("Cash" for cash in hand, "Transfer" for bank transfer, "POS", or "Credit / unpaid" if bought on credit) when mentioned, and set "fundingSource" ("profit" if bought from shop profit, "owner_capital" if paid from personal money / own pocket / new capital added / borrowed, or "goods_capital" if bought from sales money / business goods capital / reinvested) when mentioned.
    - "money_entry": owner capital and personal money records that are NOT sales or shop operating expenses. Use "entryType":
      * "opening_capital" when starting a shop with initial capital.
-     * "capital_added" when the owner, partner, or someone adds new capital into the business.
+     * "capital_added" when the owner, partner, or someone adds new capital (or puts a gift/party money into capital).
+     * "profit_added" when someone gives the owner extra money/gift (e.g. at a party) and they want it added into profit rather than capital.
      * "capital_withdrawn" when capital is removed/returned to the owner.
-     * "personal_withdrawal" when the owner takes money out for personal/family/non-shop use (NEVER put personal withdrawals inside "expense").
+     * "personal_withdrawal" when the owner takes money out for personal/family/non-shop use (school fees, party, aso ebi, clothes, bag, shoes, family upkeep — NEVER put personal withdrawals inside "expense").
      * "reinvested_allocation" when money/profit is set aside or retained to reinvest in the business.
      Extract "amount", "channel" ("Cash"|"Transfer"|"POS"|"Other"), "reason" (clear short description), optional "counterparty" (who gave or received the money), optional "fundingSource" ("profit"|"goods_capital"|"owner_capital" for withdrawals), and optional "accountCredited" (boolean if money was actually deposited/put into the shop account/cash box).
    - "question": any general question, profit/loss question, daily reflection, or advice request for the assistant.
@@ -415,7 +417,7 @@ WHEN CLEAR SPEECH IS PRESENT:
    - "customerFollowUps": array of { "name": string, "note": string } for any customer, debtor, staff member, or supplier mentioned (empty array if none).
    - "shareableWhatsappNote": crisp, ready-to-send close-of-day message for WhatsApp summarizing what was said (no emojis overload, plain clean lines, never use long em-dashes).
    - "nextVoiceTip": one short friendly tip on what detail to mention next time (like unit price, payment method, funding bucket, or who was paid) to unlock an even sharper report.
-6. NEVER mention backend systems, code, or how the app was built. Return ONLY a compact valid JSON object with keys: hasSpeech (boolean), detectedLanguage (string), transcript (string), englishMeaning (string), summary (string), entries (array of objects each with "type": "sale"|"expense"|"stock_loss"|"purchase"|"money_entry"|"question" and only the relevant fields: productId, productName, quantity, unit, unitPrice, totalAmount, amount, totalCost, paymentMethod ["Cash"|"Transfer"|"POS"|"Credit / unpaid"|"Other"], channel ["Cash"|"Transfer"|"POS"|"Other"], entryType ["opening_capital"|"capital_added"|"capital_withdrawn"|"personal_withdrawal"|"reinvested_allocation"], fundingSource ["goods_capital"|"profit"|"owner_capital"], counterparty, accountCredited, category ["Transportation"|"Fuel"|"Electricity"|"Packaging"|"Rent"|"Staff-related operating costs"|"Repairs"|"Other"], reason, description, customerLabel, supplierName, isEstimated, prompt, note), report (object with headline, businessMood, keyHighlights, cashflowNarrative, actionItems, watchouts, customerFollowUps, shareableWhatsappNote, nextVoiceTip). Omit null/empty optional keys inside entries to keep JSON concise.`;
+6. NEVER mention backend systems, code, or how the app was built. Return ONLY a compact valid JSON object with keys: hasSpeech (boolean), detectedLanguage (string), transcript (string), englishMeaning (string), summary (string), entries (array of objects each with "type": "sale"|"expense"|"stock_loss"|"purchase"|"money_entry"|"question" and only the relevant fields: productId, productName, quantity, unit, unitPrice, totalAmount, amount, totalCost, paymentMethod ["Cash"|"Transfer"|"POS"|"Credit / unpaid"|"Other"], channel ["Cash"|"Transfer"|"POS"|"Other"], entryType ["opening_capital"|"capital_added"|"profit_added"|"capital_withdrawn"|"personal_withdrawal"|"reinvested_allocation"], fundingSource ["goods_capital"|"profit"|"owner_capital"], counterparty, accountCredited, category ["Transportation"|"Fuel"|"Electricity"|"Packaging"|"Rent"|"Staff-related operating costs"|"Repairs"|"Other"], reason, description, customerLabel, supplierName, isEstimated, prompt, note), report (object with headline, businessMood, keyHighlights, cashflowNarrative, actionItems, watchouts, customerFollowUps, shareableWhatsappNote, nextVoiceTip). Omit null/empty optional keys inside entries to keep JSON concise.`;
 
 function coerceParsedEntries(rawEntries: unknown[]): VoiceAnalyzeResult['entries'] {
   const safe: VoiceAnalyzeResult['entries'] = [];

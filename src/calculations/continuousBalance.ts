@@ -55,6 +55,7 @@ export interface PeriodMoneySummary {
   stockLossesKobo: Kobo;
   capitalAddedKobo: Kobo;
   capitalAddedFromRestocksKobo: Kobo;
+  profitAddedKobo: Kobo;
   capitalWithdrawnKobo: Kobo;
   capitalOutFromExpensesKobo: Kobo;
   capitalOutFromWithdrawalsKobo: Kobo;
@@ -89,17 +90,21 @@ export interface ContinuousBalanceSnapshot {
   stockValuation: StockValuationSummary;
   /** 2. Total Cash Available across Cash at hand + Bank transfer + POS + Other */
   availableCash: ChannelBalances;
-  /** 3. Remaining invested capital (opening + additions + owner-funded restocks - capital withdrawals - goods-capital expenses/withdrawals) */
+  /** 3. Remaining invested capital (auto-tracks confirmed goods purchases if no manual starting capital is set) */
   hasRecordedCapital: boolean;
+  capitalIsAutoTracked: boolean;
   openingCapitalKobo: Kobo;
   capitalAddedKobo: Kobo;
   capitalAddedFromRestocksKobo: Kobo;
+  autoCapitalFromPurchasesKobo: Kobo;
   capitalWithdrawnKobo: Kobo;
   capitalOutFromExpensesKobo: Kobo;
   capitalOutFromWithdrawalsKobo: Kobo;
   totalCapitalInKobo: Kobo;
   totalCapitalOutKobo: Kobo;
   remainingCapitalKobo: Kobo;
+  /** Extra non-sale money (e.g. gifts at parties) placed into the Profit bucket */
+  profitAddedKobo: Kobo;
   /** 4. Accumulated business profit after COGS & operating expenses (separate from cash & capital) */
   netSalesRevenueKobo: Kobo;
   knownCogsKobo: Kobo;
@@ -385,9 +390,10 @@ export function computeContinuousBalance(input: ContinuousBalanceInput): Continu
     }
   }
 
-  // 6. Continuous Money Entries (capital, personal withdrawals, reinvested allocations)
+  // 6. Continuous Money Entries (capital, extra profit gifts, personal withdrawals, reinvested allocations)
   let openingCapitalKobo = 0;
   let capitalAddedKobo = 0;
+  let profitAddedKobo = 0;
   let capitalWithdrawnKobo = 0;
   let personalWithdrawalsKobo = 0;
   let personalWithdrawalsFromCapitalKobo = 0;
@@ -407,6 +413,11 @@ export function computeContinuousBalance(input: ContinuousBalanceInput): Continu
       }
     } else if (entry.type === 'capital_added') {
       capitalAddedKobo += amtKobo;
+      if (entry.accountCredited !== false) {
+        addChannel(availableCash, entry.channel, amtKobo);
+      }
+    } else if (entry.type === 'profit_added') {
+      profitAddedKobo += amtKobo;
       if (entry.accountCredited !== false) {
         addChannel(availableCash, entry.channel, amtKobo);
       }
@@ -438,11 +449,20 @@ export function computeContinuousBalance(input: ContinuousBalanceInput): Continu
     }
   }
 
+  // Auto-track Capital from confirmed goods purchases when the owner never typed a manual starting capital
+  const autoCapitalFromPurchasesKobo =
+    openingCapitalKobo === 0 ? restocksFromCapitalKobo : 0;
+  const capitalIsAutoTracked =
+    openingCapitalKobo === 0 && autoCapitalFromPurchasesKobo > 0;
+
   const capitalAddedFromRestocksKobo = restocksFromOwnerCapitalKobo;
   const capitalOutFromExpensesKobo = expensesFromCapitalKobo;
   const capitalOutFromWithdrawalsKobo = personalWithdrawalsFromCapitalKobo;
   const totalCapitalInKobo =
-    openingCapitalKobo + capitalAddedKobo + capitalAddedFromRestocksKobo;
+    openingCapitalKobo +
+    capitalAddedKobo +
+    capitalAddedFromRestocksKobo +
+    autoCapitalFromPurchasesKobo;
   const totalCapitalOutKobo =
     capitalWithdrawnKobo + capitalOutFromExpensesKobo + capitalOutFromWithdrawalsKobo;
   const remainingCapitalKobo = totalCapitalInKobo - totalCapitalOutKobo;
@@ -464,7 +484,8 @@ export function computeContinuousBalance(input: ContinuousBalanceInput): Continu
       : null;
   const profitRetainedKobo =
     grossProfitKobo !== null
-      ? grossProfitKobo -
+      ? grossProfitKobo +
+        profitAddedKobo -
         expensesFromProfitOrGeneralKobo -
         (stockLossReducesOperatingResult ? stockLossesKobo : 0) -
         restocksFromProfitKobo -
@@ -475,15 +496,18 @@ export function computeContinuousBalance(input: ContinuousBalanceInput): Continu
     stockValuation,
     availableCash,
     hasRecordedCapital,
+    capitalIsAutoTracked,
     openingCapitalKobo,
     capitalAddedKobo,
     capitalAddedFromRestocksKobo,
+    autoCapitalFromPurchasesKobo,
     capitalWithdrawnKobo,
     capitalOutFromExpensesKobo,
     capitalOutFromWithdrawalsKobo,
     totalCapitalInKobo,
     totalCapitalOutKobo,
     remainingCapitalKobo,
+    profitAddedKobo,
     netSalesRevenueKobo,
     knownCogsKobo,
     missingCostLineCount,
@@ -641,6 +665,8 @@ export function computePeriodMoneySummary(
 
   let capitalAddedEntriesKobo = 0;
   let cashCapitalAddedEntriesKobo = 0;
+  let profitAddedKobo = 0;
+  let cashProfitAddedKobo = 0;
   let capitalWithdrawnEntriesKobo = 0;
   let personalWithdrawalsKobo = 0;
   let capitalOutFromWithdrawalsKobo = 0;
@@ -656,6 +682,11 @@ export function computePeriodMoneySummary(
       capitalAddedEntriesKobo += amt;
       if (entry.accountCredited !== false) {
         cashCapitalAddedEntriesKobo += amt;
+      }
+    } else if (entry.type === 'profit_added') {
+      profitAddedKobo += amt;
+      if (entry.accountCredited !== false) {
+        cashProfitAddedKobo += amt;
       }
     } else if (entry.type === 'capital_withdrawn') {
       capitalWithdrawnEntriesKobo += amt;
@@ -698,7 +729,8 @@ export function computePeriodMoneySummary(
 
   const netCashFlowKobo =
     moneyCollectedKobo +
-    cashCapitalAddedEntriesKobo -
+    cashCapitalAddedEntriesKobo +
+    cashProfitAddedKobo -
     cashOperatingExpensesKobo -
     cashRestocksOutflowKobo -
     capitalWithdrawnEntriesKobo -
@@ -718,6 +750,7 @@ export function computePeriodMoneySummary(
     stockLossesKobo,
     capitalAddedKobo,
     capitalAddedFromRestocksKobo,
+    profitAddedKobo,
     capitalWithdrawnKobo,
     capitalOutFromExpensesKobo,
     capitalOutFromWithdrawalsKobo,

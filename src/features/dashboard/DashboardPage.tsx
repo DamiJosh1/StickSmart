@@ -672,8 +672,10 @@ export function DashboardPage() {
             </p>
             <p className="mt-1 truncate text-[12px] font-medium text-[var(--text-secondary)] tabular-nums">
               {continuous.hasRecordedCapital
-                ? `In ${formatMaybeMaskedKobo(continuous.totalCapitalInKobo, activeMerchant.currency, balancesHidden, { compact: true })} · Out ${formatMaybeMaskedKobo(continuous.totalCapitalOutKobo, activeMerchant.currency, balancesHidden, { compact: true })}`
-                : 'Tap to record starting capital'}
+                ? continuous.capitalIsAutoTracked
+                  ? `Auto from goods · Out ${formatMaybeMaskedKobo(continuous.totalCapitalOutKobo, activeMerchant.currency, balancesHidden, { compact: true })}`
+                  : `In ${formatMaybeMaskedKobo(continuous.totalCapitalInKobo, activeMerchant.currency, balancesHidden, { compact: true })} · Out ${formatMaybeMaskedKobo(continuous.totalCapitalOutKobo, activeMerchant.currency, balancesHidden, { compact: true })}`
+                : 'Auto-tracks when you buy goods'}
             </p>
           </div>
           <p className="mt-1.5 truncate text-[11px] text-[var(--text-tertiary)]">
